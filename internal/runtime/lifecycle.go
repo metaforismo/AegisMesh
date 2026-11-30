@@ -139,9 +139,6 @@ func (s *System) closeAll() {
 		s.maintOnce.Do(func() { close(s.stopMaint) })
 	}
 	s.maintWG.Wait()
-	if s.fleetAgent != nil {
-		s.fleetAgent.Close()
-	}
 	if s.fleetServer != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 		_ = s.fleetServer.Close(ctx)
@@ -167,6 +164,14 @@ func (s *System) closeAll() {
 	}
 	if s.bus != nil {
 		s.bus.Close()
+	}
+	if s.fleetAgent != nil {
+		// After sensors stopped and the bus drained into the store (and thus
+		// the forward queue): forward what is queued, bounded, then close.
+		ctx, cancel := context.WithTimeout(context.Background(), fleetDrainGrace)
+		s.fleetAgent.Drain(ctx)
+		cancel()
+		s.fleetAgent.Close()
 	}
 	if s.extMgr != nil {
 		// After bus drain (so queued events were offered) and before store

@@ -169,3 +169,23 @@ func (a *Agent) runForward(ctx context.Context) {
 		}
 	}
 }
+
+// Drain forwards queued evidence until the queue is empty, a step fails or
+// makes no progress, or ctx ends. The runtime calls it at shutdown after the
+// bus has drained, so the last stored events still reach the hub.
+func (a *Agent) Drain(ctx context.Context) {
+	if a.forward == nil {
+		return
+	}
+	queued := func() int {
+		a.forward.mu.Lock()
+		defer a.forward.mu.Unlock()
+		return a.forward.count
+	}
+	for ctx.Err() == nil {
+		before := queued()
+		if before == 0 || a.ForwardStep(ctx) != nil || queued() >= before {
+			return
+		}
+	}
+}

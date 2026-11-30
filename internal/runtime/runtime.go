@@ -43,7 +43,9 @@ const (
 	retentionEvery      = 10 * time.Minute
 	flushEvery          = 5 * time.Second
 	shutdownGrace       = 8 * time.Second
-	startTimeout        = 15 * time.Second
+	// fleetDrainGrace bounds the final evidence forward at shutdown.
+	fleetDrainGrace = 3 * time.Second
+	startTimeout    = 15 * time.Second
 )
 
 var errRuntime = errors.New("runtime")
