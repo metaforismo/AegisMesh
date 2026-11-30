@@ -180,8 +180,12 @@ type Storage struct {
 	// MinFreeBytes is the free-disk watermark (ADR-0028): below it readiness
 	// fails and ordinary events are shed while high-value events are still
 	// written. 0 selects 256 MiB; -1 disables the watermark.
-	MinFreeBytes int64              `yaml:"min_free_bytes,omitempty" json:"min_free_bytes,omitempty"`
-	Encryption   *StorageEncryption `yaml:"encryption,omitempty" json:"encryption,omitempty"`
+	MinFreeBytes int64 `yaml:"min_free_bytes,omitempty" json:"min_free_bytes,omitempty"`
+	// SyncHighValue fsyncs after canary / planted-token / high-severity
+	// events, at most 10 times per second (off by default; see
+	// docs/performance/2026-11-30 for the measured cost).
+	SyncHighValue bool               `yaml:"sync_high_value,omitempty" json:"sync_high_value,omitempty"`
+	Encryption    *StorageEncryption `yaml:"encryption,omitempty" json:"encryption,omitempty"`
 }
 
 type StorageEncryption struct {

@@ -42,6 +42,9 @@ type Options struct {
 	MaxAgeDays    int   // drop segments older than this (0 = never age out)
 	MaxBytes      int64 // byte cap across all segments (0 = no byte cap)
 	Encryption    *EncryptionOptions
+	// SyncHighValue fsyncs after high-value envelopes (event.HighValue), at
+	// most once per syncInterval; others wait for the next flush/rotation.
+	SyncHighValue bool
 	now           func() time.Time
 }
 
@@ -65,6 +68,8 @@ type Store struct {
 
 	// Retention runs outside mu (ADR-0028); retentionMu serializes passes and
 	// guards the per-segment count cache of immutable closed segments.
+	lastSync time.Time
+
 	retentionMu sync.Mutex
 	counts      map[string]segmentCount
 }
@@ -245,6 +250,10 @@ func (s *Store) rotateLocked() error {
 		}
 	}
 	if s.f != nil {
+		// A closed segment is durable before its successor exists.
+		if err := s.f.Sync(); err != nil {
+			return fmt.Errorf("%w: sync before rotate: %v", errStore, err)
+		}
 		if err := s.f.Close(); err != nil {
 			return fmt.Errorf("%w: close before rotate: %v", errStore, err)
 		}
@@ -306,7 +315,32 @@ func (s *Store) Append(_ context.Context, e event.Envelope) error {
 			errStore, len(plaintext), s.opts.MaxEventBytes)
 	}
 
-	return s.AppendEncoded(plaintext)
+	if err := s.AppendEncoded(plaintext); err != nil {
+		return err
+	}
+	if s.opts.SyncHighValue && event.HighValue(e) {
+		return s.syncBounded()
+	}
+	return nil
+}
+
+// syncInterval bounds the optional high-value fsync rate (10/s).
+const syncInterval = 100 * time.Millisecond
+
+func (s *Store) syncBounded() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.w == nil || s.f == nil || s.now().Sub(s.lastSync) < syncInterval {
+		return nil
+	}
+	if err := s.w.Flush(); err != nil {
+		return fmt.Errorf("%w: flush: %v", errStore, err)
+	}
+	if err := s.f.Sync(); err != nil {
+		return fmt.Errorf("%w: sync: %v", errStore, err)
+	}
+	s.lastSync = s.now()
+	return nil
 }
 
 // AppendEncoded preserves a validated native envelope encoding supplied by a trusted ingestion boundary.
@@ -381,7 +415,8 @@ func (s *Store) AppendEncoded(plaintext []byte) error {
 	return nil
 }
 
-// Flush pushes buffered bytes to the OS (it does not fsync). Encrypted segments
+// Flush pushes buffered bytes to the OS (it does not fsync; rotation, Close
+// and the optional high-value sync do). Encrypted segments
 // checkpoint new frames, or seal at the age/space bound. The next append after
 // sealing starts a new segment. Empty segments never seal because of elapsed time.
 func (s *Store) Flush() error {
@@ -413,6 +448,9 @@ func (s *Store) Close() error {
 	err := s.sealLocked()
 	if flushErr := s.w.Flush(); err == nil {
 		err = flushErr
+	}
+	if syncErr := s.f.Sync(); err == nil {
+		err = syncErr
 	}
 	if cerr := s.f.Close(); err == nil {
 		err = cerr

@@ -98,3 +98,22 @@ func TestRetentionByteCapRemovesOldestClosed(t *testing.T) {
 		t.Fatal("oldest segment survived the byte cap")
 	}
 }
+
+// With SyncHighValue a canary is on disk (flushed and fsynced) right after
+// Append, without waiting for the periodic Flush.
+func TestSyncHighValueWritesThrough(t *testing.T) {
+	dir := t.TempDir()
+	s := newStore(t, Options{Dir: dir, SyncHighValue: true})
+	e, err := event.New(&event.Sequencer{}, "inst", event.SensorRef{ID: "m", Kind: "mcp", Listen: "127.0.0.1:1"},
+		event.ClassificationCanaryHit, []byte(`{"tool":"canary_tool"}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Append(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	segs, _ := s.Segments()
+	if len(segs) != 1 || segs[0].SizeBytes == 0 {
+		t.Fatalf("canary still buffered: %+v", segs)
+	}
+}

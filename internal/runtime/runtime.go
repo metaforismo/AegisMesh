@@ -109,6 +109,7 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		MaxEvents:     cfg.Storage.Retention.MaxEvents,
 		MaxAgeDays:    cfg.Storage.Retention.MaxAgeDays,
 		MaxBytes:      cfg.Storage.Retention.MaxBytes,
+		SyncHighValue: cfg.Storage.SyncHighValue,
 	}
 	if cfg.Storage.Encryption != nil && cfg.Storage.Encryption.Enabled {
 		storeOpts.Encryption = &storage.EncryptionOptions{
