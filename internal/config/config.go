@@ -237,7 +237,29 @@ type LLM struct {
 	// Transport bounds. TimeoutSeconds covers one Complete call end to end.
 	TimeoutSeconds   int   `yaml:"timeout_seconds,omitempty"     json:"timeout_seconds,omitempty"`
 	MaxResponseBytes int64 `yaml:"max_response_bytes,omitempty"  json:"max_response_bytes,omitempty"`
+
+	// Fallback budget for remote providers (ADR-0028). Zero selects the
+	// default. Calls over budget answer with the sensor's static 404.
+	MaxConcurrentCalls int `yaml:"max_concurrent_calls,omitempty"   json:"max_concurrent_calls,omitempty"`
+	PerSourcePerMinute int `yaml:"per_source_per_minute,omitempty"  json:"per_source_per_minute,omitempty"`
+	PerSourceBurst     int `yaml:"per_source_burst,omitempty"       json:"per_source_burst,omitempty"`
+	CacheEntries       int `yaml:"cache_entries,omitempty"          json:"cache_entries,omitempty"`
+	CacheTTLSeconds    int `yaml:"cache_ttl_seconds,omitempty"      json:"cache_ttl_seconds,omitempty"`
 }
+
+// LLM fallback budget defaults and hard caps.
+const (
+	DefaultLLMMaxConcurrentCalls = 4
+	MaxLLMConcurrentCalls        = 64
+	DefaultLLMPerSourcePerMinute = 6
+	MaxLLMPerSourcePerMinute     = 600
+	DefaultLLMPerSourceBurst     = 3
+	MaxLLMPerSourceBurst         = 100
+	DefaultLLMCacheEntries       = 256
+	MaxLLMCacheEntries           = 4096
+	DefaultLLMCacheTTLSeconds    = 600
+	MaxLLMCacheTTLSeconds        = 86400
+)
 
 // Detection configures the prompt-injection / abuse detection engine applied
 // to inbound interactions before evidence emission.

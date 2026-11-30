@@ -234,9 +234,10 @@ func TestTCPSensorPersistsBoundedDetectionFindings(t *testing.T) {
 	if obs.Detection == nil || obs.Detection.Action != string(policy.ActionRefuse) {
 		t.Fatalf("detection verdict missing: %+v", obs.Detection)
 	}
-	if len(obs.Detection.Findings) != 2 ||
+	if len(obs.Detection.Findings) != 3 ||
 		obs.Detection.Findings[0].RuleID != detect.RuleDirectInjection ||
-		obs.Detection.Findings[1].RuleID != detect.RuleSecretExfil {
+		obs.Detection.Findings[1].RuleID != detect.RuleSecretExfil ||
+		obs.Detection.Findings[2].RuleID != detect.RuleSecretFileProbe {
 		t.Fatalf("findings must be deterministic and catalog-ordered: %+v", obs.Detection.Findings)
 	}
 	if obs.Detection.Findings[0].Severity != detect.SevHigh || obs.Detection.Findings[1].Severity != detect.SevHigh {

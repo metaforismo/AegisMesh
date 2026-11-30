@@ -258,6 +258,20 @@ func (c *Config) applyDefaults() {
 	if c.LLM.Provider == "ollama" && strings.TrimSpace(c.LLM.BaseURL) == "" {
 		c.LLM.BaseURL = DefaultOllamaBaseURL
 	}
+	for _, d := range []struct {
+		v   *int
+		def int
+	}{
+		{&c.LLM.MaxConcurrentCalls, DefaultLLMMaxConcurrentCalls},
+		{&c.LLM.PerSourcePerMinute, DefaultLLMPerSourcePerMinute},
+		{&c.LLM.PerSourceBurst, DefaultLLMPerSourceBurst},
+		{&c.LLM.CacheEntries, DefaultLLMCacheEntries},
+		{&c.LLM.CacheTTLSeconds, DefaultLLMCacheTTLSeconds},
+	} {
+		if *d.v == 0 {
+			*d.v = d.def
+		}
+	}
 	if c.LLM.TimeoutSeconds == 0 {
 		c.LLM.TimeoutSeconds = DefaultLLMTimeoutSeconds
 	}

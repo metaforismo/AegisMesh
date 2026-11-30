@@ -108,7 +108,7 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		return nil, fmt.Errorf("%w: %v", errRuntime, err)
 	}
 
-	prov, err := providerFor(*cfg)
+	prov, err := providerFor(*cfg, reg)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("%w: %v", errRuntime, err)
@@ -286,7 +286,7 @@ func loadObserverManifests(cfg *config.Config) ([]*ext.Manifest, error) {
 // providerFor materializes the configured provider. Remote construction is
 // fail-closed: egress policy validation, model presence, and credential
 // resolution all happen here, before any listener binds.
-func providerFor(c config.Config) (llm.Provider, error) {
+func providerFor(c config.Config, m observe.Meter) (llm.Provider, error) {
 	lc := c.LLM
 	switch lc.Provider {
 	case "", "local":
@@ -296,7 +296,7 @@ func providerFor(c config.Config) (llm.Provider, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", errRuntime, err)
 		}
-		return llm.NewRemote(llm.RemoteConfig{
+		remote, err := llm.NewRemote(llm.RemoteConfig{
 			Name:             lc.Provider,
 			BaseURL:          lc.BaseURL,
 			Model:            lc.Model,
@@ -306,6 +306,18 @@ func providerFor(c config.Config) (llm.Provider, error) {
 			Timeout:          time.Duration(lc.TimeoutSeconds) * time.Second,
 			MaxResponseBytes: lc.MaxResponseBytes,
 		})
+		if err != nil {
+			return nil, err
+		}
+		// Remote calls cost money and time: bound them globally, per source,
+		// and serve repeated paths from a small cache (ADR-0028).
+		return llm.NewBudgeted(remote, llm.BudgetConfig{
+			MaxConcurrent:  lc.MaxConcurrentCalls,
+			PerSourceRate:  float64(lc.PerSourcePerMinute),
+			PerSourceBurst: lc.PerSourceBurst,
+			CacheEntries:   lc.CacheEntries,
+			CacheTTL:       time.Duration(lc.CacheTTLSeconds) * time.Second,
+		}, m), nil
 	default:
 		return nil, fmt.Errorf("provider %q is not supported; use local|ollama|openai", lc.Provider)
 	}

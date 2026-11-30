@@ -462,6 +462,20 @@ func validateLLM(l *LLM) error {
 			return fmt.Errorf("llm.base_url is required when llm.provider=%s", l.Provider)
 		}
 	}
+	for _, b := range []struct {
+		name   string
+		v, max int
+	}{
+		{"max_concurrent_calls", l.MaxConcurrentCalls, MaxLLMConcurrentCalls},
+		{"per_source_per_minute", l.PerSourcePerMinute, MaxLLMPerSourcePerMinute},
+		{"per_source_burst", l.PerSourceBurst, MaxLLMPerSourceBurst},
+		{"cache_entries", l.CacheEntries, MaxLLMCacheEntries},
+		{"cache_ttl_seconds", l.CacheTTLSeconds, MaxLLMCacheTTLSeconds},
+	} {
+		if b.v < 0 || b.v > b.max {
+			return fmt.Errorf("llm.%s must be within 1..%d (0 selects the default)", b.name, b.max)
+		}
+	}
 	if l.TimeoutSeconds < 0 || l.TimeoutSeconds > MaxLLMTimeoutSeconds {
 		return fmt.Errorf("llm.timeout_seconds must be within 0..%d (0 = default %ds)", MaxLLMTimeoutSeconds, DefaultLLMTimeoutSeconds)
 	}
