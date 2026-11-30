@@ -243,7 +243,7 @@ func TestStressS1AcceptEMFILE(t *testing.T) {
 	sys, addrs, _ := startStress(t, stressOpts{})
 	defer sys.Stop(context.Background())
 
-	restore := lowerNOFILE(t, uint64(stresskit.OpenFDs()+64)) //nolint:gosec // small positive
+	restore := lowerNOFILE(t, uint64(stresskit.OpenFDs()+64))         //nolint:gosec // small positive
 	cmd := exec.Command(os.Args[0], "-test.run=^TestStressS1Dialer$") //nolint:gosec // re-exec of this test binary with fixed args
 	cmd.Env = append(os.Environ(), "AEGISMESH_STRESS_DIAL="+addrs[config.SensorKindTCP]+","+addrs[config.SensorKindSSH])
 	if err := cmd.Start(); err != nil {
@@ -272,9 +272,9 @@ func TestStressS1AcceptEMFILE(t *testing.T) {
 	terminated := append(terminatedDuring, sensorTerminated(sys)...)
 	stresskit.Record(t, "S1-accept-emfile", map[string]any{
 		"sensors_terminated": terminated, "tcp_served_after": served[config.SensorKindTCP],
-		"ssh_served_after": served[config.SensorKindSSH],
+		"ssh_served_after":          served[config.SensorKindSSH],
 		"process_alive_and_serving": len(terminated) == 0 && served[config.SensorKindTCP] && served[config.SensorKindSSH],
-		"during": during, "metrics": busMetrics(sys),
+		"during":                    during, "metrics": busMetrics(sys),
 	})
 }
 
