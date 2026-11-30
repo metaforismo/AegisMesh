@@ -70,6 +70,10 @@ type Store struct {
 	// guards the per-segment count cache of immutable closed segments.
 	lastSync time.Time
 
+	syncWG    sync.WaitGroup // background fsync+close of rotated segments
+	syncErrMu sync.Mutex
+	syncErr   error
+
 	retentionMu sync.Mutex
 	counts      map[string]segmentCount
 }
@@ -250,13 +254,25 @@ func (s *Store) rotateLocked() error {
 		}
 	}
 	if s.f != nil {
-		// A closed segment is durable before its successor exists.
-		if err := s.f.Sync(); err != nil {
-			return fmt.Errorf("%w: sync before rotate: %v", errStore, err)
-		}
-		if err := s.f.Close(); err != nil {
-			return fmt.Errorf("%w: close before rotate: %v", errStore, err)
-		}
+		// The closed segment is fsynced and closed off the append path: an
+		// F_FULLFSYNC can take hundreds of milliseconds, and appends must not
+		// wait for it. Close waits for pending syncs; a failure surfaces on the
+		// next Flush or Close.
+		old := s.f
+		s.syncWG.Add(1)
+		go func() {
+			defer s.syncWG.Done()
+			err := old.Sync()
+			if cerr := old.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				s.syncErrMu.Lock()
+				s.syncErr = fmt.Errorf("%w: sync closed segment: %v", errStore, err)
+				s.syncErrMu.Unlock()
+			}
+		}()
+		s.f = nil
 	}
 
 	encrypted := s.encryptor != nil
@@ -436,7 +452,15 @@ func (s *Store) Flush() error {
 	if err := s.w.Flush(); err != nil {
 		return fmt.Errorf("%w: flush: %v", errStore, err)
 	}
-	return nil
+	return s.takeSyncErr()
+}
+
+func (s *Store) takeSyncErr() error {
+	s.syncErrMu.Lock()
+	defer s.syncErrMu.Unlock()
+	err := s.syncErr
+	s.syncErr = nil
+	return err
 }
 
 func (s *Store) Close() error {
@@ -449,13 +473,19 @@ func (s *Store) Close() error {
 	if flushErr := s.w.Flush(); err == nil {
 		err = flushErr
 	}
-	if syncErr := s.f.Sync(); err == nil {
-		err = syncErr
-	}
-	if cerr := s.f.Close(); err == nil {
-		err = cerr
+	if s.f != nil { // nil only after a failed rotation
+		if syncErr := s.f.Sync(); err == nil {
+			err = syncErr
+		}
+		if cerr := s.f.Close(); err == nil {
+			err = cerr
+		}
 	}
 	s.w, s.f = nil, nil
+	s.syncWG.Wait()
+	if serr := s.takeSyncErr(); err == nil {
+		err = serr
+	}
 	return err
 }
 
