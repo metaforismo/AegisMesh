@@ -2051,3 +2051,13 @@ with backup, refusal of a newer schema, role validation and quotas.
 | Go race suite | **NOT RUN**: UI-only change; the brief excluded it on this machine |
 | In-app Chromium against the mock (normal, `--scale large`, editing off, older posture server): screens, themes and widths, performance method and numbers | Recorded in `docs/design-system.md`, "Round 7" |
 | The real server with the round-7 backend (`acceptable`, `organization_name` on the digest, `synthetic`) | **NOT RUN**: built against the backend agent's stated contract and the mock's twin of it |
+
+## 2026-11-30 — console round 9: motion system and worst-case data (UI only)
+
+| Check | Result |
+|---|---|
+| `make ui-test` (421 tests, including `webtest/motion.test.mjs`) | **PASS** |
+| `go build ./...`, `go test ./internal/consoleui/...` (non-race) | **PASS** |
+| Go race suite | **NOT RUN**: UI-only change; the brief excluded it |
+| In-app Chromium against the mock (`--scale large`, then `--worst on`): motion verified by script and by eye, break-ui at 375, 1024 and 1440px, performance notes | Recorded in `docs/design-system.md`, "Round 9" |
+| Press feedback by hand, the OS reduced-motion setting, Firefox and Safari, the real Go server | **NOT RUN**: the pane cannot hold a pointer down or emulate the OS setting; only Chromium |

@@ -16,6 +16,8 @@ reference. `site/design-system.html` shows every component rendered.
 | `site/assets/css/site.css` | Reference-page (`design-system.html`) layout; its `lp-*` rules are no longer loaded by the landing page |
 | `site/assets/landing/` | Landing page only: `landing.css` (palette and page CSS), the vendored tasteskill kit CSS (`kit/`, MIT, unmodified) and console screenshots (`img/`); see `site/CREDITS.md` and "Landing page" below |
 | `internal/consoleui/static/assets/js/ui/icons.js` | The icon set and the brand mark (the site's static SVGs are generated from it) |
+| `internal/consoleui/static/assets/js/lib/motion.js` | Motion helpers: popover `transform-origin` from the trigger, the skeleton hold, FLIP offsets for the toast stack; tested with the stylesheet rules in `webtest/motion.test.mjs` (CSS read by `webtest/cssrules.mjs`) |
+| `internal/consoleui/devserver/mock-worst.mjs` | `--worst on`: display text in every mock answer becomes a realistic worst case (long names, unbroken paths, bidi overrides, emoji, one letter) for break-ui passes; tested in `webtest/mockworst.test.mjs` |
 | `internal/consoleui/static/assets/js/lib/{palette,keys,batch,swr,chart}.js` | Pure logic behind the palette, keyboard navigation, live batching, the read cache and the small charts; unit-tested in `webtest/` |
 | `internal/consoleui/static/assets/js/lib/{brief,filters,views,cadence,glossary}.js` | The Overview's situation brief, filter chips and click-to-filter links, saved views and palette recents (browser storage, validated on read), source cadence statistics, and the Guide's glossary; unit-tested in `webtest/brief.test.mjs` and `webtest/understanding.test.mjs` |
 | `internal/consoleui/static/assets/js/lib/{story,download}.js`, `ui/{story,downloads}.js` | Attacker-session wording and story layout (assessment, evidence codes, stages, phases, idle markers, the pace log scale, bounds sentence); authenticated downloads with fixed file names. Tested in `webtest/story.test.mjs` |
@@ -149,53 +151,117 @@ landing page.
 
 ### Motion
 
-Motion exists for spatial continuity, state-change feedback and first
-impressions. It is never decoration on something used many times a day.
+Motion exists for feedback, spatial continuity and preventing jarring
+changes. It is never decoration on something used many times a day, and it
+never holds input. Revised 2026-11-30 (round 9): the earlier rules kept
+menus, tips and the bell's panel still and made reduced motion mean "nothing
+changes over time"; both now follow the method below.
+
+**Decision order** for anything that might move: (1) how often is it seen
+(100+ times a day or keyboard-driven: never animates); (2) what is the
+purpose (feedback, spatial consistency, state, a jarring change; "it looks
+nice" is not one); (3) curve; (4) duration; (5) how it is interrupted;
+(6) its reduced variant and pointer gating, shipped with it.
 
 | Token | Value | Used for |
 |---|---|---|
-| `--duration-instant` | 100ms | Press feedback (`scale(0.97)`), hover color |
-| `--duration-fast` | 160ms | Tooltips and peek, exits, crosshair, copy confirmation |
-| `--duration-base` | 220ms | Dialogs, route content, nav indicator |
-| `--duration-slow` | 300ms | Side panel and toasts entering |
+| `--duration-instant` | 100ms | Press feedback, hover colour, every popover exit, the old screen leaving |
+| `--duration-fast` | 160ms | Menus, tips and the bell's panel entering, toasts leaving, the new screen entering, the bell count appearing |
+| `--duration-base` | 220ms | Dialogs and the side panel entering, the nav indicator, the toast stack closing a gap |
+| `--duration-slow` | 300ms | Toasts entering, the side panel on phones |
 | `--duration-chart` | 420ms | Chart, share bar and sparkline entry, once per load |
-| `--duration-decay` | 1800ms | Live-row highlight fading out |
-| `--stagger` | 18ms | Reserved step for entry waves |
-| `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | Anything entering or responding |
-| `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | Side panel, mobile nav |
-| `--ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Things moving while on screen |
+| `--duration-decay` | 1800ms | Live-row highlight fading out (colour only) |
+| `--stagger` | 18ms | Step between items in an entry wave |
+| `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | Anything entering, leaving or responding |
+| `--ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Things moving while on screen (the nav indicator) |
+| `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | Surfaces sliding from an edge (side panel, mobile nav, the phone notification sheet) |
+| `--ease-color` | `cubic-bezier(0.25, 0.1, 0.25, 1)` | Colour changes (the CSS `ease` curve, named so every curve is a token) |
+| `--ease-linear` | `linear` | Rotation and progress only (the spinner) |
+| `--motion-shift` | 10px | Route content sliding in the reading direction |
+| `--motion-rise` | 6px | Sign-in card, tour, the phone notification sheet |
+| `--motion-scale-in` | 0.97 | Dialogs, menus and popovers entering (never from 0) |
+| `--motion-scale-pop` | 0.75 | The bell's count appearing |
+| `--motion-grow` | 0 | Chart bars rising from their baseline |
+| `--motion-reveal` | 100% | One-shot `clip-path` reveals |
+| `--motion-loop` | `infinite` | Iteration count of ambient loops |
+| `--press-scale`, `--press-scale-sm` | 0.97, 0.94 | Controls and small icon controls while pressed |
+| `--color-press` | ink 8% over surface-3 | Rows, nav links and list items while pressed |
 
 Rules:
 
 - **Never animates:** the command palette and shortcut sheet (keyboard,
   many times a day), j/k row and event stepping, navigation driven from the
-  keyboard (g-sequences, the palette, Enter on a link), filters, filter
-  chips and saved views, help tips, the situation brief and the chart
-  readout, paging, "Show all" on a folded campaign score, folding caveats,
-  numbers changing, an in-place refresh (it never replays
-  entrances), the notification bell's count and its panel, the status
-  flow.
-- **Animates briefly:** pointer route changes (a 10px directional slide of
-  the content area only; View Transitions API with a keyframe fallback),
-  dialogs and the side panel (interruptible transitions on `[open]` with
-  `display`/`overlay` discrete; exits shorter than entries), toasts
-  (transitions, so bursts retarget), the nav indicator, the copy icon
-  morphing into a check, chart entry (bars rise in an eased 260ms wave; the
-  source cadence columns rise once, `--duration-chart`) and
-  hover (crosshair, dimming, a tooltip that glides), live rows (a color wash,
-  never movement), the audit chain reflecting a verification.
-- **Ambient:** only the very slow opacity breathing of mesh nodes (sign-in
-  page, landing hero), the live dot ring and, on the landing page, one
-  packet in the data-flow diagram and a recurring row wash in the
-  illustration.
-- **Properties:** `transform` and `opacity`; `background-color` and
-  `border-color` only for short color feedback; `clip-path` for one-shot
-  reveals. Nothing animates layout. Hover effects are gated behind
-  `(hover: hover)`.
-- **Reduced motion:** every duration token is 0 and `base.css` forces any
-  remaining animation or transition, and its delay, to finish at once, so
-  end states apply and nothing moves. View Transitions are skipped in
-  script, ambient loops stop, scroll reveals on the site are not applied.
+  keyboard (g-sequences, the palette, Enter on a link: no slide, and the nav
+  indicator jumps), palette typing, filters, filter chips and saved views,
+  the situation brief and the chart readout, paging, "Show all" on a folded
+  campaign score, folding caveats, numbers changing (tabular figures, so
+  they never jitter), the bell's count changing (it only fades in from
+  zero), an in-place refresh (it never replays entrances), the status flow,
+  focus rings (they appear at once, never grow or fade in), the theme switch.
+- **Press feedback, everywhere:** every pressable thing answers on
+  pointer-down, before the click lands, and works on touch. Controls
+  (buttons, segmented toggles, choices, chips, icon buttons, sort headers)
+  scale to `--press-scale` over 100ms ease-out. Rows, list items, nav and
+  settings links, cards and menu items do not scale (a wide row shrinking
+  reads as a glitch): they step to `--color-press` at once
+  (`transition-duration: 0ms` on `:active`) and ease back on release.
+- **Popovers:** menus, "What is this?" tips and the bell's panel are native
+  popovers that grow out of their trigger: `transform-origin` is set from
+  the trigger's centre (`lib/motion.js`, `popoverOrigin`) together with the
+  placement, scale from `--motion-scale-in` and opacity, 160ms in, 100ms
+  out. They are transitions on `:popover-open` with `display` and `overlay`
+  discrete, so a second click mid-way reverses them. On phones the bell's
+  panel is a full-screen sheet that rises 6px on the drawer curve instead.
+  Dialogs stay centred (no trigger origin) and keep their 220ms entry.
+- **Animates briefly:** pointer route changes (100ms out, then 160ms in
+  starting 80ms later, a 10px directional slide of the content area only;
+  `::view-transition` has `pointer-events: none`, so a click during the
+  slide reaches the new screen), dialogs and the side panel, toasts (enter
+  from below, leave sinking; the stack closes and opens gaps by sliding,
+  FLIP on `transform` through the Web Animations API, retargeting from the
+  current position), the nav indicator, the copy icon morphing into a check,
+  chart entry, hover (crosshair, dimming, a tooltip that glides), live rows
+  (a colour wash, never movement), the audit chain reflecting a verification,
+  the skeleton-to-content cross-fade.
+- **Skeletons:** a screen that resolves within 140ms swaps straight in; a
+  slower one shows a skeleton, and a skeleton that has appeared stays at
+  least 200ms (`skeletonHold`), so it never flashes for a frame. The content
+  then cross-fades in (`--duration-fast`).
+- **Ambient:** only the slow opacity breathing of mesh nodes (sign-in page,
+  landing hero), the live dot and its ring, the mesh pulse and, on the
+  landing page, one packet in the data-flow diagram and a recurring row
+  wash. Every ambient loop's count is `var(--motion-loop)`; the spinner is
+  the only `infinite`.
+- **Properties:** `transform` and `opacity`; `background-color`,
+  `border-color` and `color` for short colour feedback; `clip-path` for
+  one-shot reveals. Nothing animates layout or outlines. No `will-change`:
+  nothing measured needed it. Script writes geometry and `transform`
+  through CSSOM (allowed by `style-src 'self'`), never style attributes.
+- **Hover:** every `:hover` rule is inside
+  `@media (hover: hover) and (pointer: fine)`, so taps never leave a sticky
+  hover; `:focus-visible` and `:active` work everywhere. Pointer-only
+  conveniences hidden from touch use `(hover: none), (pointer: coarse)`.
+- **Reduced motion is gentler, not none.** One switch: the operating
+  system's `prefers-reduced-motion: reduce` and "Always reduce" in Settings,
+  Preferences (`html[data-reduce-motion]`) set identical values in
+  `tokens.css` and identical rules in `base.css`. Travel tokens become
+  neutral (0 or 1), so every keyframe that slides, scales, grows or reveals
+  becomes a fade or a cut; press scales become 1 (the press tone remains);
+  ambient loops run 0 times; durations shorten (fast 120ms, base and slow
+  160ms, chart 0). Whatever a component transitions, only colour and opacity
+  keep easing; a transform, clip or position changes at once; delays and
+  staggers go. Script skips View Transitions and the toast FLIP and scrolls
+  without smoothing. The spinner keeps turning: rotation in place is
+  progress, not travel.
+- **Enforced:** `webtest/motion.test.mjs` parses the four stylesheets and
+  fails on a keyframe that travels without a `--motion-*` token (or a
+  `--motion-loop` count), drift between the reduced blocks, a travel token
+  that is not neutral when reduced, a keyword or inline curve, a literal
+  duration, `transition: all`, a layout or outline transition,
+  `will-change`, a `:hover` outside the fine-pointer query, a pressable
+  without `:active`, a pressed tone that eases in, an untokened press scale,
+  a palette that animates, a popover whose exit is not shorter than its
+  entry, and a route transition that holds input.
 
 ### Icons
 
@@ -232,7 +298,7 @@ other preferences, saved event views and palette recents; see "Console security 
 | `.cls` plus `.glyph--{interaction,canary,signal}` | Classification | Built by `clsChip`; legends and tooltips use the same glyph plus word |
 | `.badge--{ok,warn,danger,info,neutral}` | System state | Sensor state, case status, audit outcome |
 | `.seal--ok`, `.seal--fail` | Integrity result | Payload hash and audit chain |
-| `.evidence`, `--block` | Attacker-controlled text | See principle 1 |
+| `.evidence`, `--block`, `__ctl` | Attacker-controlled text | See principle 1. Isolated (`unicode-bidi: isolate`), so right-to-left evidence never reorders the interface text around it; direction controls in the bytes (U+202A–U+202E, U+2066–U+2069, LRM, RLM, ALM) are drawn as dashed tokens ("RLO") with the code point in the tooltip instead of being applied, so `invoice\u202Etxt.exe` cannot read as "invoiceexe.txt" (`bidiRuns`, `evidenceRuns`) |
 | `.panel` (`__head`, `__title`, `__meta`, `__body`, `__foot`) | Content container | |
 | `.stat`, `.grid--stats` | Stat cell in a divided container | Peer counts share one container split by 1px dividers (two or four columns, never an orphan); values 24px; delta in neutral ink |
 | `.kv` | Key/value list | Empty values render "—" |
@@ -264,14 +330,14 @@ other preferences, saved event views and palette recents; see "Console security 
 | `.skeleton` | Loading placeholder | Shaped like the screen (`overview`, `table`, `cards`, `detail`, `digest`, `posture`, `story`, `kv`, `guide`); a test checks every screen names one; flat bars at the size of the value, no shimmer |
 | `.route-progress` | Thin progress bar | Only when a screen takes more than ~140ms |
 | `.live-pill` | "N new events" | Appears when rows arrive out of view |
-| `.menu` (`__title`, `__list`, `__item`, `__check`, `__hint`, `__note`, `__head`, `__kv`) | Top-bar menu | A native `popover` (light dismiss, Esc, top layer from the platform), placed under its button by CSSOM. Opened many times a day, so it never animates. The current item carries `aria-current`, a check and the word "Current". Route changes close it |
+| `.menu` (`__title`, `__list`, `__item`, `__check`, `__hint`, `__note`, `__head`, `__kv`) | Top-bar menu | A native `popover` (light dismiss, Esc, top layer from the platform), placed under its button by CSSOM, growing out of it (160ms in, 100ms out; see Motion). The current item carries `aria-current`, a check and the word "Current". Route changes close it |
 | `.caps` | Readout label | Sentence-case 12px sans in muted ink ("Whole window", "Server", "Measured"); interface text only. Uppercase monospace until 2026-11-23 |
 | `.panel--primary` | The one panel a screen is about | Marked by its place, size and a 16px title, not by a louder frame |
 | `.tally` (`__row`, `--lead`, `__label`, `__value`, `__num`, `__delta`) | Divided count list | Label left, figure right, its change beside it on one baseline; the first row may lead at 32px. The baseline window is named in the panel meta and in visually hidden text |
 | `.lead-row`, `.next` (`__cell`, `__title`, `__value`, `__text`, `__go`) | Overview composition | The brief beside its counts; then one divided block of what to read next, each cell a count and its one action |
 | `.brief` (`__head`, `__eyebrow`, `__dot`, `__meta`, `__text`, `__clause`, `__num`, `__foot`) | Situation brief (Overview) | Sentences from `lib/brief.js` only. Each clause links to the view that shows it; numbers are semibold ink; a source key is `.evidence`; a missing field is said, never zeroed |
 | `.readout` (`__head`, `__list`, `__value`, `__total`) | Readout legend | Glyph, series name and value. Whole window at rest; the hovered or focused bucket otherwise. Not a live region: the focused bar's label already announces the values |
-| `.help`, `.help-tip`, `.tip-pop` (`__term`, `__text`, `__more`) | "What is this?" tip | A `?` button beside a non-obvious term opening a native popover with the Guide's short definition and a link to the entry. Never animates |
+| `.help`, `.help-tip`, `.tip-pop` (`__term`, `__text`, `__more`) | "What is this?" tip | A `?` button beside a non-obvious term opening a native popover with the Guide's short definition and a link to the entry. Grows out of the `?` like every popover |
 | `.fchip-row`, `.fchip` (`__name`, `__value`, `__remove`) | Active filter | Name, value, remove link. Evidence values keep `.evidence` inside the chip |
 | `.cell-link`, `.cell-filter` | Click-to-filter on a table value | Pointer convenience, out of the tab order (`tabindex="-1"`); the event's "Narrow the list" panel is the keyboard path. Hidden on devices without hover |
 | `.cadence` (`__col`, `__bar`, `__fill`, `__count`, `__label`) | Gap histogram (Source) | Every column prints its count; the peak column is also named in text. Caption states how many loaded events it used |
@@ -318,7 +384,7 @@ other preferences, saved event views and palette recents; see "Console security 
 | `.cell-lead` (column option `lead`) | Phone card head | Below 720px the row's identity (a source, a title, a name) heads its stacked card, unlabelled and a step larger |
 | `.top-tenant`, `--static` | Active tenant in the top bar | A button that opens the tenant menu with several tenants; a static label with one tenant not named `default`; absent otherwise |
 | `.bell`, `.bell__badge` | Notification bell (round 8) | Ghost icon button in the top bar; the unread count is a small tabular figure in ink (never a red dot), "99+" beyond 99, and the accessible name says the count ("Notifications, 12 unread"). Changes number in place: no pulse, bounce or flash. Absent on a server without `/notifications` |
-| `.notify` (`__head`, `__count`, `__bar`, `__body`, `__foot`, `__settings`, `__close`) | The bell's panel | A native popover under the bell (computed placement), full screen below 720px. All or Unread, Mark all as read, Open the inbox, Notification settings. Arrow keys move between rows. Never animates; refreshed on every open |
+| `.notify` (`__head`, `__count`, `__bar`, `__body`, `__foot`, `__settings`, `__close`) | The bell's panel | A native popover under the bell (computed placement), growing out of it; a full-screen sheet below 720px that rises 6px into place. All or Unread, Mark all as read, Open the inbox, Notification settings. Arrow keys move between rows. Refreshed on every open |
 | `.notify-day`, `.notify-item` (`__dot`, `__meta`, `__title`, `__summary`, `__count`, `__read`, `.is-unread`) | A notification | Kind glyph and word, severity meter and word, relative time, "3 times" for a grouped repeat, the title as the link, the server's summary as text (two lines, four in the Inbox). Unread is a filled square plus a semibold title plus visually hidden "Unread:", never colour alone. Grouped under day headings in the chosen zone ("Today", "Yesterday", "Nov 24") |
 | `.nkind` (`--<kind>`) | Notification kind | Icon beside the word: warn "Finding", key "Planted credential", flag "Agent canary", campaign "Campaign", posture "Posture", lock "Your account", user "Assigned to you" |
 | `.ntoggle` (`__label`, `__name`, `__why`, `__always`, `--fixed`), `.ntoggles` | Notification settings | One native check box per kind with what it means under it; "Your account's security" is always on and says so in words (no disabled box) |
@@ -1135,8 +1201,9 @@ serialises later saves so an early answer never overwrites a later choice.
 The top-bar theme menu and density toggle change the same store. Local time:
 `formatDateTime` prints `UTC+1` (or `UTC−3:30`) after every absolute time,
 captions say "local time", and event filter inputs stay UTC (they say so).
-"Always reduce" sets `html[data-reduce-motion]`, which zeroes transitions and
-animations like the OS setting does and skips view transitions in script.
+"Always reduce" sets `html[data-reduce-motion]`, which applies exactly the
+reduced-motion tokens and rules the OS setting does (see Motion: fades stay,
+nothing travels) and skips view transitions in script.
 
 **One confirmation pattern.** `confirmAction` (`ui/settings-kit.js`): a
 native modal dialog (focus trap, inert page, Esc), the consequence in one
@@ -1482,6 +1549,61 @@ Motion: nothing new animates. Contrast: no token changed; the badge is
 | `--round8 off`: no bell, Inbox and settings say the server is older, no assignee parts, no campaign action, session falls back to the plain create | PASS (the only console errors are the expected 404 network lines) |
 | `--scale large`: 672 unread ("99+"), Inbox pages of 100 to 400 rows, kind filter from the server, 83 investigations | PASS |
 | Firefox, Safari, screen readers, the real Go server with the r8 backend, a real phone | NOT RUN: only Chromium and the mock |
+
+### Round 9: motion and worst-case data (2026-11-30)
+
+The motion system above, built once in the tokens and the shared stylesheets
+and applied across components rather than per screen.
+
+Survey (before): 38 transitions and 19 keyframes, already on custom curves
+and mostly within budget. Missing: press feedback on everything but buttons
+and the copy control; menus, tips and the bell's panel appeared with no
+connection to their button; 16 `:hover` rules outside any hover query and
+the rest under `(hover: hover)` only (touch laptops and styluses report
+it); toast stack jumps when a toast left; a skeleton could flash for one
+frame; the View Transition overlay swallowed clicks for ~320ms; the nav
+indicator slid on keyboard navigation; reduced motion removed fades too;
+`infinite` ambient loops relied on a blanket override; durations and
+`linear` literals outside the tokens. Said no to: the palette and shortcut
+sheet (keyboard, 100+ a day), j/k stepping, number changes, the bell's
+count changing, filters and chips, staggered list entrances (high frequency;
+one entrance per container), the theme switch, a swipe-to-dismiss gesture on
+the phone notification sheet (a full-screen scrolling list where a downward
+drag is a scroll; it has a 44px close button and Esc), and `will-change`
+(nothing measured needed it).
+
+**Worst-case data** (`--worst on`, `--scale large`; Overview, Events,
+Session, Campaign, Investigation, Inbox, the bell's panel, Settings and
+Roles; 375, 1024 and 1440px; a script listed every element past the
+viewport edge that no scrolling or clipping ancestor contained):
+
+| # | Severity | Field | Worst case | What happened | Fix |
+|---|---|---|---|---|---|
+| 1 | Broken | evidence text | `مستخدم \u202Etxt.exe\u202C …` | The right-to-left override was applied: a file named `txt.exe` read as `exe.txt` in summaries, rule lists and filter chips | Direction controls drawn as tokens, evidence isolated (`lib/format.js` `bidiRuns`, `ui/components.js` `evidenceRuns`, `.evidence__ctl`) |
+| 2 | Broken | account name | a 72-character hostname-style name | At 1024px the top bar widened the page to 1337px | `.top-user__name` capped at 12rem with an ellipsis and the full name as its title; the account menu shows it in full (`app.css`) |
+
+Held up: long, unbroken and astral-plane strings everywhere else (tables
+truncate with the full value in the peek, headings wrap, the investigation
+title and the tab title are capped), "99+" for a 672 unread count, 55,340
+matching events, one-letter values, emoji ZWJ sequences, the bell's panel at
+375px. Notification titles already strip bidi controls (interface text).
+
+### Verification: round 9 (2026-11-30, Node 25, Go toolchain, Chromium in the Claude browser pane, mock on port 9221 `--scale large`, later `--worst on`)
+
+| Check | Result |
+|---|---|
+| `make ui-test` (421 tests: adds `motion.test.mjs` with 18 tests, the bidi runs, the worst-case mock, the updated honeytoken evidence assertion) | PASS |
+| `go build ./...`, `go test ./internal/consoleui/...` | PASS |
+| The motion tests fail when broken on purpose (an ambient loop at a literal count, an untokened `translateY(4px)`, a `transition: all … ease`, an ungated `:hover`, a removed `:active`) | PASS, then reverted |
+| Pane visible (`document.visibilityState` "visible", focus) | PASS |
+| By script: menu opens with opacity and transform transitions of 160ms on `--ease-out`, closes with 100ms `display`/`overlay`; `transform-origin` points at the button (`calc(100% - 69px) 0`); the bell's panel likewise; badge transitions opacity and transform | PASS |
+| By script: "Always reduce" from Preferences sets `data-reduce-motion`, `--press-scale` 1, `--motion-loop` 0, `.btn` transitions only colour and opacity, a menu opens with a 120ms opacity transition only; "Follow the system" restores | PASS |
+| By script: `::view-transition` computes `pointer-events: none`; hover query matches on the desktop pointer | PASS |
+| By script: toast stack FLIP animations are created on add and dismiss (220ms, `--ease-out`), the leaving toast is pinned by its bottom | PASS; the slide itself not judged by eye (the pane renders no frames while a script awaits) |
+| By eye: menus and the bell's panel open in place, the phone sheet, worst-case screens at 375, 1024 and 1440px | PASS |
+| Performance on `--scale large`: 6 toasts in a burst cost 15ms of script; opening and closing two menus 5ms; no layout shift recorded; one 63ms long task during the Events render (screen code not changed by this round; not attributed) | PASS with the note |
+| A route change's View Transition playing in the pane | NOT RUN: on `--scale large` every screen took longer than the 140ms grace, so the skeleton fade path ran instead; the transition CSS is covered by the tests |
+| Press feedback felt by hand, reduced motion from the OS setting, Firefox and Safari, the real Go console server | NOT RUN: the pane cannot hold a pointer down or emulate the OS setting; only Chromium |
 
 ## Brand
 

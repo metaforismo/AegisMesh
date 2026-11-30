@@ -143,6 +143,14 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Changed
 
+- Console motion (round 9): one token system for durations, curves,
+  distances and press scales; press feedback on every pressable; menus, tips
+  and the bell's panel grow from their button (160ms in, 100ms out);
+  hover only on fine pointers; route changes shorter and never swallow
+  clicks; the toast stack slides; skeletons never flash. Reduced motion
+  (OS or "Always reduce") now keeps short fades and drops all travel,
+  through identical rules enforced by `webtest/motion.test.mjs`.
+- Mock: `--worst on` serves worst-case display text for break-ui passes.
 - After an append, sessions are regrouped only for the source keys whose
   events changed (byte-identical to a full recompute, proven by a randomized
   equivalence test); see docs/performance/2026-11-27.
@@ -165,6 +173,9 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Fixed
 
+- Console: a right-to-left override in evidence is drawn as a token
+  instead of applied (it made `txt.exe` read `exe.txt`); evidence is
+  bidi-isolated; a long account name no longer widens the top bar.
 - Console: the first-run tour no longer covers the counts beside the brief
   (1440 and 375px); peer counts keep their 1px dividers; phone cards lead
   with the row's identity; 10px rule ids in technique cells; tabs wrap on

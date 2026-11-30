@@ -376,29 +376,38 @@ prompts/get name="ignore previous instructions 🙂"</span>
 
       <section class="ds-section" id="motion">
         <h2>Motion</h2>
-        <p>Motion is for spatial continuity, state-change feedback and first impressions. Frequent keyboard actions stay instant. Only transform, opacity and short color feedback animate. Under reduced motion every duration token is zero: nothing moves, end states still apply.</p>
+        <p>Motion is for feedback, spatial continuity and bridging changes that would otherwise jump. Anything used many times a day, or driven from the keyboard, stays instant. Every duration, curve, distance and scale is a token; only transform, opacity, short colour feedback and one-shot clips animate, and nothing ever holds input. Reduced motion is gentler, not none: nothing travels, scales or loops, while colour and opacity still change briefly.</p>
         <div class="ds-demo ds-demo--col">
           <div class="table-wrap">
             <table class="table">
               <caption class="visually-hidden">Motion tokens</caption>
               <thead><tr><th scope="col">Token</th><th scope="col" class="num">Value</th><th scope="col">Used for</th><th scope="col">Sample</th></tr></thead>
               <tbody>
-                <tr><td><code>--duration-instant</code></td><td class="num">100ms</td><td>Press feedback, hover color</td><td><span class="ds-motion" data-d="instant"></span></td></tr>
-                <tr><td><code>--duration-fast</code></td><td class="num">160ms</td><td>Tooltips, exits, crosshair</td><td><span class="ds-motion" data-d="fast"></span></td></tr>
-                <tr><td><code>--duration-base</code></td><td class="num">220ms</td><td>Dialogs, route content</td><td><span class="ds-motion" data-d="base"></span></td></tr>
-                <tr><td><code>--duration-slow</code></td><td class="num">300ms</td><td>Side panel, toasts in</td><td><span class="ds-motion" data-d="slow"></span></td></tr>
+                <tr><td><code>--duration-instant</code></td><td class="num">100ms</td><td>Press feedback, hover colour, every popover exit</td><td><span class="ds-motion" data-d="instant"></span></td></tr>
+                <tr><td><code>--duration-fast</code></td><td class="num">160ms</td><td>Menus and tips in, toasts out, route content in</td><td><span class="ds-motion" data-d="fast"></span></td></tr>
+                <tr><td><code>--duration-base</code></td><td class="num">220ms</td><td>Dialogs and the side panel in, the nav indicator</td><td><span class="ds-motion" data-d="base"></span></td></tr>
+                <tr><td><code>--duration-slow</code></td><td class="num">300ms</td><td>Toasts in, the side panel on phones</td><td><span class="ds-motion" data-d="slow"></span></td></tr>
                 <tr><td><code>--duration-chart</code></td><td class="num">420ms</td><td>Chart and bar entry, once per load</td><td><span class="ds-motion" data-d="chart"></span></td></tr>
-                <tr><td><code>--duration-decay</code></td><td class="num">1800ms</td><td>Live-row highlight fading out</td><td><span class="ds-motion" data-d="decay"></span></td></tr>
-                <tr><td><code>--ease-out</code></td><td class="num">0.23, 1, 0.32, 1</td><td>Anything entering or responding</td><td></td></tr>
-                <tr><td><code>--ease-drawer</code></td><td class="num">0.32, 0.72, 0, 1</td><td>Side panel and mobile nav</td><td></td></tr>
+                <tr><td><code>--duration-decay</code></td><td class="num">1800ms</td><td>Live-row highlight fading out (colour only)</td><td><span class="ds-motion" data-d="decay"></span></td></tr>
+                <tr><td><code>--ease-out</code></td><td class="num">0.23, 1, 0.32, 1</td><td>Anything entering, leaving or responding</td><td></td></tr>
                 <tr><td><code>--ease-in-out</code></td><td class="num">0.77, 0, 0.175, 1</td><td>Things moving while on screen</td><td></td></tr>
+                <tr><td><code>--ease-drawer</code></td><td class="num">0.32, 0.72, 0, 1</td><td>Surfaces sliding from an edge</td><td></td></tr>
+                <tr><td><code>--ease-color</code></td><td class="num">0.25, 0.1, 0.25, 1</td><td>Colour changes</td><td></td></tr>
+                <tr><td><code>--ease-linear</code></td><td class="num">linear</td><td>Rotation and progress only</td><td></td></tr>
+                <tr><td><code>--motion-shift</code>, <code>--motion-rise</code></td><td class="num">10px, 6px</td><td>Route content, cards, the phone notification sheet</td><td></td></tr>
+                <tr><td><code>--motion-scale-in</code>, <code>--motion-scale-pop</code></td><td class="num">0.97, 0.75</td><td>Dialogs, menus and popovers entering; the bell's count appearing</td><td></td></tr>
+                <tr><td><code>--press-scale</code>, <code>--press-scale-sm</code></td><td class="num">0.97, 0.94</td><td>Controls while pressed</td><td></td></tr>
+                <tr><td><code>--motion-loop</code></td><td class="num">infinite</td><td>Ambient loops (0 when reduced)</td><td></td></tr>
               </tbody>
             </table>
           </div>
           <ul class="limits">
-            <li><strong>Never animates:</strong> the command palette and shortcut sheet (opened by keyboard), j/k row movement, filters, table sorting and paging, numbers changing.</li>
-            <li><strong>Animates briefly:</strong> route content (a 10px directional slide), dialogs and the side panel (interruptible transitions), toasts, the nav indicator, copy confirmation, chart entry and hover, live rows (a color wash, no movement).</li>
-            <li><strong>Ambient:</strong> only the slow breathing of the mesh nodes on the sign-in page and the landing page, and the live dot ring. All stop under reduced motion.</li>
+            <li><strong>Press:</strong> every pressable thing answers on pointer-down, on touch too (try the buttons above). Controls scale to <code>--press-scale</code>; rows, nav links and list items step to <code>--color-press</code> at once and ease back on release.</li>
+            <li><strong>Popovers:</strong> menus, tips and the bell's panel grow out of the button that opened them (transform-origin from the trigger), 160ms in, 100ms out, interruptible mid-way. Dialogs stay centred.</li>
+            <li><strong>Never animates:</strong> the command palette and shortcut sheet, j/k row movement, keyboard navigation (the nav indicator jumps), palette typing, filters and chips, paging, numbers and the bell's count changing, focus rings, the theme switch.</li>
+            <li><strong>Animates briefly:</strong> pointer route changes (100ms out, 160ms in, a 10px slide; clicks pass through), dialogs and the side panel, toasts (the stack slides to close gaps), the nav indicator, copy confirmation, chart entry and hover, live rows (a colour wash), the skeleton-to-content fade (a skeleton stays at least 200ms once shown).</li>
+            <li><strong>Hover:</strong> only under <code>(hover: hover) and (pointer: fine)</code>, so taps never stick; focus and press states work everywhere.</li>
+            <li><strong>Reduced motion:</strong> the system setting and the console's "Always reduce" set the same values. Travel tokens become 0 or 1, so slides become fades; press scales become 1 and the press tone remains; ambient loops stop; only colour and opacity transition. The spinner keeps turning: rotation in place is progress, not travel.</li>
           </ul>
         </div>
       </section>
