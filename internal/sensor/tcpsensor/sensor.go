@@ -28,9 +28,10 @@ import (
 const maxConcurrentSessionsPerSensor = 256
 
 type Sensor struct {
-	id  string
-	cfg config.Sensor
-	g   *policy.TCPGate
+	id     string
+	cfg    config.Sensor
+	g      *policy.TCPGate
+	listen func(network, address string) (net.Listener, error)
 
 	mu     sync.Mutex // guards ln: Start, Addr, and Close may run on any goroutine
 	ln     net.Listener
@@ -53,7 +54,7 @@ func New(c config.Sensor, g *policy.TCPGate) (*Sensor, error) {
 	if c.ID == "" {
 		return nil, fmt.Errorf("tcpsensor: empty id")
 	}
-	return &Sensor{id: c.ID, cfg: c, g: g, done: make(chan error, 1)}, nil
+	return &Sensor{id: c.ID, cfg: c, g: g, listen: net.Listen, done: make(chan error, 1)}, nil
 }
 
 func (s *Sensor) ID() string   { return s.id }
@@ -87,7 +88,7 @@ func (s *Sensor) Start(ctx context.Context, d sensor.Deps) error {
 		"aegismesh_sensor_tcp_active_sessions",
 		"Currently open TCP decoy sessions")
 
-	ln, err := net.Listen("tcp", s.cfg.Listen)
+	ln, err := s.listen("tcp", s.cfg.Listen)
 	if err != nil {
 		return fmt.Errorf("tcpsensor %s: bind %s: %v", s.id, s.cfg.Listen, err)
 	}

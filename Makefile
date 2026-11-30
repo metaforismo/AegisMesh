@@ -47,6 +47,18 @@ PERF_PROFILE ?= large
 perf: ## seeded console latency/alloc/backfill/SSE harness (PERF_PROFILE=large|small; not a CI gate)
 	AEGISMESH_PERF_PROFILE=$(PERF_PROFILE) go test -tags perf -run '^TestPerfSeededConsole$$' -count=1 -v -timeout 30m ./internal/console
 
+STRESS_OUT ?= $(CURDIR)/stress-results.jsonl
+STRESS_PHASE ?= current
+
+.PHONY: stress
+stress: ## loopback stress harness (build tag stress; records numbers, no timing gates; not part of test)
+	@rm -f "$(STRESS_OUT)"
+	@set -e; for pkg in sensor/sshsensor sensor/tcpsensor runtime; do \
+		AEGISMESH_STRESS_OUT="$(STRESS_OUT)" AEGISMESH_STRESS_PHASE="$(STRESS_PHASE)" \
+			go test -tags stress -run '^TestStress' -count=1 -p 1 -timeout 15m ./internal/$$pkg; \
+	done
+	@echo "stress results: $(STRESS_OUT)"
+
 .PHONY: ui-test
 ui-test: ## run console UI tests (Node.js >= 20, no npm install)
 	node --test 'internal/consoleui/webtest/*.test.mjs'
