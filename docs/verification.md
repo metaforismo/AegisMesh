@@ -16,6 +16,26 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-11-30 — landing page rebuild (local branch `feat/landing-r9`)
+
+`site/index.html` and `landing.css` rebuilt on the console's `tokens.css`; the
+vendored tasteskill kit CSS removed; overview, investigation and inbox captures
+taken from the dev mock; `share.jpg` retaken. Static, not hosted, not embedded.
+Visual checks in the Claude in-app browser (a background tab, reported
+`visibilityState: visible`); no Playwright or Chrome.
+
+| Check | Result |
+|---|---|
+| `make ui-test` (403 tests; `site.test.mjs` adds: every `<img>`/`<source>` has width and height, descriptive alt, lazy below the fold; landing hover rules only under `(hover: hover) and (pointer: fine)`, every animation inside a `prefers-reduced-motion` query, scroll timelines inside `@supports`, no `transition: all`, no remote `url()`, button press feedback) | PASS |
+| The two new CSS assertions fail on a planted `.card:hover` and a bare `animation` (mutation check, reverted) | PASS |
+| `go build ./...` | PASS |
+| By script at 1440x900: 9 of 9 pictures load, no request to another origin, one `h1`, `scrollWidth` 1440 | PASS |
+| By script: no horizontal scroll at 320, 390, 768, 1024, 1440 | PASS |
+| By eye: 1440 (every section), 1024 (decoys, limits, footer), 768 (footer), 390 (hero, how, decoys, investigate, statement, start) | PASS after fixes (footer brand placement, phone crops) |
+| By script: one click on a command selects exactly the command, not the `$` prompt | PASS |
+| Weight (file sizes, first load, no cache): desktop 708 KB → 697 KB; phone 403 KB → 319 KB; CSS 212 KB → 39 KB (HTML 18 → 25 KB) | PASS |
+| Reduced motion by eye (the pane cannot emulate it); a screen reader pass; browsers other than the pane's Chromium; zoom 200% by eye (covered only by the 720px-equivalent 768 check) | NOT RUN |
+
 ## 2026-11-27 — round 8 backend: notifications, workspace, incremental sessions (local branch `feat/notifications-workspace`)
 
 ADR-0027. Run locally on macOS (Apple M3, Go 1.27.4) in the backend

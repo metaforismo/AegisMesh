@@ -152,18 +152,16 @@ versions are unchanged. `make license-check` scans the entire resolved module
 graph, including test-only packages; current execution evidence is recorded in
 verification.md. No third-party source was copied or adapted into the repository.
 
-## Landing page assets review (2026-11-23)
+## Landing page assets review (2026-11-23, revised 2026-11-30)
 
 The static landing page (`site/index.html`, not hosted and not embedded in the
-binary) vendors four unmodified stylesheets from the tasteskill design kit
-(v2.5.1, commit `6c0b5c78f5d31776e2210305abaa210cdc0030bf`), MIT licensed,
-under `site/assets/landing/kit/` with the licence text beside them; NOTICE and
-`site/CREDITS.md` record the origin. Why: the page was redesigned with that
-kit's layout method, and its checker measures pages built on these classes.
-They are CSS only: the site test keeps the site free of scripts.
+binary) loads no third-party file. On 2026-11-23 it vendored four MIT stylesheets
+from the tasteskill design kit; the 2026-11-30 rebuild removed them (and their
+NOTICE entry): the page now loads the console's own `tokens.css` and its own
+`site/assets/landing/landing.css`, both Apache-2.0 project files.
 
-Declined for the same page: web fonts (the kit's pairings are SIL OFL, which is
-not an allowed licence above), stock photographs (Unsplash and CC licences are
-not allowed above) and third-party logos. The page uses the console's system
-font stacks, screenshots of the console's own development mock with synthetic
-data, and product names as plain text.
+Declined for the same page: web fonts (OFL pairings are not an allowed licence
+above), stock photographs (Unsplash and CC licences are not allowed above) and
+third-party logos. The page uses the console's system font stacks, screenshots
+of the console's own development mock with synthetic data, and product names as
+plain text.

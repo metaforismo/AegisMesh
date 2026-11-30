@@ -8,6 +8,14 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Added
 
+- Landing page (`site/index.html`) rebuilt: says who it is for and what it
+  never does on the first screen; adds how it works, the MCP workspace,
+  investigations and the inbox, accounts/roles/settings/posture, limits as
+  questions, and `demo --console --seed small` with click-to-select commands.
+  Built on the console's `tokens.css`; the vendored tasteskill kit CSS is
+  removed (CSS 212 → 39 KB). New overview, investigation and inbox captures;
+  `share.jpg` retaken. `site.test.mjs` checks image dimensions and alt, hover
+  and reduced-motion guards in the landing CSS.
 - Console, round 8: a notification bell (unread count, day-grouped panel,
   mark read, live from `/notifications/stream`, one optional notice for
   critical items) and an Inbox (`#/inbox`, `g y`) with kind, severity and
