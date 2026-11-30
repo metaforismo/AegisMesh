@@ -25,8 +25,6 @@ import (
 	"github.com/metaforismo/aegismesh/internal/sensor"
 )
 
-const maxConcurrentSessionsPerSensor = 256
-
 type Sensor struct {
 	id     string
 	cfg    config.Sensor
@@ -99,36 +97,40 @@ func (s *Sensor) Start(ctx context.Context, d sensor.Deps) error {
 	// lifecycle that Close terminates. Sensors outlive their Start call.
 	s.runCtx, s.cancel = context.WithCancel(context.WithoutCancel(ctx))
 
-	sem := make(chan struct{}, maxConcurrentSessionsPerSensor)
+	maxConns, perSource := config.ConnectionLimits(s.cfg)
+	limiter := sensor.NewConnLimiter(config.SensorKindTCP, maxConns, perSource, d.Meter)
+	backoff := sensor.NewAcceptBackoff(config.SensorKindTCP, d.Meter)
 	s.acceptDone = make(chan struct{})
 	go func() {
 		defer close(s.acceptDone)
+		failing := false
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
-				if errors.Is(err, net.ErrClosed) {
+				// Transient errors (EMFILE under a flood) back off and retry;
+				// only a closed listener or Close ends the loop.
+				if !backoff.Retry(s.runCtx, err) {
 					return
 				}
-				var ne net.Error
-				if errors.As(err, &ne) && ne.Timeout() {
-					continue
+				if !failing {
+					failing = true
+					d.Log.Warn("tcp accept failing; backing off", "sensor", s.id, "err", err)
 				}
-				d.Log.Error("tcp accept failed", "sensor", s.id, "err", err)
-				select {
-				case s.done <- err:
-				default:
-				}
-				return
+				continue
 			}
-			select {
-			case sem <- struct{}{}:
-			case <-s.runCtx.Done():
+			backoff.Reset()
+			failing = false
+			// A full cap closes the excess connection instead of stalling
+			// Accept, so one source holding idle sessions cannot queue
+			// everyone else in the kernel backlog.
+			release, ok := limiter.Acquire(sensor.SourceKey(conn.RemoteAddr()))
+			if !ok {
 				_ = conn.Close()
-				return
+				continue
 			}
 			s.wg.Add(1)
 			go func(c net.Conn) {
-				defer func() { <-sem; s.wg.Done() }()
+				defer func() { release(); s.wg.Done() }()
 				s.serve(s.runCtx, c, d)
 			}(conn)
 		}

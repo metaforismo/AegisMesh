@@ -205,8 +205,12 @@ func (s *Sensor) Start(ctx context.Context, d sensor.Deps) error {
 	s.mu.Lock()
 	s.ln = ln
 	s.mu.Unlock()
+	// Bounded concurrent connections, globally and per source (ADR-0028);
+	// net/http already backs off on transient accept errors.
+	maxConns, perSource := config.ConnectionLimits(s.cfg)
+	limited := sensor.LimitListener(ln, sensor.NewConnLimiter(config.SensorKindMCP, maxConns, perSource, d.Meter))
 	go func() {
-		if err := s.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := s.srv.Serve(limited); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			d.Log.Error("mcp sensor failed", "sensor", s.id, "err", err)
 			select {
 			case s.done <- err:

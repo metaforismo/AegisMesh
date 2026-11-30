@@ -101,6 +101,7 @@ func testConfig(id string) settings {
 func sensorConfig(c settings) config.Sensor {
 	return config.Sensor{
 		ID: c.ID, Kind: config.SensorKindSSH, Listen: c.Listen,
+		MaxConnections: c.MaxConns, MaxConnectionsPerSource: c.MaxConnsPerSrc,
 		SSH: &config.SSHConfig{
 			ServerVersion:           c.ServerVersion,
 			HandshakeTimeoutSeconds: int(c.HandshakeTimeout / time.Second),
@@ -457,6 +458,8 @@ func TestSSHSensorClosesConnectionsAboveCap(t *testing.T) {
 	cfg := testConfig("ssh-connection-cap")
 	cfg.HandshakeTimeout = 30 * time.Second
 	cfg.SessionTimeout = 30 * time.Second
+	const maxConcurrentSessions = 8
+	cfg.MaxConns, cfg.MaxConnsPerSrc = maxConcurrentSessions, maxConcurrentSessions
 	s, _, _ := startTestSensor(t, cfg)
 
 	connections := make([]net.Conn, 0, maxConcurrentSessions)

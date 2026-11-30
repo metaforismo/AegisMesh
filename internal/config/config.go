@@ -340,6 +340,12 @@ type Sensor struct {
 	Listen           string `yaml:"listen"                     json:"listen"`
 	ProcessIsolation bool   `yaml:"process_isolation,omitempty" json:"process_isolation,omitempty"`
 
+	// Connection admission, all kinds. Zero selects the kind default (see
+	// ConnectionLimits); excess connections are closed before any protocol
+	// byte and counted in aegismesh_sensor_conn_rejected_total.
+	MaxConnections          int `yaml:"max_connections,omitempty"            json:"max_connections,omitempty"`
+	MaxConnectionsPerSource int `yaml:"max_connections_per_source,omitempty" json:"max_connections_per_source,omitempty"`
+
 	// HTTP fields.
 	Persona      *HTTPPersona `yaml:"persona,omitempty"      json:"persona,omitempty"`
 	Rules        []HTTPRule   `yaml:"rules,omitempty"        json:"rules,omitempty"`

@@ -281,6 +281,15 @@ func (c *Config) applyDefaults() {
 	}
 	for i := range c.Sensors {
 		s := &c.Sensors[i]
+		if s.MaxConnections == 0 || s.MaxConnectionsPerSource == 0 {
+			max, per := ConnectionLimits(*s)
+			if s.MaxConnections == 0 {
+				s.MaxConnections = max
+			}
+			if s.MaxConnectionsPerSource == 0 {
+				s.MaxConnectionsPerSource = per
+			}
+		}
 		switch s.Kind {
 		case SensorKindHTTP:
 			if s.MaxBodyBytes == 0 {

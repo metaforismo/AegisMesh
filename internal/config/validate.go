@@ -30,7 +30,7 @@ var (
 	envNameRe   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
 	uriRe       = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s]{1,512}$`)
 
-	allowedCommon = map[string]bool{"id": true, "kind": true, "listen": true, "process_isolation": true}
+	allowedCommon = map[string]bool{"id": true, "kind": true, "listen": true, "process_isolation": true, "max_connections": true, "max_connections_per_source": true}
 	allowedByKind = map[string]map[string]bool{
 		SensorKindHTTP: {"persona": true, "rules": true, "fallback": true, "max_body_bytes": true},
 		SensorKindTCP:  {"banner": true, "session": true, "tcp_rules": true},
@@ -77,6 +77,9 @@ func (c *Config) Validate() error {
 		}
 		if err := c.validateListen(fmt.Sprintf("sensors[%d]", i), s.Listen, s.Kind); err != nil {
 			return err
+		}
+		if err := validateConnections(s); err != nil {
+			return fmt.Errorf("%w: sensor %q: %v", errConfig, s.ID, err)
 		}
 		switch s.Kind {
 		case SensorKindHTTP:
