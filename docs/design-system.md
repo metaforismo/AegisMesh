@@ -14,7 +14,7 @@ reference. `site/design-system.html` shows every component rendered.
 | `internal/consoleui/static/assets/css/app.css` | Console screen layout only |
 | `site/assets/css/{tokens,base,components}.css` | Byte-identical copies for the site. `webtest/site.test.mjs` fails if they drift: edit the console copy, then copy it over |
 | `site/assets/css/site.css` | Reference-page (`design-system.html`) layout; its `lp-*` rules are no longer loaded by the landing page |
-| `site/assets/landing/` | Landing page only: `landing.css` (palette and page CSS), the vendored tasteskill kit CSS (`kit/`, MIT, unmodified) and console screenshots (`img/`); see `site/CREDITS.md` and "Landing page" below |
+| `site/assets/landing/` | Landing page only: `landing.css` (page CSS on top of `tokens.css`), console screenshots (`img/`) and `share.jpg`; see `site/CREDITS.md` and "Landing page" below |
 | `internal/consoleui/static/assets/js/ui/icons.js` | The icon set and the brand mark (the site's static SVGs are generated from it) |
 | `internal/consoleui/static/assets/js/lib/{palette,keys,batch,swr,chart}.js` | Pure logic behind the palette, keyboard navigation, live batching, the read cache and the small charts; unit-tested in `webtest/` |
 | `internal/consoleui/static/assets/js/lib/{brief,filters,views,cadence,glossary}.js` | The Overview's situation brief, filter chips and click-to-filter links, saved views and palette recents (browser storage, validated on read), source cadence statistics, and the Guide's glossary; unit-tested in `webtest/brief.test.mjs` and `webtest/understanding.test.mjs` |
@@ -1787,31 +1787,46 @@ and does not ship.
 
 ## Landing page
 
-`site/index.html` (not hosted, not embedded in the binary) was redesigned on
-2026-11-23 with the tasteskill design method. It keeps the console's identity:
-the dark graphite ground, the cobalt accent (dark-theme `#8ea5ff`, turned to
-`#84a8ff`, OKLCH hue 266, because the kit refuses violet hues from 270 to 330),
-the system serif for headings, the brand mark and the 24px lattice behind the
-hero. The page is always dark (`color-scheme: dark`); it does not follow the
-OS light theme as the console does.
+`site/index.html` (not hosted, not embedded in the binary) was rebuilt on
+2026-11-30. It replaces the 2026-11-23 tasteskill-kit version and no longer
+loads any third-party CSS: the page links the console's own `tokens.css`
+(switched to the dark theme by `data-theme="dark"` on `<html>`) and
+`site/assets/landing/landing.css`. It is dark by design and does not follow
+the OS light theme: it is one poster, not a working surface. Brand: the mark,
+the system serif for headings, the graphite palette, the cobalt accent
+`#8ea5ff` (the console's own, no longer shifted for the kit) and the 24px
+lattice behind the hero.
 
-- **Structure:** one section per screen (two for the feature cards, the steps
-  and the questions on tablets and phones): the hero (the session timeline),
-  the console's session page, four decoy and analysis cards, a statement of
-  what AegisMesh never does, evidence, three setup steps, questions, and the
-  close with the footer.
-- **Pictures:** WebP screenshots of the console running on the development
-  mock with synthetic data, at 2x and about 0.5 MB in all. Retaken on
-  2026-11-23 after the data-terminal redesign and the new mark: same routes,
-  crops, file names and pixel sizes (dark, 2x, `cwebp -q 80 -m 6`; phone
-  files are top-left crops of the desktop captures); the event picture is
-  taken at a 970px viewport, where the event page is one column, and
-  `share.jpg` is the new first screen at 1200×750. No photographs,
-  third-party logos or web fonts (`docs/license-policy.md`).
-- **No script:** `webtest/site.test.mjs` keeps the site free of scripts and
-  inline styles, so the hero entrance and the statement that lights up word by
-  word as it scrolls are CSS (`@keyframes`, `animation-timeline: view()`), and
-  both rest under `prefers-reduced-motion`. Without scroll-driven animation
-  support the statement simply stands in full ink.
-- **Checks:** the kit's checker and finish gate; results and waivers are in
-  `docs/verification.md`.
+- **Structure** (a first-time visitor's questions, in order): hero (what it is,
+  for whom, the two actions, the overview screen); how it works (lure, record,
+  read); decoys (AI service shapes, the MCP workspace, SSH/TCP/web, planted
+  keys and canaries); the console (sessions and actor profiles, campaigns,
+  framework references); investigations and the notification inbox; what it
+  never does (the word-by-word statement); evidence; running it with a team
+  (accounts and API keys, roles, audited settings, posture review); limits
+  (native `<details>` questions and the verification ledger); get started
+  (three steps, `demo --console --seed small`); footer with docs links.
+- **Navigation without script:** the bar sticks from 768px; under 1024px its
+  section links become a second row that scrolls sideways (no menu to open or
+  close, so no state a link click would leave behind).
+- **Commands:** each command is a `<code class="cmd">` with
+  `user-select: all`, so one click selects the whole command and never the
+  `$` prompt.
+- **Pictures:** 2x WebP captures of the development mock with synthetic data,
+  with width and height on every `<img>` and `<source>`, a 2x `srcset`
+  descriptor, phone crops under 640px and `loading="lazy"` below the fold.
+  Overview, investigation and inbox were captured on 2026-11-30 (mock
+  `--fleet none`, analyst); the other crops are from 2026-11-23 and still
+  match. `share.jpg` is the new first screen at 1200×750.
+- **Motion** (CSS only, `webtest/site.test.mjs` checks the rules): the hero's
+  words rise 12px and fade in 60ms apart, the overview follows from 24px
+  (about 1.1s, once); section pictures, cards and steps rise 24px bound to the
+  scroll position (`animation-timeline: view()` inside `@supports`); the
+  statement lights word by word; the bar's hairline appears once the page has
+  moved; the questions' plus turns into a cross (200ms, a transition, so it
+  can be interrupted). Buttons, the brand and the section chips scale to 0.97
+  on `:active`; hover styles only under `(hover: hover) and (pointer: fine)`;
+  transform and opacity only, with the tokens' ease-out curve. Reduced
+  motion: the hero fades without moving, everything else stands still.
+  Deliberately not animated: navigation, code blocks, the question bodies'
+  height and the screenshots themselves (no hover zoom or parallax).
