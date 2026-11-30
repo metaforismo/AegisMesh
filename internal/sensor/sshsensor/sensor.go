@@ -39,8 +39,8 @@ const (
 	maxPublicKeyBytes = 8192
 	maxClientVersion  = 128
 
-	maxRejectedRequests   = 256
-	maxRejectedChannels   = 256
+	maxRejectedRequests = 256
+	maxRejectedChannels = 256
 )
 
 var errInputCap = errors.New("ssh sensor input exceeds cap")
