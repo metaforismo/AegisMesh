@@ -8,6 +8,24 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Added
 
+- Hardening round 9 (ADR-0028): a loopback stress harness (`make stress`,
+  build tag `stress`, not part of `make test`, records numbers only);
+  per-source and global connection caps on every sensor
+  (`max_connections`, `max_connections_per_source`); a reserved high-value
+  lane in the event bus with drops counted by class
+  (`aegismesh_bus_dropped_total`, admin status, console `bus.dropped_by_class`);
+  a remote-LLM fallback budget (`llm.max_concurrent_calls`,
+  `per_source_per_minute`, `per_source_burst`, `cache_entries`,
+  `cache_ttl_seconds`); a free-disk watermark (`storage.min_free_bytes`,
+  default 256 MiB) that fails readiness and sheds ordinary events; an
+  optional byte cap (`storage.retention.max_bytes`, off by default);
+  optional bounded high-value fsync (`storage.sync_high_value`); a
+  persistent SSH host key at `<data_dir>/ssh_host_ed25519_key` with an
+  `ssh.ephemeral_host_key` opt-out; observe-only rules PRB-001 (dotfile /
+  secret-file probing), TRV-001 (path traversal) and DRP-001
+  (download-and-execute shapes); MCP `Mcp-Session-Id` and protocol version
+  negotiation among the three claimed revisions.
+
 - Console, round 8: a notification bell (unread count, day-grouped panel,
   mark read, live from `/notifications/stream`, one optional notice for
   critical items) and an Inbox (`#/inbox`, `g y`) with kind, severity and
@@ -199,6 +217,25 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Compatibility
 
+- Round 9 (ADR-0028). **Removed** the `X-AegisMesh-Action` response header
+  from the MCP sensor; the action stays in evidence. **Changed defaults**
+  that were visible on the wire: SSH banner `SSH-2.0-AegisMesh` →
+  `SSH-2.0-OpenSSH_9.6`, HTTP `Server: AegisMesh` (persona omitted) →
+  `nginx`, MCP `serverInfo.name` `aegismesh-canary` → `internal-tools`;
+  explicit values are unchanged. **Rule behaviour:** EXF-001 drops its
+  path-target alternatives (which practically never matched) to the new
+  observe-only PRB-001, so a dotfile probe is now visible without becoming a
+  high-severity refuse; ESC-001 no longer fires on a bare JSON-RPC
+  `"method":"tools/call"` envelope (it fired, medium → `isolate` by
+  default, on every benign MCP request text seen by an HTTP or TCP decoy).
+  Rule IDs and registry order are unchanged; PRB-001, TRV-001, DRP-001 are
+  appended and never enforce. The demo summary lists PRB-001 (it reads
+  `.env`). MCP GET/wrong content type now answer JSON-RPC error bodies
+  instead of Go text. SSH and TCP sensors close connections over the
+  per-source cap (defaults 16 and 32); previously a single source could
+  use all 128/256 slots. SSH host keys now persist across restarts unless
+  `ssh.ephemeral_host_key` is set. Accept errors no longer stop the runtime.
+  `/readyz` can answer 503 `disk_low`.
 - Existing rule IDs/order and their enforcement actions are preserved. The nine
   appended detection rules never enforce. HT-001 adds `critical` severity to
   catalog/evidence; JSON rule metadata adds a `frameworks` list. Native finding

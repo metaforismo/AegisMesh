@@ -1426,3 +1426,90 @@ that an attack happened. Opening an investigation from a campaign twice
 creates two investigations (the console disables the button while a request
 is in flight). The memo can now hold one previous generation's sample and
 sessions until the next generation's sessions are computed.
+
+## ADR-0028 — ingest priority, connection admission, disk pressure and decoy fingerprints
+
+**Status:** implemented on branch `feat/tool-hardening-r9`; not merged or released.
+
+**Context.** An independent round-9 critique claimed that one EMFILE could
+stop the runtime, one source could hold every SSH/TCP slot, scanner noise
+could evict canary evidence, LLM fallback had no budget, retention held the
+store lock while reading every closed segment, and decoys named themselves on
+the wire. A loopback stress harness (`make stress`) confirmed each claim
+before any fix (docs/performance/2026-11-30). AGENTS.md requires bounded
+queues, loopback defaults, and that attacker data never select behaviour.
+
+**Decision — admission.** One `sensor.ConnLimiter` per sensor with a global
+and a per-source cap (IPv4 address, IPv6 /64), applied at Accept before any
+protocol byte; excess connections are closed and counted. Defaults: SSH
+128/16, TCP 256/32, HTTP and MCP 512/64, so one source gets at most 1/8 of
+the slots. The TCP semaphore no longer blocks Accept. Accept loops back off
+5 ms → 1 s on transient errors and end only on a closed listener.
+Alternatives: token-bucket connection rates (rejected for now: caps on
+concurrency are what exhausted slots; rates can be added without changing
+this seam); kernel-level limits (out of the stdlib-only scope).
+
+**Decision — ingest priority.** The bus gets a second, reserved lane (1,024)
+for high-value envelopes: canary invocations, HT-001, AGT-001, MCP-001, and
+any high/critical finding, recognised from the sensor-encoded observation
+(attacker text is JSON-escaped and cannot forge the markers). High-value
+spills into the ordinary lane only when its reserve is full; the consumer
+drains the reserve first. Drops are counted per class (`low`, `high_value`,
+`low_shed`). Order: FIFO per lane; across lanes a high-value envelope may be
+stored before slightly earlier ordinary envelopes. The store never promised
+seq order across concurrent sensors; the index sorts by envelope time.
+Alternatives: evicting queued noise for a canary (rejected: needs a
+lock-protected deque on the hot path for little gain over a reserve);
+separate consumers per lane (rejected: two writers on one segment).
+Limitation: findings are attacker-triggerable, so a targeted flood can still
+fill the reserve.
+
+**Decision — disk.** Retention snapshots the active segment under the lock,
+then lists, counts (with a cache keyed by name, size, mtime of immutable
+closed segments) and deletes outside it; unreadable segments are skipped and
+counted, never deleted. `storage.retention.max_bytes` is off by default
+(deleting evidence by size is the operator's call). `storage.min_free_bytes`
+defaults to 256 MiB: below it readiness fails, ordinary events are shed and
+high-value events are still written, with 10% hysteresis. Rotation and close
+fsync (rotation in the background, off the append path); an optional
+`storage.sync_high_value` fsyncs high-value events at most every 100 ms.
+Shutdown drains the bus before the fleet agent, which forwards its queue for
+up to 3 s.
+
+**Decision — LLM fallback budget.** Remote providers are wrapped in
+`llm.Budgeted`: a non-blocking global concurrency cap (4), a per-source token
+bucket (6/min, burst 3, 4,096 sources LRU) and a bounded TTL cache (256
+entries, 10 min) keyed by sensor, method and normalised path. Over budget
+answers the existing static 404. Fallback input and the HTTP evidence preview
+are bounded before scrubbing (S4 showed multi-MiB scrubs dominating CPU).
+Cached text is only text and passes the untrusted-output pipeline again.
+
+**Decision — detection.** EXF-001's path alternatives never matched (`\b`
+before `/` or `.`). Fixing them in place would make every dotfile scan a
+high-severity refuse, a visible 403 that fingerprints the decoy, so they move
+to an observe-only PRB-001. ESC-001 loses its bare `"method":"tools/call"`
+branch, which fired on every benign MCP request. New observe-only TRV-001
+(traversal) and DRP-001 (download-and-execute shapes) read request text only.
+IDs and order are unchanged; new rules are appended; a scanner corpus pins
+findings.
+
+**Decision — fingerprints.** No response header names the product or the
+policy verdict; wire-visible defaults are generic (OpenSSH_9.6 banner,
+`nginx` Server header, `internal-tools` MCP name); MCP transport errors are
+JSON-RPC shaped; `initialize` sets an opaque `Mcp-Session-Id` and echoes a
+supported protocol version. The SSH host key persists at the fixed path
+`<data_dir>/ssh_host_ed25519_key` (0600, exclusive create, strict checks on
+reuse); `ssh.ephemeral_host_key` opts out; isolated workers keep per-start
+keys because they hold no data-dir authority. net/http's own 400/431 pages
+for malformed requests remain (not changeable without replacing the server).
+
+**Measured.** See docs/performance/2026-11-30: S1 sensors survive EMFILE;
+S2 second source 5/5 (was 0/5 SSH); S3b canary drops 0/192 (was 186/206);
+S4 goroutines 211 (was 915), heap 58 MiB (was 497); S8 max append during
+retention 26.9 ms (was 256 ms, the whole pass); S9 fingerprint hits 12, all
+stdlib (was 28).
+
+**Not done.** Late-timestamp index insert cost (L: S6 p99 still ~100 ms+ on a
+loaded host); a scripted static SSH shell (needs its own ADR); retention
+holds for investigation-referenced evidence (M); HTTP malformed-request
+persona pages.

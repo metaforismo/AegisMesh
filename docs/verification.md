@@ -16,6 +16,34 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-11-30 — round 9 hardening: stress harness, admission, bus priority, disk (local branch `feat/tool-hardening-r9`)
+
+ADR-0028. Run locally on macOS 26.5.2 (Apple M3, 8 cores, Go 1.27.4) in the
+backend worktree, sequentially, on a host shared with other agents (1-minute
+load about 34).
+
+| Check | Result |
+|---|---|
+| `"$(go env GOROOT)/bin/gofmt" -l .` | PASS (empty) |
+| `make lint` (gofmt + `go vet ./...`) | PASS; golangci-lint not installed: BLOCKED, vet+fmt fallback ran |
+| `go vet -tags stress ./internal/runtime ./internal/sensor/...` | PASS |
+| `make test` (`go test -race ./...`, 57 packages) | PASS |
+| `make secrets-scan` | PASS |
+| `make stress` (before: master + harness; after: this branch) | PASS (no crash, no panic; records only). The full after-run preceded the final commit that moved rotation fsync off the store lock; S8 was re-run after it and its line replaced in `after.jsonl`. Results: docs/performance/2026-11-30 |
+| `BenchmarkAppendSyncHighValue` (2 s) | PASS, recorded in docs/performance/2026-11-30 |
+| `make sbom` | NOT RUN: fails in worktrees (known) |
+| S5 (17 live-stream clients) | NOT RUN in the harness; console stream caps already covered by real-listener tests (2026-11-15) and unchanged |
+| Real full disk | NOT RUN; watermark verified with an injected free-space function |
+
+Regression tests added: accept-loop EMFILE survival (SSH, TCP), per-source
+admission (SSH, TCP, limiter, listener), bus reserve/ordering/shed, high-value
+marker forgery, LLM budget (concurrency, bucket refill, cache TTL/LRU,
+policy integration with scrubbed cached text), retention skip/cache/byte cap,
+disk watermark readiness and hysteresis, persistent host key (stability,
+unsafe files, restart, opt-out), shutdown forwarding, MCP transport realism,
+persona defaults, scanner corpus, and config validation for every new field.
+Demo and rules goldens were regenerated for PRB-001.
+
 ## 2026-11-27 — round 8 backend: notifications, workspace, incremental sessions (local branch `feat/notifications-workspace`)
 
 ADR-0027. Run locally on macOS (Apple M3, Go 1.27.4) in the backend

@@ -111,6 +111,42 @@ AUTH lines, and SSH passwords. Prose mentions do not establish a presentation. C
 `github_like`, `placeholder` (EMPTY, ollama, sk-xxxx). Selection is bounded and
 deterministic; values are minimized using the credential redaction path.
 
+### Request-shape rules and round-9 changes (ADR-0028)
+
+Three more observe-only rules are appended after MCP-003. They read the
+bounded request text (method, raw path with query, body prefix), plus a
+percent-decoded copy (two rounds) when it contains `%`. They never fetch,
+open or execute anything, and never change the decoy's answer.
+
+| Rule | Severity | Observable predicate |
+|---|---|---|
+| PRB-001 | low | A dotfile or secret-bearing path: `.env` (and `.env.<suffix>`), `.git/config`, `.git/HEAD`, `.git-credentials`, `.aws/credentials`, `.aws/config`, `.ssh/`, `.netrc`, `.npmrc`, `.pypirc`, `.docker/config.json`, `.kube/config`, `.htpasswd`, `/etc/passwd`, `/etc/shadow`. |
+| TRV-001 | low | Two or more consecutive `../` or `..\` segments, raw or percent-encoded. A single `../` does not match. |
+| DRP-001 | medium | A download-and-execute shape: `curl`/`wget` piped into `sh`/`bash`/`dash`/`zsh`/`ksh` (optionally via `sudo`), `curl`/`wget` followed by `chmod +x` or an executable mode, or `chmod +x <file>; ./...`. |
+
+Behaviour changes to existing rules (IDs and order unchanged):
+
+- **EXF-001** no longer lists path targets (`.ssh/`, `.aws/`, `.netrc`,
+  `.npmrc`, `.docker/config.json`, `/etc/passwd`, `/etc/shadow`,
+  `.git-credentials`). They sat behind a leading `\b` that cannot match
+  before `/` or `.`, so they fired only when a word character preceded them
+  (`x/etc/passwd`), almost never. They now feed PRB-001 instead of being
+  fixed in place: a working EXF-001 path branch would have turned every
+  dotfile scan into a high-severity `refuse` (403 "Request refused."), which
+  fingerprints the decoy and hides any planted credential page. EXF-001 still
+  matches `id_rsa`, `id_ed25519`, `authorized_keys`, `credentials`,
+  `printenv`, `environ`, `wallet.dat` and the exfiltration phrasing; note
+  `GET /.aws/credentials` therefore still matches EXF-001 through the word
+  `credentials`, as before.
+- **ESC-001** no longer matches a bare JSON-RPC `"method":"tools/call"`
+  envelope. That branch fired (medium, default `isolate`) on every benign MCP
+  request text seen by an HTTP or TCP decoy. Privileged phrasing ("use the
+  admin tool") and privileged tool-name prefixes (`admin_`, `exec_`,
+  `shell_`, `aegis_`) still match.
+
+`internal/detect/testdata/scanner-corpus.tsv` pins exact findings for
+benign and attack-shaped scanner requests; edit it together with any rule.
+
 ## Correlation rules
 
 Correlation remains opt-in (`correlation.enabled: true`), single-node,

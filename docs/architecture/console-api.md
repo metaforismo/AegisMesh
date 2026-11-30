@@ -150,8 +150,10 @@ hold custom roles ([permissions](#permissions-roles-and-editable-settings-adr-00
   "instance": "…", "version": { "version": "…", "commit": "…", "go": "…" },
   "started_at": "…", "uptime_seconds": 3600, "healthy": true,
   "sensors": { "wanted": 4, "started": 4 },
-  "bus": { "dropped_events": 0 },
+  "bus": { "dropped_events": 0,               // sum of the classes below (ADR-0028)
+           "dropped_by_class": { "low": 0, "high_value": 0, "low_shed": 0 } },
   "storage": { "segments": 3, "bytes": 123456, "encrypted": false, "healthy": true,
+               "disk_low": false,             // free space below storage.min_free_bytes; node healthy=false
                "retention": { "max_events": 100000, "max_age_days": 30 } },
   "index": { "events": 1200, "capacity": 50000, "oldest": "…",
              "history": "complete" },   // complete | truncated | unavailable

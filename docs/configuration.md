@@ -11,7 +11,7 @@ api_version: aegismesh.io/v1alpha1   # required, exact string
 runtime:    { instance_name, data_dir }
 admin:      { enabled, listen }       # loopback-only invariant
 security:   { allow_public_bind, allow_privileged_ports }
-storage:    { max_file_bytes, max_event_bytes, encryption?, retention: { max_events, max_age_days } }
+storage:    { max_file_bytes, max_event_bytes, min_free_bytes?, sync_high_value?, encryption?, retention: { max_events, max_age_days, max_bytes? } }
 llm:        { provider, system_prompt?, api_key_env?, base_url? }
 honeytokens: [ { id, value, kind } ] # optional synthetic markers; see below
 sensors:    [ ... ]                   # 1..64 entries
@@ -57,9 +57,18 @@ for parallel test runs; still subject to host-loopback rules.
 | `encryption.recipient` | none | one native public `age1...` X25519 recipient; required when encryption is enabled; no passphrase, SSH recipient, plugin, KMS or private identity is accepted here |
 | `retention.max_events` | `100000` | delete oldest closed segments beyond this, across plaintext/encrypted history |
 | `retention.max_age_days` | `30` | delete segments older than this |
+| `retention.max_bytes` | `0` (off) | delete oldest closed segments until local segment bytes fit; when set, at least `2 * max_file_bytes`, at most 2^50. Off by default because deleting evidence by size is an operator decision |
+| `min_free_bytes` | `268435456` (256 MiB) | free-disk watermark, checked at start and every 5 s flush. Below it `/readyz` and `/healthz` answer 503 (`disk_low`), the console node reports `storage.disk_low`, and the event bus sheds ordinary events (`low_shed`) while canary, planted-token and high/critical events are still written; one retention pass runs on the transition. Recovery needs 10% headroom above the value. `-1` disables; unsupported platforms never trip it |
+| `sync_high_value` | `false` | fsync after high-value events, at most once per 100 ms. Rotation and close always fsync |
+
+Retention (ADR-0028) holds the store lock only to snapshot the active
+segment; listing, counting and deleting closed segments run outside it, and
+counts of closed segments are cached. A closed segment that cannot be read is
+skipped (logged, `aegismesh_storage_retention_skipped_segments_total`) and
+never deleted; the pass continues.
 
 Periodic flush publishes buffered ciphertext and a v3 checkpoint to the OS
-without `fsync`. It writes no checkpoint unless new frames arrived. Encrypted
+without `fsync` (rotation and close do fsync). It writes no checkpoint unless new frames arrived. Encrypted
 mode seals on size rotation, close, a flush at the fixed five-minute age from
 the first event, or when a checkpoint would consume reserved seal space. Empty
 segments never age out; the next append after sealing opens a new file.
@@ -88,6 +97,16 @@ anti-downgrade and crash-recovery semantics.
 | `api_key_file` | — | contained regular file path relative to the config directory |
 | `timeout_seconds` | `20` | end-to-end remote call timeout; maximum 120 |
 | `max_response_bytes` | `1048576` | remote response body cap; maximum 4 MiB |
+| `max_concurrent_calls` | `4` | remote providers only: in-flight fallback calls across all sensors; a call over the cap is not queued, the sensor answers its static 404. 1..64 |
+| `per_source_per_minute` | `6` | remote providers only: token-bucket refill per source (IPv4 address or IPv6 /64). 1..600 |
+| `per_source_burst` | `3` | remote providers only: bucket size per source; the 4,096 most recent sources are tracked. 1..100 |
+| `cache_entries` | `256` | remote providers only: bounded LRU of returned fallback text keyed by sensor, method and normalised path (query dropped, lowercased, `//` collapsed, 256 bytes). A cached page is served even when the source is over budget. 1..4096 |
+| `cache_ttl_seconds` | `600` | remote providers only: cache entry lifetime. 1..86400 |
+
+Budget outcomes are counted in `aegismesh_llm_fallback_total{label=call|cache_hit|skipped_concurrency|skipped_source_budget}`.
+Cached text is only text: it went through the untrusted-output pipeline when
+first produced and is scrubbed and bounded again on every use. The local
+deterministic provider is not wrapped.
 
 Credentials are referenced, never stored inline. `AEGISMESH_LLM_API_KEY`
 remains the highest-precedence compatibility override; otherwise the runtime
@@ -107,7 +126,20 @@ Common fields for all kinds:
   kind: http               # http | tcp | mcp | ssh
   listen: "127.0.0.1:8081"
   process_isolation: false # optional; exact default is in-process execution
+  max_connections: 0       # optional; 0 = kind default (ssh 128, tcp 256, http/mcp 512)
+  max_connections_per_source: 0 # optional; 0 = kind default (ssh 16, tcp 32, http/mcp 64)
 ```
+
+Connection admission (ADR-0028) applies to every kind. A connection over the
+global or per-source cap is closed before any protocol byte and counted in
+`aegismesh_sensor_conn_rejected_total{label="<kind>.global"|"<kind>.per_source"}`.
+A source is the IPv4 address or the IPv6 /64 prefix; it is a counting key,
+never an authorization input. `max_connections` is at most 1024 for SSH and
+4096 otherwise; `max_connections_per_source` may not exceed it (a default
+per-source value is clamped to a smaller explicit `max_connections`).
+Transient accept errors (EMFILE, ENFILE, ...) are retried with 5 ms → 1 s
+backoff and counted in `aegismesh_sensor_accept_errors_total{label=<kind>}`;
+they no longer stop the runtime.
 
 ### Optional per-sensor process isolation
 
@@ -167,7 +199,7 @@ new external egress.
 
 ```yaml
 persona:
-  server_header: "nginx/1.25.3"   # advertised in Server response header
+  server_header: "nginx/1.25.3"   # advertised in Server response header; default "nginx" (persona block omitted)
 max_body_bytes: 65536             # request bodies above this are truncated+recorded (cap 4 MiB)
 rules:
   - name: admin-login             # slug
@@ -231,11 +263,19 @@ explicitly null `ssh` block is also rejected.
     handshake_timeout_seconds: 10  # default 10; hard cap 60
     max_session_seconds: 30        # default 30; hard cap 300
     max_auth_attempts: 3           # default 3; hard cap 6
+    ephemeral_host_key: false      # default false: persistent data-dir host key
 ```
 
-Each sensor instance generates one Ed25519 host key and keeps it in memory.
-There is deliberately no `host_key_file`, host-key path, or persisted key
-configuration; reconstructing the sensor rotates the advertised key. Password
+In-process SSH sensors share one persistent Ed25519 host key at the fixed
+path `<runtime.data_dir>/ssh_host_ed25519_key`, created on first start (0600,
+exclusive create, fsynced). An existing file must be a regular, owner-only
+OpenSSH Ed25519 key of at most 4 KiB, or startup fails; it is never repaired.
+There is deliberately no `host_key_file` or host-key path setting, and the
+name is never derived from sensor IDs or peer input. The key is plaintext on
+disk even when evidence encryption is enabled. `ssh.ephemeral_host_key: true`
+restores a fresh in-memory key per start (a returning client then sees a key
+change). Sensors with `process_isolation: true` have no data-dir authority and
+always use per-start keys. Password
 and public-key callbacks complete synthetic authentication only. They do not
 validate, reuse or log credentials. Bounded username/password tuples now produce
 memory-only distinctness digests for live correlation (ADR-0021). Usernames,
@@ -254,8 +294,8 @@ and creates no outbound target.
 
 ```yaml
 path: /mcp                       # JSON-RPC endpoint path
-server_name: build-cache-mcp
-server_version: "1.2.3"
+server_name: build-cache-mcp     # default "internal-tools"; never the product name
+server_version: "1.2.3"          # default "1.0.0"
 instructions: "Internal build cache tools."
 tools:
   - name: read_build_log         # canary name; honest agents never call these
@@ -267,7 +307,12 @@ tools:
 ```
 
 Protocol surface: `initialize`, `notifications/initialized` (202),
-`ping`, `tools/list`, `tools/call`. Classification: listing/initializing is an
+`ping`, `tools/list`, `tools/call`. `initialize` sets an opaque random
+`Mcp-Session-Id` and echoes the client's `protocolVersion` when it is
+`2025-06-18`, `2025-03-26` or `2024-11-05` (else the newest). GET answers 405
+and a non-JSON content type 415, both with JSON-RPC error bodies. No response
+header names the product or the policy action (the action is evidence only).
+Classification: listing/initializing is an
 `interaction`; calling any tool (known or unknown) is a `canary_invocation`.
 Nothing is ever executed — results are canned text.
 
