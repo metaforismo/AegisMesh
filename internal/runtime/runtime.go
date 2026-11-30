@@ -73,6 +73,10 @@ type System struct {
 	maintOnce     sync.Once
 	maintWG       sync.WaitGroup
 	stopOnce      sync.Once
+
+	diskLow   atomic.Bool
+	freeBytes func(string) (uint64, error) // seam for the disk watermark
+	diskM     diskMetrics
 }
 
 // Build constructs resources and binds admin/console listeners. Sensors bind
@@ -97,6 +101,7 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		MaxEventBytes: cfg.Storage.MaxEventBytes,
 		MaxEvents:     cfg.Storage.Retention.MaxEvents,
 		MaxAgeDays:    cfg.Storage.Retention.MaxAgeDays,
+		MaxBytes:      cfg.Storage.Retention.MaxBytes,
 	}
 	if cfg.Storage.Encryption != nil && cfg.Storage.Encryption.Enabled {
 		storeOpts.Encryption = &storage.EncryptionOptions{
@@ -124,6 +129,8 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		seq:       &event.Sequencer{},
 		log:       log,
 		stopMaint: make(chan struct{}),
+		freeBytes: storage.FreeBytes,
+		diskM:     newDiskMetrics(reg),
 	}
 
 	if err := sys.buildFleet(); err != nil {

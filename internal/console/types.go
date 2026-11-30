@@ -96,6 +96,9 @@ type NodeStorage struct {
 	Encrypted bool `json:"encrypted"`
 	// Healthy reports the runtime's storage health snapshot.
 	Healthy bool `json:"healthy"`
+	// DiskLow reports free space below the configured watermark; ordinary
+	// events are shed while it holds (ADR-0028).
+	DiskLow bool `json:"disk_low"`
 	// Retention reports configured evidence retention bounds.
 	Retention Retention `json:"retention"`
 }

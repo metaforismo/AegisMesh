@@ -40,6 +40,7 @@ type Options struct {
 	MaxEventBytes int   // reject larger encoded envelopes (0 = use default)
 	MaxEvents     int   // retention cap across all segments (0 = use default)
 	MaxAgeDays    int   // drop segments older than this (0 = never age out)
+	MaxBytes      int64 // byte cap across all segments (0 = no byte cap)
 	Encryption    *EncryptionOptions
 	now           func() time.Time
 }
@@ -61,6 +62,11 @@ type Store struct {
 	appended         uint64
 	digest           hash.Hash
 	sealed           bool
+
+	// Retention runs outside mu (ADR-0028); retentionMu serializes passes and
+	// guards the per-segment count cache of immutable closed segments.
+	retentionMu sync.Mutex
+	counts      map[string]segmentCount
 }
 
 const (
@@ -475,87 +481,6 @@ func listSegments(dir string) ([]Segment, error) {
 
 // Segments lists evidence files oldest-first.
 func (s *Store) Segments() ([]Segment, error) { return listSegments(s.opts.Dir) }
-
-// ApplyRetention enforces count and age caps by deleting whole oldest closed
-// segments. The active segment is never removed.
-func (s *Store) ApplyRetention(ctx context.Context) (removed []string, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	segs, err := listSegments(s.opts.Dir)
-	if err != nil || len(segs) == 0 {
-		return nil, err
-	}
-	active := s.path
-	remove := func(name string) bool {
-		if name == active {
-			return false
-		}
-		if rmErr := os.Remove(filepath.Join(s.opts.Dir, name)); rmErr == nil {
-			removed = append(removed, name)
-			return true
-		}
-		return false
-	}
-
-	if s.opts.MaxAgeDays > 0 {
-		cutoff := s.now().UTC().AddDate(0, 0, -s.opts.MaxAgeDays)
-		for _, sg := range segs {
-			select {
-			case <-ctx.Done():
-				return removed, ctx.Err()
-			default:
-			}
-			if sg.Name == active {
-				continue
-			}
-			start, ok := parseSegmentStart(sg.Name)
-			old := sg.ModTime.Before(cutoff)
-			if ok {
-				old = start.Before(cutoff)
-			}
-			if old {
-				remove(sg.Name)
-			}
-		}
-		if segs, err = listSegments(s.opts.Dir); err != nil {
-			return removed, err
-		}
-	}
-
-	if s.opts.MaxEvents > 0 && len(segs) > 1 {
-		total := 0
-		counts := make([]int, len(segs))
-		for i, sg := range segs {
-			var n int
-			if sg.Name == active {
-				n = int(s.segmentEvents)
-			} else {
-				n, err = CountSegment(sg.Path)
-				var open *OpenSegmentError
-				if err != nil && !errors.As(err, &open) {
-					return removed, err
-				}
-			}
-			counts[i] = n
-			total += n
-		}
-		for i := 0; i < len(segs) && total > s.opts.MaxEvents; i++ {
-			select {
-			case <-ctx.Done():
-				return removed, ctx.Err()
-			default:
-			}
-			if segs[i].Name == active {
-				continue
-			}
-			if remove(segs[i].Name) {
-				total -= counts[i]
-			}
-		}
-	}
-	return removed, nil
-}
 
 func parseSegmentStart(name string) (time.Time, bool) {
 	encrypted, ok := segmentEncryption(name)

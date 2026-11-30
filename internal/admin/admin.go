@@ -27,6 +27,8 @@ type Status struct {
 	DroppedLow       uint64 `json:"dropped_low"`
 	DroppedHighValue uint64 `json:"dropped_high_value"`
 	DroppedShed      uint64 `json:"dropped_low_shed"`
+	// DiskLow reports free space below storage.min_free_bytes.
+	DiskLow bool `json:"disk_low"`
 }
 
 type Server struct {
@@ -47,7 +49,7 @@ func New(listen string, status func() Status, meter observe.Meter, log *slog.Log
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		st := s.status()
 		w.Header().Set("Content-Type", "application/json")
-		if st.StoreHealthy && st.SensorsStarted == st.SensorsWanted {
+		if st.StoreHealthy && !st.DiskLow && st.SensorsStarted == st.SensorsWanted {
 			writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "detail": st})
 			return
 		}
@@ -55,6 +57,10 @@ func New(listen string, status func() Status, meter observe.Meter, log *slog.Log
 	})
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
 		st := s.status()
+		if st.DiskLow {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "disk_low"})
+			return
+		}
 		if st.SensorsStarted == st.SensorsWanted {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 			return

@@ -173,6 +173,12 @@ func (c *Config) Validate() error {
 	if c.Storage.Retention.MaxEvents <= 0 || c.Storage.Retention.MaxEvents > 10_000_000 {
 		return fmt.Errorf("%w: storage.retention.max_events must be within 1..10000000", errConfig)
 	}
+	if c.Storage.MinFreeBytes < -1 || c.Storage.MinFreeBytes > MaxStorageBytes {
+		return fmt.Errorf("%w: storage.min_free_bytes must be -1 (disabled) or within 0..%d", errConfig, MaxStorageBytes)
+	}
+	if mb := c.Storage.Retention.MaxBytes; mb != 0 && (mb < 2*c.Storage.MaxFileBytes || mb > MaxStorageBytes) {
+		return fmt.Errorf("%w: storage.retention.max_bytes must be 0 (off) or within 2*max_file_bytes (%d)..%d", errConfig, 2*c.Storage.MaxFileBytes, MaxStorageBytes)
+	}
 	if c.Storage.Retention.MaxAgeDays <= 0 || c.Storage.Retention.MaxAgeDays > 3650 {
 		return fmt.Errorf("%w: storage.retention.max_age_days must be within 1..3650", errConfig)
 	}

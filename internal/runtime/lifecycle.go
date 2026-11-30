@@ -64,6 +64,7 @@ func (s *System) start(ctx context.Context, reportFleet bool) error {
 	if reportFleet && s.fleetAgent != nil {
 		s.fleetAgent.Start()
 	}
+	s.checkDisk()
 	s.maintWG.Add(1)
 	go s.maintenanceLoop()
 	return nil
@@ -96,6 +97,7 @@ func (s *System) Status() admin.Status {
 		DroppedLow:       drops.Low,
 		DroppedHighValue: drops.HighValue,
 		DroppedShed:      drops.Shed,
+		DiskLow:          s.diskLow.Load(),
 	}
 }
 
@@ -114,15 +116,11 @@ func (s *System) maintenanceLoop() {
 				s.storageFailed.Store(true)
 				s.log.Warn("evidence flush failed", "err", err)
 			}
-		case <-retention.C:
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			removed, err := s.store.ApplyRetention(ctx)
-			cancel()
-			if err != nil {
-				s.log.Warn("retention pass failed", "err", err)
-			} else if len(removed) > 0 {
-				s.log.Info("retention removed segments", "count", len(removed))
+			if s.checkDisk() {
+				s.runRetention() // just crossed the watermark: free what caps allow now
 			}
+		case <-retention.C:
+			s.runRetention()
 		}
 	}
 }

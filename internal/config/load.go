@@ -201,6 +201,9 @@ func (c *Config) applyDefaults() {
 	if c.Storage.MaxEventBytes == 0 {
 		c.Storage.MaxEventBytes = defaultMaxEventBytes
 	}
+	if c.Storage.MinFreeBytes == 0 {
+		c.Storage.MinFreeBytes = DefaultMinFreeBytes
+	}
 	if c.Storage.Retention.MaxEvents == 0 {
 		c.Storage.Retention.MaxEvents = defaultMaxEvents
 	}

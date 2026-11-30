@@ -174,10 +174,14 @@ type Runtime struct {
 }
 
 type Storage struct {
-	Retention     Retention          `yaml:"retention"       json:"retention"`
-	MaxFileBytes  int64              `yaml:"max_file_bytes"  json:"max_file_bytes"`
-	MaxEventBytes int                `yaml:"max_event_bytes" json:"max_event_bytes"`
-	Encryption    *StorageEncryption `yaml:"encryption,omitempty" json:"encryption,omitempty"`
+	Retention     Retention `yaml:"retention"       json:"retention"`
+	MaxFileBytes  int64     `yaml:"max_file_bytes"  json:"max_file_bytes"`
+	MaxEventBytes int       `yaml:"max_event_bytes" json:"max_event_bytes"`
+	// MinFreeBytes is the free-disk watermark (ADR-0028): below it readiness
+	// fails and ordinary events are shed while high-value events are still
+	// written. 0 selects 256 MiB; -1 disables the watermark.
+	MinFreeBytes int64              `yaml:"min_free_bytes,omitempty" json:"min_free_bytes,omitempty"`
+	Encryption   *StorageEncryption `yaml:"encryption,omitempty" json:"encryption,omitempty"`
 }
 
 type StorageEncryption struct {
@@ -188,7 +192,16 @@ type StorageEncryption struct {
 type Retention struct {
 	MaxEvents  int `yaml:"max_events"   json:"max_events"`
 	MaxAgeDays int `yaml:"max_age_days" json:"max_age_days"`
+	// MaxBytes caps total local segment bytes; oldest closed segments are
+	// deleted first. 0 (default) disables the byte cap.
+	MaxBytes int64 `yaml:"max_bytes,omitempty" json:"max_bytes,omitempty"`
 }
+
+// Storage watermark defaults (ADR-0028).
+const (
+	DefaultMinFreeBytes int64 = 256 << 20
+	MaxStorageBytes     int64 = 1 << 50
+)
 
 type Admin struct {
 	// Enabled is a pointer so that "unset" can default to true while an
