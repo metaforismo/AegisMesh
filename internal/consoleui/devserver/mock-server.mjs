@@ -8,7 +8,7 @@
 //   node internal/consoleui/devserver/mock-server.mjs [--port 9121] [--fleet hub|agent|both|none]
 //     [--accept-evidence on|off] [--burst N] [--auth token|oidc|both] [--tenants a,b]
 //     [--round4 on|off] [--round5 on|off] [--fail-prefs] [--round6 on|off] [--settings-editing on|off]
-//     [--posture-acceptable on|off] [--scale normal|large] [--round8 on|off]
+//     [--posture-acceptable on|off] [--scale normal|large] [--round8 on|off] [--worst on|off]
 //
 // Loopback only. Synthetic data only: addresses come from the RFC 5737 /
 // RFC 3849 documentation ranges. Dev tokens (never valid anywhere else):
@@ -26,6 +26,7 @@ import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createFleet } from './mock-fleet.mjs';
+import { worstCase } from './mock-worst.mjs';
 import { snapshot, sessionsOf, publicSession, sessionDetail, coverageOf, indicatorsOf, renderIndicators, renderReport, RULE_FRAMEWORKS, INTERPRETATION } from './mock-analysis.mjs';
 import { ruleRecord, decoyCatalog, tokenCatalog, decoysView, honeytokensView, interArrival, digestOf, renderEvents, EXPORT_FORMATS, EXPORT_NAMES, EXPORT_TYPES, CATALOG_WINDOWS, DIGEST_WINDOWS } from './mock-catalogs.mjs';
 import { campaignsOf, campaignDetail, publicCampaign, actorOf, postureOf } from './mock-insight.mjs';
@@ -114,6 +115,10 @@ const SESSION_TTL = 3600;
 // --scale large: ~50k events, hundreds of sources, dozens of sensors, many
 // campaigns and thousands of audit records (mock-scale.mjs). The default,
 // normal, keeps the original small data set byte for byte.
+// --worst on: display text in every answer becomes a realistic worst case
+// (mock-worst.mjs) for break-ui passes; ids, enums and numbers are untouched.
+const argWorst = process.argv.indexOf('--worst');
+const WORST = (argWorst > 0 ? process.argv[argWorst + 1] : (process.env.AEGISMESH_MOCK_WORST || 'off')) === 'on';
 const argScale = process.argv.indexOf('--scale');
 const SCALE = argScale > 0 ? process.argv[argScale + 1] : (process.env.AEGISMESH_MOCK_SCALE || 'normal');
 if (!SCALES.includes(SCALE)) throw new Error(`--scale must be one of ${SCALES.join(', ')}`);
@@ -625,7 +630,7 @@ function send(res, status, body, headers = {}) {
     return res.end();
   }
   res.writeHead(status, securityHeaders({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers }));
-  res.end(JSON.stringify(body));
+  res.end(JSON.stringify(WORST && status < 400 ? worstCase(body) : body));
 }
 
 const ERR_STATUS = { invalid_argument: 400, unauthenticated: 401, forbidden: 403, not_found: 404, conflict: 409, rate_limited: 429, unavailable: 503, internal: 500 };
@@ -1838,5 +1843,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`AegisMesh console mock on http://${HOST}:${PORT}/  (tokens: dev-viewer, dev-analyst, dev-admin; fleet: ${FLEET_MODE}; accept evidence: ${localTenant.fleet.accepting ? 'on' : 'off'}; auth: ${AUTH_MODE}; tenants: ${TENANTS.join(',')}; round4: ${ROUND4 ? 'on' : 'off'}; round5: ${ROUND5 ? 'on' : 'off'}; round6: ${ROUND6 ? 'on' : 'off'}; round8: ${ROUND8 ? 'on' : 'off'}; scale: ${SCALE}; settings editing: ${ROUND6 && SETTINGS_EDITING ? 'on' : 'off'})`);
+  console.log(`AegisMesh console mock on http://${HOST}:${PORT}/  (tokens: dev-viewer, dev-analyst, dev-admin; fleet: ${FLEET_MODE}; accept evidence: ${localTenant.fleet.accepting ? 'on' : 'off'}; auth: ${AUTH_MODE}; tenants: ${TENANTS.join(',')}; round4: ${ROUND4 ? 'on' : 'off'}; round5: ${ROUND5 ? 'on' : 'off'}; round6: ${ROUND6 ? 'on' : 'off'}; round8: ${ROUND8 ? 'on' : 'off'}; scale: ${SCALE}; worst: ${WORST ? 'on' : 'off'}; settings editing: ${ROUND6 && SETTINGS_EDITING ? 'on' : 'off'})`);
 });
