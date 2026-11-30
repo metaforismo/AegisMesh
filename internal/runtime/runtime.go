@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	gossh "golang.org/x/crypto/ssh"
+
 	"github.com/metaforismo/aegismesh/internal/admin"
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/console"
@@ -26,6 +28,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/observe"
 	"github.com/metaforismo/aegismesh/internal/policy"
 	"github.com/metaforismo/aegismesh/internal/sensor"
+	"github.com/metaforismo/aegismesh/internal/sensor/sshsensor"
 	"github.com/metaforismo/aegismesh/internal/sensorfactory"
 	"github.com/metaforismo/aegismesh/internal/sensorproc"
 	"github.com/metaforismo/aegismesh/internal/storage"
@@ -73,6 +76,8 @@ type System struct {
 	maintOnce     sync.Once
 	maintWG       sync.WaitGroup
 	stopOnce      sync.Once
+
+	hostKey gossh.Signer
 
 	diskLow   atomic.Bool
 	freeBytes func(string) (uint64, error) // seam for the disk watermark
@@ -249,6 +254,10 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 			sys.closeAll()
 			return nil, fmt.Errorf("%w: sensor %q: %v", errRuntime, cfg.Sensors[i].ID, err)
 		}
+		if err := sys.persistHostKey(s, cfg.Sensors[i]); err != nil {
+			sys.closeAll()
+			return nil, fmt.Errorf("%w: sensor %q: %v", errRuntime, cfg.Sensors[i].ID, err)
+		}
 		sys.sensors = append(sys.sensors, s)
 	}
 
@@ -261,6 +270,24 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		sys.adminSrv = asrv
 	}
 	return sys, nil
+}
+
+// persistHostKey gives in-process SSH sensors the data-dir host key (one key
+// for every SSH decoy on the node, like a real host). Isolated workers have no
+// data-dir authority and keep per-start keys (documented).
+func (s *System) persistHostKey(sen sensor.Sensor, c config.Sensor) error {
+	ssh, ok := sen.(*sshsensor.Sensor)
+	if !ok || c.SSH == nil || c.SSH.EphemeralHostKey {
+		return nil
+	}
+	if s.hostKey == nil {
+		signer, err := sshsensor.LoadOrCreateHostKey(s.cfg.Runtime.DataDir)
+		if err != nil {
+			return err
+		}
+		s.hostKey = signer
+	}
+	return ssh.SetHostKey(s.hostKey)
 }
 
 // loadObserverManifests loads, verifies, and capability-checks every

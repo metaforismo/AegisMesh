@@ -433,7 +433,8 @@ type TCPSession struct {
 }
 
 // SSHConfig contains bounded protocol settings for the synthetic SSH
-// authentication sensor. It never contains host-key paths or credentials.
+// authentication sensor. It never contains host-key paths or credentials:
+// the persistent host key lives at a fixed name under runtime.data_dir.
 type SSHConfig struct {
 	// ServerVersion is the SSH identification string sent by the decoy.
 	// It must begin with SSH-2.0- and contain printable ASCII only.
@@ -444,6 +445,9 @@ type SSHConfig struct {
 	MaxSessionSeconds int `yaml:"max_session_seconds" json:"max_session_seconds"`
 	// MaxAuthAttempts bounds synthetic authentication attempts per connection.
 	MaxAuthAttempts int `yaml:"max_auth_attempts" json:"max_auth_attempts"`
+	// EphemeralHostKey opts out of the persistent host key: a fresh in-memory
+	// key per start, so returning clients see a key change (ADR-0028).
+	EphemeralHostKey bool `yaml:"ephemeral_host_key,omitempty" json:"ephemeral_host_key,omitempty"`
 
 	present sshConfigPresence
 }
@@ -472,6 +476,7 @@ func (c *SSHConfig) UnmarshalYAML(node *yaml.Node) error {
 			present.maxSession = true
 		case "max_auth_attempts":
 			present.maxAuthAttempts = true
+		case "ephemeral_host_key":
 		default:
 			return fmt.Errorf("field %s not found in type config.SSHConfig", node.Content[i].Value)
 		}

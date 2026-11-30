@@ -84,9 +84,9 @@ type Sensor struct {
 }
 
 // New constructs a sensor from the validated versioned repository config with
-// a fresh in-memory Ed25519 host key. The private key is intentionally not
-// accepted from configuration or persisted to disk; reconstructing the sensor
-// therefore rotates its decoy host identity.
+// a fresh in-memory Ed25519 host key. The key is never accepted from
+// configuration; the runtime replaces it via SetHostKey with the persistent
+// data-dir key (LoadOrCreateHostKey) unless ssh.ephemeral_host_key is set.
 func New(c config.Sensor, enforcers ...*policy.Enforcer) (*Sensor, error) {
 	if c.Kind != config.SensorKindSSH {
 		return nil, fmt.Errorf("sshsensor %s: kind must be %q", c.ID, config.SensorKindSSH)
