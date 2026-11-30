@@ -16,6 +16,66 @@ test('shared design-system CSS is byte-identical in the console and the site', a
   }
 });
 
+// Walks a stylesheet into [selector, body, enclosing at-rules] triples. Small on purpose: the
+// landing CSS has no strings with braces in them.
+function cssRules(css) {
+  const out = [];
+  const stack = [];
+  let buf = '';
+  for (const ch of css.replace(/\/\*[\s\S]*?\*\//g, '')) {
+    if (ch === '{') {
+      stack.push(buf.trim());
+      buf = '';
+    } else if (ch === '}') {
+      const head = stack.pop();
+      if (head !== undefined && !head.startsWith('@') && buf.trim()) out.push([head, buf.trim(), stack.filter((s) => s.startsWith('@'))]);
+      buf = '';
+    } else if (ch === ';' && stack.length && !stack[stack.length - 1].startsWith('@')) {
+      buf += ch;
+    } else {
+      buf += ch;
+    }
+  }
+  return out;
+}
+
+test('landing images reserve their space and say what they show', async () => {
+  const html = await readFile(path.join(SITE, 'index.html'), 'utf8');
+  const imgs = [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
+  assert.ok(imgs.length > 0);
+  for (const img of imgs) {
+    assert.match(img, /\swidth="\d+"/, `img without width: ${img}`);
+    assert.match(img, /\sheight="\d+"/, `img without height: ${img}`);
+    assert.match(img, /\salt="[^"]{12,}"/, `img without a descriptive alt: ${img}`);
+    if (!/fetchpriority="high"/.test(img)) assert.match(img, /loading="lazy"/, `below-the-fold img not lazy: ${img}`);
+  }
+  for (const [source] of html.matchAll(/<source\b[^>]*>/g)) {
+    assert.match(source, /\swidth="\d+"/, `source without width: ${source}`);
+    assert.match(source, /\sheight="\d+"/, `source without height: ${source}`);
+  }
+});
+
+test('landing CSS: hover only for fine pointers, motion behind reduced-motion queries, no remote URLs', async () => {
+  const css = await readFile(path.join(SITE, 'assets/landing/landing.css'), 'utf8');
+  assert.doesNotMatch(css, /@import\b/);
+  assert.doesNotMatch(css, /url\(\s*["']?(?:https?:)?\/\//i);
+  const rules = cssRules(css);
+  assert.ok(rules.length > 50, 'stylesheet parsed');
+  for (const [sel, body, ats] of rules) {
+    if (/:hover\b/.test(sel)) {
+      assert.ok(ats.some((a) => /hover:\s*hover/.test(a) && /pointer:\s*fine/.test(a)), `${sel}: hover outside (hover: hover) and (pointer: fine)`);
+    }
+    if (/(^|;)\s*animation(-name)?\s*:/.test(body) && !/^(from|to|\d+%)/.test(sel)) {
+      assert.ok(ats.some((a) => /prefers-reduced-motion/.test(a)), `${sel}: animation outside a prefers-reduced-motion query`);
+    }
+    if (/\banimation-timeline\s*:/.test(body)) {
+      assert.ok(ats.some((a) => /@supports/.test(a)), `${sel}: scroll-driven animation outside @supports`);
+    }
+    assert.doesNotMatch(body, /transition\s*:\s*all\b/, `${sel}: transition: all`);
+  }
+  assert.ok(rules.some(([sel, body]) => /\.btn:active/.test(sel) && /transform/.test(body)), 'buttons have press feedback');
+});
+
 test('site pages load no scripts and only local or project assets', async () => {
   for (const page of ['index.html', 'design-system.html']) {
     const html = await readFile(path.join(SITE, page), 'utf8');

@@ -3,12 +3,13 @@
 
 import { h, svg, mount } from '../lib/dom.js';
 import { classificationMeta, isSeverity, severityLabel, capitalize } from '../lib/taxonomy.js';
-import { formatDateTime, formatRelative, truncate, formatCount as formatCountInt } from '../lib/format.js';
+import { formatDateTime, formatRelative, truncate, bidiRuns, formatCount as formatCountInt } from '../lib/format.js';
 import { describeError } from '../lib/api.js';
 import { sparkPath } from '../lib/chart.js';
 import { sparkMarks } from '../lib/viz.js';
 import { sortRows, nextSort, ariaSort } from '../lib/tablesort.js';
 import { icon } from './icons.js';
+import { popoverOrigin, flipOffsets } from '../lib/motion.js';
 
 // ---- Severity, classification, badges ------------------------------------
 
@@ -67,7 +68,15 @@ export function evidence(value, { block = false, max = 0 } = {}) {
   return h(block ? 'pre' : 'span', {
     class: ['evidence', block ? 'evidence--block' : ''],
     title: shown !== full ? full : null,
-  }, shown);
+  }, ...evidenceRuns(shown));
+}
+
+// Direction controls inside evidence are drawn, not applied (lib/format.js,
+// bidiRuns): a small labelled token per control, text everywhere else.
+export function evidenceRuns(text) {
+  return bidiRuns(text).map((r) => (r.control
+    ? h('span', { class: 'evidence__ctl', title: `${r.code}: a text-direction control in the received bytes, shown and not applied` }, r.control)
+    : r.text));
 }
 
 // Relative times carry the absolute UTC time: in the peek on hover, and as
@@ -543,9 +552,58 @@ let toastRegion = null;
 const TOAST_MAX = 4;
 const LEAVE_MS = 200;
 
+const reducedMotion = () => document.documentElement?.hasAttribute?.('data-reduce-motion') || Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+const token = (name, fallback) => {
+  try {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+// The stack closes and opens its gaps by sliding, never jumping: measure the
+// toasts, change the stack, then play each one from where it was (FLIP,
+// Web Animations on transform only, so it runs off the main thread and a
+// newer change simply retargets from the current position). Skipped under
+// reduced motion, where the stack just reflows.
+function flipStack(region, change, { skip = null } = {}) {
+  if (typeof region.animate !== 'function' || typeof region.getBoundingClientRect !== 'function' || reducedMotion()) {
+    change();
+    return;
+  }
+  const items = [...region.children].filter((t) => t !== skip && !t.dataset.leaving);
+  // Where each toast is seen now (a slide still running included), then
+  // drop those slides so the new one starts from that very spot.
+  const before = new Map(items.map((t) => [t, t.getBoundingClientRect().top]));
+  for (const t of items) for (const a of t.getAnimations?.() || []) if (a.id === 'stack') a.cancel();
+  change();
+  const after = new Map(items.filter((t) => t.parentNode === region).map((t) => [t, t.getBoundingClientRect().top]));
+  const easing = token('--ease-out', 'ease-out');
+  const duration = Number.parseFloat(token('--duration-base', '220')) || 220;
+  for (const [t, dy] of flipOffsets(before, after)) {
+    t.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration, easing, id: 'stack' });
+  }
+}
+
 function leave(el) {
   if (el.dataset.leaving) return;
   el.dataset.leaving = '1';
+  const region = el.parentElement;
+  if (region) {
+    // Out of the flow at once, where it stands, so the others close the gap
+    // while it fades instead of after.
+    // Pinned by its bottom: the region is anchored to the viewport's
+    // bottom edge, so that distance does not change when it shrinks.
+    flipStack(region, () => {
+      const seen = el.getBoundingClientRect().bottom;
+      for (const a of el.getAnimations?.() || []) if (a.id === 'stack') a.cancel();
+      const bottom = region.getBoundingClientRect().bottom - seen;
+      el.style.position = 'absolute';
+      el.style.left = '0';
+      el.style.right = '0';
+      el.style.bottom = `${Math.round(bottom)}px`;
+    }, { skip: el });
+  }
   el.classList.add('is-leaving');
   setTimeout(() => el.remove(), LEAVE_MS);
 }
@@ -570,7 +628,7 @@ export function toast(kind, message, { timeout, action } = {}) {
     h('p', { class: 'toast__text' }, message), go, close);
   go?.addEventListener('click', () => leave(el));
   close.addEventListener('click', () => leave(el));
-  toastRegion.appendChild(el);
+  flipStack(toastRegion, () => toastRegion.appendChild(el));
   const live = [...toastRegion.children].filter((t) => !t.dataset.leaving);
   for (const old of live.slice(0, Math.max(0, live.length - TOAST_MAX))) leave(old);
   if (!ms) return;
@@ -741,9 +799,12 @@ export function anchorPopover(pop, button, { align = 'left' } = {}) {
     const r = button.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
     const width = Math.min(pop.offsetWidth || 320, vw - 16);
-    const left = align === 'right' ? r.right - width : r.left;
-    pop.style.left = `${Math.round(Math.max(8, Math.min(left, vw - width - 8)))}px`;
+    const left = Math.round(Math.max(8, Math.min(align === 'right' ? r.right - width : r.left, vw - width - 8)));
+    pop.style.left = `${left}px`;
     pop.style.top = `${Math.round(r.bottom + 6)}px`;
+    // Grows out of the control (components.css, .menu), wherever the
+    // viewport clamp put the box.
+    pop.style.transformOrigin = popoverOrigin({ anchor: 'left', edge: left, center: (r.left + r.right) / 2, width });
   });
   pop.addEventListener('toggle', (e) => button.setAttribute('aria-expanded', String(e.newState === 'open')));
   button.setAttribute('aria-expanded', 'false');
@@ -777,7 +838,7 @@ export function helpTip(entry) {
 // lib/filters.js activeFilterChips(); evidence values keep their treatment.
 export function filterChip(chip) {
   const value = chip.evidence
-    ? h('span', { class: ['evidence', 'fchip__value'], title: chip.text.length > 40 ? chip.text : null }, truncate(chip.text, 40))
+    ? h('span', { class: ['evidence', 'fchip__value'], title: chip.text.length > 40 ? chip.text : null }, ...evidenceRuns(truncate(chip.text, 40)))
     : h(chip.mono ? 'code' : 'span', { class: 'fchip__value' }, chip.text);
   return h('span', { class: 'fchip' },
     h('span', { class: 'fchip__name' }, chip.name),

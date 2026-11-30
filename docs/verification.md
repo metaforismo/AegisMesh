@@ -43,6 +43,25 @@ disk watermark readiness and hysteresis, persistent host key (stability,
 unsafe files, restart, opt-out), shutdown forwarding, MCP transport realism,
 persona defaults, scanner corpus, and config validation for every new field.
 Demo and rules goldens were regenerated for PRB-001.
+## 2026-11-30 — landing page rebuild (local branch `feat/landing-r9`)
+
+`site/index.html` and `landing.css` rebuilt on the console's `tokens.css`; the
+vendored tasteskill kit CSS removed; overview, investigation and inbox captures
+taken from the dev mock; `share.jpg` retaken. Static, not hosted, not embedded.
+Visual checks in the Claude in-app browser (a background tab, reported
+`visibilityState: visible`); no Playwright or Chrome.
+
+| Check | Result |
+|---|---|
+| `make ui-test` (403 tests; `site.test.mjs` adds: every `<img>`/`<source>` has width and height, descriptive alt, lazy below the fold; landing hover rules only under `(hover: hover) and (pointer: fine)`, every animation inside a `prefers-reduced-motion` query, scroll timelines inside `@supports`, no `transition: all`, no remote `url()`, button press feedback) | PASS |
+| The two new CSS assertions fail on a planted `.card:hover` and a bare `animation` (mutation check, reverted) | PASS |
+| `go build ./...` | PASS |
+| By script at 1440x900: 9 of 9 pictures load, no request to another origin, one `h1`, `scrollWidth` 1440 | PASS |
+| By script: no horizontal scroll at 320, 390, 768, 1024, 1440 | PASS |
+| By eye: 1440 (every section), 1024 (decoys, limits, footer), 768 (footer), 390 (hero, how, decoys, investigate, statement, start) | PASS after fixes (footer brand placement, phone crops) |
+| By script: one click on a command selects exactly the command, not the `$` prompt | PASS |
+| Weight (file sizes, first load, no cache): desktop 708 KB → 697 KB; phone 403 KB → 319 KB; CSS 212 KB → 39 KB (HTML 18 → 25 KB) | PASS |
+| Reduced motion by eye (the pane cannot emulate it); a screen reader pass; browsers other than the pane's Chromium; zoom 200% by eye (covered only by the 720px-equivalent 768 check) | NOT RUN |
 
 ## 2026-11-27 — round 8 backend: notifications, workspace, incremental sessions (local branch `feat/notifications-workspace`)
 
@@ -2079,3 +2098,13 @@ with backup, refusal of a newer schema, role validation and quotas.
 | Go race suite | **NOT RUN**: UI-only change; the brief excluded it on this machine |
 | In-app Chromium against the mock (normal, `--scale large`, editing off, older posture server): screens, themes and widths, performance method and numbers | Recorded in `docs/design-system.md`, "Round 7" |
 | The real server with the round-7 backend (`acceptable`, `organization_name` on the digest, `synthetic`) | **NOT RUN**: built against the backend agent's stated contract and the mock's twin of it |
+
+## 2026-11-30 — console round 9: motion system and worst-case data (UI only)
+
+| Check | Result |
+|---|---|
+| `make ui-test` (421 tests, including `webtest/motion.test.mjs`) | **PASS** |
+| `go build ./...`, `go test ./internal/consoleui/...` (non-race) | **PASS** |
+| Go race suite | **NOT RUN**: UI-only change; the brief excluded it |
+| In-app Chromium against the mock (`--scale large`, then `--worst on`): motion verified by script and by eye, break-ui at 375, 1024 and 1440px, performance notes | Recorded in `docs/design-system.md`, "Round 9" |
+| Press feedback by hand, the OS reduced-motion setting, Firefox and Safari, the real Go server | **NOT RUN**: the pane cannot hold a pointer down or emulate the OS setting; only Chromium |

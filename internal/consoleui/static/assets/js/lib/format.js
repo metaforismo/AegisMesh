@@ -241,3 +241,31 @@ export function rfc3339ToLocalInput(value) {
   if (!d) return '';
   return d.toISOString().slice(0, 19);
 }
+
+// Evidence is shown exactly as received, which includes its invisible
+// direction controls: an attacker's U+202E (right-to-left override) would
+// otherwise make "txt.exe" read as "exe.txt" on screen. Split a string into
+// plain runs and visible control markers; the console draws each marker as
+// a labelled token instead of letting the browser apply it.
+const BIDI_CONTROLS = {
+  '؜': 'ALM', '‎': 'LRM', '‏': 'RLM',
+  '‪': 'LRE', '‫': 'RLE', '‬': 'PDF', '‭': 'LRO', '‮': 'RLO',
+  '⁦': 'LRI', '⁧': 'RLI', '⁨': 'FSI', '⁩': 'PDI',
+};
+const BIDI_RE = /[؜‎‏‪-‮⁦-⁩]/;
+
+export function bidiRuns(value) {
+  const runs = [];
+  let text = '';
+  for (const ch of String(value ?? '')) {
+    if (BIDI_RE.test(ch)) {
+      if (text) runs.push({ text });
+      text = '';
+      runs.push({ control: BIDI_CONTROLS[ch], code: `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` });
+    } else {
+      text += ch;
+    }
+  }
+  if (text) runs.push({ text });
+  return runs;
+}
