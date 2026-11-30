@@ -87,11 +87,15 @@ func (s *System) Status() admin.Status {
 			startedHealthy--
 		}
 	}
+	drops := s.bus.DroppedByClass()
 	return admin.Status{
-		SensorsStarted: startedHealthy,
-		SensorsWanted:  len(s.sensors),
-		StoreHealthy:   !s.storageFailed.Load(),
-		DroppedEvents:  s.bus.Dropped(),
+		SensorsStarted:   startedHealthy,
+		SensorsWanted:    len(s.sensors),
+		StoreHealthy:     !s.storageFailed.Load(),
+		DroppedEvents:    s.bus.Dropped(),
+		DroppedLow:       drops.Low,
+		DroppedHighValue: drops.HighValue,
+		DroppedShed:      drops.Shed,
 	}
 }
 

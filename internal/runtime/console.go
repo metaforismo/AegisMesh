@@ -150,7 +150,9 @@ func (s *System) ConsoleNode() (console.Node, error) {
 			Wanted:  status.SensorsWanted,
 			Started: status.SensorsStarted,
 		},
-		Bus: console.NodeBus{DroppedEvents: status.DroppedEvents},
+		Bus: console.NodeBus{DroppedEvents: status.DroppedEvents, DroppedByClass: console.NodeBusDrops{
+			Low: status.DroppedLow, HighValue: status.DroppedHighValue, Shed: status.DroppedShed,
+		}},
 		Storage: console.NodeStorage{
 			Encrypted: s.cfg.Storage.Encryption != nil && s.cfg.Storage.Encryption.Enabled,
 			Healthy:   status.StoreHealthy,

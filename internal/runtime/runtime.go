@@ -33,11 +33,14 @@ import (
 )
 
 const (
-	busCapacity    = 4096
-	retentionEvery = 10 * time.Minute
-	flushEvery     = 5 * time.Second
-	shutdownGrace  = 8 * time.Second
-	startTimeout   = 15 * time.Second
+	busCapacity = 4096
+	// Reserved lane for canary / planted-token / high-severity envelopes
+	// so ordinary scanner noise cannot evict them (ADR-0028).
+	busPriorityCapacity = 1024
+	retentionEvery      = 10 * time.Minute
+	flushEvery          = 5 * time.Second
+	shutdownGrace       = 8 * time.Second
+	startTimeout        = 15 * time.Second
 )
 
 var errRuntime = errors.New("runtime")
@@ -218,7 +221,10 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		}
 		sink = fanout
 	}
-	sys.bus = event.NewBus(busCapacity, sink, log)
+	sys.bus = event.NewBusWithOptions(event.BusOptions{
+		Capacity: busCapacity, PriorityCapacity: busPriorityCapacity,
+		Sink: sink, Log: log, Meter: reg,
+	})
 
 	for i := range cfg.Sensors {
 		var s sensor.Sensor

@@ -23,6 +23,10 @@ type Status struct {
 	SensorsWanted  int    `json:"sensors_wanted"`
 	StoreHealthy   bool   `json:"store_healthy"`
 	DroppedEvents  uint64 `json:"dropped_events"`
+	// Drop split by bus priority class (ADR-0028).
+	DroppedLow       uint64 `json:"dropped_low"`
+	DroppedHighValue uint64 `json:"dropped_high_value"`
+	DroppedShed      uint64 `json:"dropped_low_shed"`
 }
 
 type Server struct {
