@@ -7,3 +7,4 @@ data/
 *.jsonl
 .DS_Store
 .playwright-mcp/
+stress-results.jsonl

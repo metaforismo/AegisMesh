@@ -219,7 +219,7 @@ func TestValidatedAddressesRejectsUnexpectedOrUnsafeEndpoints(t *testing.T) {
 func expectedSummary() Summary {
 	return Summary{
 		Schema:            schema,
-		DetectionRules:    []string{"LLM-001", "LLM-002", "LLM-004", "HT-001", "AGT-001", "MCP-001", "MCP-002"},
+		DetectionRules:    []string{"LLM-001", "LLM-002", "LLM-004", "HT-001", "AGT-001", "MCP-001", "MCP-002", "PRB-001"},
 		Mode:              "synthetic",
 		Network:           "loopback-only",
 		Egress:            "none",

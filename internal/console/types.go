@@ -73,6 +73,17 @@ type NodeSensors struct {
 type NodeBus struct {
 	// DroppedEvents counts observations dropped by the bounded bus.
 	DroppedEvents uint64 `json:"dropped_events"`
+	// DroppedByClass splits DroppedEvents: low (ordinary interactions),
+	// high_value (canary, planted-token, high/critical findings) and
+	// low_shed (ordinary events refused below the free-disk watermark).
+	DroppedByClass NodeBusDrops `json:"dropped_by_class"`
+}
+
+// NodeBusDrops counts bus drops per priority class (ADR-0028).
+type NodeBusDrops struct {
+	Low       uint64 `json:"low"`
+	HighValue uint64 `json:"high_value"`
+	Shed      uint64 `json:"low_shed"`
 }
 
 // NodeStorage reports physical segment totals and configured retention.
@@ -85,6 +96,9 @@ type NodeStorage struct {
 	Encrypted bool `json:"encrypted"`
 	// Healthy reports the runtime's storage health snapshot.
 	Healthy bool `json:"healthy"`
+	// DiskLow reports free space below the configured watermark; ordinary
+	// events are shed while it holds (ADR-0028).
+	DiskLow bool `json:"disk_low"`
 	// Retention reports configured evidence retention bounds.
 	Retention Retention `json:"retention"`
 }

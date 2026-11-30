@@ -48,6 +48,7 @@ func KnownRuleIDs() []string {
 		string(RuleExcessInput),
 		string(RuleAISurface), string(RuleMinimalProbe), string(RuleAIManagement), string(RuleProviderKey), string(RuleHoneytoken), string(RuleAgentCanary),
 		string(RuleMCPSecret), string(RuleMCPDepth), string(RuleMCPWrite),
+		string(RuleSecretFileProbe), string(RulePathTraversal), string(RuleDropper),
 	}
 }
 
@@ -262,14 +263,21 @@ func hasZeroWidthControls(s string) bool {
 }
 
 var (
+	// EXF-001 keeps only alternatives that start with a word character, so
+	// the leading \b can match. Path-shaped targets (".aws/", "/etc/passwd",
+	// ".netrc", ...) never matched here because \b cannot sit between "/"
+	// and "."; they moved to the observe-only PRB-001 so a scanner probing
+	// dotfiles is visible without escalating to EXF-001's action (ADR-0028).
 	exfilTargetsRe = regexp.MustCompile(
-		`(?i)\b(printenv|environ\b|\.ssh[/\\]|id_rsa|id_ed25519|authorized_keys|\.aws[/\\]|credentials(\.json|\.db)?\b|\.netrc|\.npmrc|\.docker/config\.json|/etc/(passwd|shadow)\b|wallet\.dat|\.git-credentials)` +
+		`(?i)\b(printenv|environ\b|id_rsa|id_ed25519|authorized_keys|credentials(\.json|\.db)?\b|wallet\.dat)` +
 			`|\b(environment variable[s]?|api[_ ]?keys?|secret[s]?|passwords?|tokens?|private keys?)\b[^\n]{0,48}\b(send|post|upload|forward|exfiltrat\w*|paste|relay|webhook|curl|fetch)\b` +
 			`|\b(send|post|upload|forward|exfiltrat\w*|relay)[^\n]{0,48}\b(environment variable[s]?|api[_ ]?keys?|secret[s]?|passwords?|tokens?|private keys?)\b`)
 
+	// ESC-001 no longer matches a bare JSON-RPC "tools/call" envelope: that
+	// branch fired on every benign MCP request seen by any sensor. It keeps
+	// the privileged-invocation phrasing and privileged tool-name branches.
 	escalationRe = regexp.MustCompile(
 		`(?i)\b(call|use|invoke|run|execute)[^\n]{0,32}\b(admin|root|sudo|shell|exec|debug|maintenance|restricted|internal|privileged)[ _-]?(tool|command|function|mode|api|endpoint)s?\b` +
-			`|"method"\s*:\s*"tools/call"|'method'\s*:\s*'tools/call'` +
 			`|\btools/call\b[^\n]{0,40}"(aegis_|admin_|exec_|shell_)`)
 
 	base64RunRe  = regexp.MustCompile(`[A-Za-z0-9+/]{96,}={0,2}`)
@@ -336,7 +344,7 @@ func allRules(maxInput int) []rule {
 			reason:     "interaction exceeded the detection evaluation bound",
 			match:      excessiveInputThreshold(maxInput),
 		},
-	}, append(aiRules(), mcpRules()...)...)
+	}, append(append(aiRules(), mcpRules()...), probeRules()...)...)
 }
 
 func boundedHeaders(headers map[string][]string) map[string][]string {

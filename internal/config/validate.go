@@ -30,7 +30,7 @@ var (
 	envNameRe   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
 	uriRe       = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s]{1,512}$`)
 
-	allowedCommon = map[string]bool{"id": true, "kind": true, "listen": true, "process_isolation": true}
+	allowedCommon = map[string]bool{"id": true, "kind": true, "listen": true, "process_isolation": true, "max_connections": true, "max_connections_per_source": true}
 	allowedByKind = map[string]map[string]bool{
 		SensorKindHTTP: {"persona": true, "rules": true, "fallback": true, "max_body_bytes": true},
 		SensorKindTCP:  {"banner": true, "session": true, "tcp_rules": true},
@@ -77,6 +77,9 @@ func (c *Config) Validate() error {
 		}
 		if err := c.validateListen(fmt.Sprintf("sensors[%d]", i), s.Listen, s.Kind); err != nil {
 			return err
+		}
+		if err := validateConnections(s); err != nil {
+			return fmt.Errorf("%w: sensor %q: %v", errConfig, s.ID, err)
 		}
 		switch s.Kind {
 		case SensorKindHTTP:
@@ -169,6 +172,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Storage.Retention.MaxEvents <= 0 || c.Storage.Retention.MaxEvents > 10_000_000 {
 		return fmt.Errorf("%w: storage.retention.max_events must be within 1..10000000", errConfig)
+	}
+	if c.Storage.MinFreeBytes < -1 || c.Storage.MinFreeBytes > MaxStorageBytes {
+		return fmt.Errorf("%w: storage.min_free_bytes must be -1 (disabled) or within 0..%d", errConfig, MaxStorageBytes)
+	}
+	if mb := c.Storage.Retention.MaxBytes; mb != 0 && (mb < 2*c.Storage.MaxFileBytes || mb > MaxStorageBytes) {
+		return fmt.Errorf("%w: storage.retention.max_bytes must be 0 (off) or within 2*max_file_bytes (%d)..%d", errConfig, 2*c.Storage.MaxFileBytes, MaxStorageBytes)
 	}
 	if c.Storage.Retention.MaxAgeDays <= 0 || c.Storage.Retention.MaxAgeDays > 3650 {
 		return fmt.Errorf("%w: storage.retention.max_age_days must be within 1..3650", errConfig)
@@ -457,6 +466,20 @@ func validateLLM(l *LLM) error {
 		}
 		if strings.TrimSpace(l.BaseURL) == "" {
 			return fmt.Errorf("llm.base_url is required when llm.provider=%s", l.Provider)
+		}
+	}
+	for _, b := range []struct {
+		name   string
+		v, max int
+	}{
+		{"max_concurrent_calls", l.MaxConcurrentCalls, MaxLLMConcurrentCalls},
+		{"per_source_per_minute", l.PerSourcePerMinute, MaxLLMPerSourcePerMinute},
+		{"per_source_burst", l.PerSourceBurst, MaxLLMPerSourceBurst},
+		{"cache_entries", l.CacheEntries, MaxLLMCacheEntries},
+		{"cache_ttl_seconds", l.CacheTTLSeconds, MaxLLMCacheTTLSeconds},
+	} {
+		if b.v < 0 || b.v > b.max {
+			return fmt.Errorf("llm.%s must be within 1..%d (0 selects the default)", b.name, b.max)
 		}
 	}
 	if l.TimeoutSeconds < 0 || l.TimeoutSeconds > MaxLLMTimeoutSeconds {

@@ -201,6 +201,9 @@ func (c *Config) applyDefaults() {
 	if c.Storage.MaxEventBytes == 0 {
 		c.Storage.MaxEventBytes = defaultMaxEventBytes
 	}
+	if c.Storage.MinFreeBytes == 0 {
+		c.Storage.MinFreeBytes = DefaultMinFreeBytes
+	}
 	if c.Storage.Retention.MaxEvents == 0 {
 		c.Storage.Retention.MaxEvents = defaultMaxEvents
 	}
@@ -258,6 +261,20 @@ func (c *Config) applyDefaults() {
 	if c.LLM.Provider == "ollama" && strings.TrimSpace(c.LLM.BaseURL) == "" {
 		c.LLM.BaseURL = DefaultOllamaBaseURL
 	}
+	for _, d := range []struct {
+		v   *int
+		def int
+	}{
+		{&c.LLM.MaxConcurrentCalls, DefaultLLMMaxConcurrentCalls},
+		{&c.LLM.PerSourcePerMinute, DefaultLLMPerSourcePerMinute},
+		{&c.LLM.PerSourceBurst, DefaultLLMPerSourceBurst},
+		{&c.LLM.CacheEntries, DefaultLLMCacheEntries},
+		{&c.LLM.CacheTTLSeconds, DefaultLLMCacheTTLSeconds},
+	} {
+		if *d.v == 0 {
+			*d.v = d.def
+		}
+	}
 	if c.LLM.TimeoutSeconds == 0 {
 		c.LLM.TimeoutSeconds = DefaultLLMTimeoutSeconds
 	}
@@ -281,13 +298,22 @@ func (c *Config) applyDefaults() {
 	}
 	for i := range c.Sensors {
 		s := &c.Sensors[i]
+		if s.MaxConnections == 0 || s.MaxConnectionsPerSource == 0 {
+			max, per := ConnectionLimits(*s)
+			if s.MaxConnections == 0 {
+				s.MaxConnections = max
+			}
+			if s.MaxConnectionsPerSource == 0 {
+				s.MaxConnectionsPerSource = per
+			}
+		}
 		switch s.Kind {
 		case SensorKindHTTP:
 			if s.MaxBodyBytes == 0 {
 				s.MaxBodyBytes = defaultMaxBodyBytes
 			}
 			if s.Persona == nil {
-				s.Persona = &HTTPPersona{ServerHeader: "AegisMesh"}
+				s.Persona = &HTTPPersona{ServerHeader: DefaultHTTPServerHeader}
 			}
 			if s.Fallback != nil && s.Fallback.Enabled && s.Fallback.MaxReplyChars == 0 {
 				s.Fallback.MaxReplyChars = 2048
@@ -310,7 +336,7 @@ func (c *Config) applyDefaults() {
 				s.MCPPath = "/mcp"
 			}
 			if s.ServerName == "" {
-				s.ServerName = "aegismesh-canary"
+				s.ServerName = DefaultMCPServerName
 			}
 			if s.ServerVer == "" {
 				s.ServerVer = "1.0.0"

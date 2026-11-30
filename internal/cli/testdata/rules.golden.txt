@@ -54,6 +54,14 @@ MCP-002   detection    finding low     connection reached the configured MCP exp
 MCP-003   detection    finding medium  write or execution shaped MCP tool was requested; nothing was executed
           relates to mitre-atlas AML.T0053 LLM Plugin Compromise
           relates to owasp-llm-2025 LLM06 Excessive Agency
+PRB-001   detection    finding low     request named a dotfile or secret-bearing file path (.env, .git/config, .aws/, .ssh/, /etc/passwd, ...)
+          relates to mitre-attack T1552 Unsecured Credentials
+          relates to mitre-attack T1595 Active Scanning
+TRV-001   detection    finding low     request carried repeated parent-directory traversal segments (raw or percent-encoded)
+          relates to mitre-attack T1083 File and Directory Discovery
+DRP-001   detection    finding medium  request text contained a download-and-execute shape (fetch piped to a shell, or chmod +x then run); nothing was fetched or executed
+          relates to mitre-attack T1105 Ingress Tool Transfer
+          relates to mitre-attack T1059 Command and Scripting Interpreter
 COR-001   correlation  signal  -       repeated injection findings from one source
           relates to mitre-atlas AML.T0051 LLM Prompt Injection
           relates to owasp-llm-2025 LLM01 Prompt Injection

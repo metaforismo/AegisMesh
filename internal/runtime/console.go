@@ -145,15 +145,18 @@ func (s *System) ConsoleNode() (console.Node, error) {
 		},
 		StartedAt:     s.builtAt.UTC().Format(time.RFC3339Nano),
 		UptimeSeconds: int64(time.Since(s.builtAt) / time.Second),
-		Healthy:       !s.stopped.Load() && status.SensorsStarted == status.SensorsWanted && status.StoreHealthy,
+		Healthy:       !s.stopped.Load() && status.SensorsStarted == status.SensorsWanted && status.StoreHealthy && !status.DiskLow,
 		Sensors: console.NodeSensors{
 			Wanted:  status.SensorsWanted,
 			Started: status.SensorsStarted,
 		},
-		Bus: console.NodeBus{DroppedEvents: status.DroppedEvents},
+		Bus: console.NodeBus{DroppedEvents: status.DroppedEvents, DroppedByClass: console.NodeBusDrops{
+			Low: status.DroppedLow, HighValue: status.DroppedHighValue, Shed: status.DroppedShed,
+		}},
 		Storage: console.NodeStorage{
 			Encrypted: s.cfg.Storage.Encryption != nil && s.cfg.Storage.Encryption.Enabled,
 			Healthy:   status.StoreHealthy,
+			DiskLow:   status.DiskLow,
 			Retention: console.Retention{
 				MaxEvents:  s.cfg.Storage.Retention.MaxEvents,
 				MaxAgeDays: s.cfg.Storage.Retention.MaxAgeDays,

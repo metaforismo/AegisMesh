@@ -38,7 +38,54 @@ GET does not imply HEAD. Add `"HEAD"` to that rule's methods.
 An over-long line (> `max_line_bytes`) ends the session by design — no
 truncation, so rules can't be split-smuggled.
 
+**Connections close immediately without a banner**
+The global or per-source connection cap was reached (ADR-0028).
+`aegismesh_sensor_conn_rejected_total{label="ssh.per_source"}` (or
+`tcp.`/`http.`/`mcp.`, `.global`) counts them. One source holding many idle
+sessions hits `per_source`; raise `max_connections_per_source` only if a
+legitimate client needs more parallel sessions.
+
+**`ssh accept failing; backing off` / `tcp accept failing; backing off`**
+Accept returned a transient error, usually EMFILE (process out of file
+descriptors). The loop retries 5 ms → 1 s and keeps serving;
+`aegismesh_sensor_accept_errors_total{label=<kind>}` counts retries. Raise
+`ulimit -n`, or lower `max_connections`, if it keeps growing.
+
+**Fallback pages turn into 404s under load**
+With a remote LLM provider, calls over `llm.max_concurrent_calls` or a
+source's `per_source_per_minute` budget answer the static 404 instead of
+waiting. `aegismesh_llm_fallback_total{label="skipped_concurrency"}` and
+`{label="skipped_source_budget"}` count them; `cache_hit` counts repeated
+paths served from the cache.
+
+**SSH startup fails: host key "must not be group or world accessible"**
+`<data_dir>/ssh_host_ed25519_key` exists with a loose mode, is a symlink, or is
+not an Ed25519 OpenSSH key. Fix the mode (`chmod 600`) or remove the file to
+generate a new key (returning clients will then see a key change). Use
+`ssh.ephemeral_host_key: true` to opt out of persistence.
+
 ## Evidence
+
+**`dropped_events` is non-zero (admin `/healthz`, console node)**
+The event bus was full. `aegismesh_bus_dropped_total{label=...}` and the
+status split say which class: `low` (ordinary interactions; the 4,096-slot
+lane was full), `high_value` (canary, planted-token or high/critical
+findings overflowed both the 1,024-slot reserve and the ordinary lane: a
+sustained targeted flood or a stalled disk), `low_shed` (ordinary events
+refused while free disk was below `storage.min_free_bytes`).
+
+**`/readyz` answers 503 `disk_low`**
+Free space on the data-dir filesystem fell below `storage.min_free_bytes`
+(`aegismesh_storage_free_bytes`, `aegismesh_storage_disk_low`). Ordinary
+events are shed, high-value events are still written. Free space or set
+`storage.retention.max_bytes`; readiness returns once free space exceeds the
+watermark by 10%.
+
+**`retention skipped unreadable segment`**
+A closed segment could not be read (permissions, truncated framing). It was
+not counted and not deleted; the pass continued
+(`aegismesh_storage_retention_skipped_segments_total`). Inspect the named
+file; remove it yourself only after preserving what you need.
 
 **`inspect list` shows fewer events than interactions I made**
 Events flush to disk every 5s and on graceful shutdown (SIGTERM/SIGINT).

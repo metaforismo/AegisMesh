@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	gossh "golang.org/x/crypto/ssh"
+
 	"github.com/metaforismo/aegismesh/internal/admin"
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/console"
@@ -26,6 +28,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/observe"
 	"github.com/metaforismo/aegismesh/internal/policy"
 	"github.com/metaforismo/aegismesh/internal/sensor"
+	"github.com/metaforismo/aegismesh/internal/sensor/sshsensor"
 	"github.com/metaforismo/aegismesh/internal/sensorfactory"
 	"github.com/metaforismo/aegismesh/internal/sensorproc"
 	"github.com/metaforismo/aegismesh/internal/storage"
@@ -33,11 +36,16 @@ import (
 )
 
 const (
-	busCapacity    = 4096
-	retentionEvery = 10 * time.Minute
-	flushEvery     = 5 * time.Second
-	shutdownGrace  = 8 * time.Second
-	startTimeout   = 15 * time.Second
+	busCapacity = 4096
+	// Reserved lane for canary / planted-token / high-severity envelopes
+	// so ordinary scanner noise cannot evict them (ADR-0028).
+	busPriorityCapacity = 1024
+	retentionEvery      = 10 * time.Minute
+	flushEvery          = 5 * time.Second
+	shutdownGrace       = 8 * time.Second
+	// fleetDrainGrace bounds the final evidence forward at shutdown.
+	fleetDrainGrace = 3 * time.Second
+	startTimeout    = 15 * time.Second
 )
 
 var errRuntime = errors.New("runtime")
@@ -70,6 +78,12 @@ type System struct {
 	maintOnce     sync.Once
 	maintWG       sync.WaitGroup
 	stopOnce      sync.Once
+
+	hostKey gossh.Signer
+
+	diskLow   atomic.Bool
+	freeBytes func(string) (uint64, error) // seam for the disk watermark
+	diskM     diskMetrics
 }
 
 // Build constructs resources and binds admin/console listeners. Sensors bind
@@ -94,6 +108,8 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		MaxEventBytes: cfg.Storage.MaxEventBytes,
 		MaxEvents:     cfg.Storage.Retention.MaxEvents,
 		MaxAgeDays:    cfg.Storage.Retention.MaxAgeDays,
+		MaxBytes:      cfg.Storage.Retention.MaxBytes,
+		SyncHighValue: cfg.Storage.SyncHighValue,
 	}
 	if cfg.Storage.Encryption != nil && cfg.Storage.Encryption.Enabled {
 		storeOpts.Encryption = &storage.EncryptionOptions{
@@ -105,7 +121,7 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		return nil, fmt.Errorf("%w: %v", errRuntime, err)
 	}
 
-	prov, err := providerFor(*cfg)
+	prov, err := providerFor(*cfg, reg)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("%w: %v", errRuntime, err)
@@ -121,6 +137,8 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		seq:       &event.Sequencer{},
 		log:       log,
 		stopMaint: make(chan struct{}),
+		freeBytes: storage.FreeBytes,
+		diskM:     newDiskMetrics(reg),
 	}
 
 	if err := sys.buildFleet(); err != nil {
@@ -218,7 +236,10 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		}
 		sink = fanout
 	}
-	sys.bus = event.NewBus(busCapacity, sink, log)
+	sys.bus = event.NewBusWithOptions(event.BusOptions{
+		Capacity: busCapacity, PriorityCapacity: busPriorityCapacity,
+		Sink: sink, Log: log, Meter: reg,
+	})
 
 	for i := range cfg.Sensors {
 		var s sensor.Sensor
@@ -236,6 +257,10 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 			sys.closeAll()
 			return nil, fmt.Errorf("%w: sensor %q: %v", errRuntime, cfg.Sensors[i].ID, err)
 		}
+		if err := sys.persistHostKey(s, cfg.Sensors[i]); err != nil {
+			sys.closeAll()
+			return nil, fmt.Errorf("%w: sensor %q: %v", errRuntime, cfg.Sensors[i].ID, err)
+		}
 		sys.sensors = append(sys.sensors, s)
 	}
 
@@ -248,6 +273,24 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 		sys.adminSrv = asrv
 	}
 	return sys, nil
+}
+
+// persistHostKey gives in-process SSH sensors the data-dir host key (one key
+// for every SSH decoy on the node, like a real host). Isolated workers have no
+// data-dir authority and keep per-start keys (documented).
+func (s *System) persistHostKey(sen sensor.Sensor, c config.Sensor) error {
+	ssh, ok := sen.(*sshsensor.Sensor)
+	if !ok || c.SSH == nil || c.SSH.EphemeralHostKey {
+		return nil
+	}
+	if s.hostKey == nil {
+		signer, err := sshsensor.LoadOrCreateHostKey(s.cfg.Runtime.DataDir)
+		if err != nil {
+			return err
+		}
+		s.hostKey = signer
+	}
+	return ssh.SetHostKey(s.hostKey)
 }
 
 // loadObserverManifests loads, verifies, and capability-checks every
@@ -280,7 +323,7 @@ func loadObserverManifests(cfg *config.Config) ([]*ext.Manifest, error) {
 // providerFor materializes the configured provider. Remote construction is
 // fail-closed: egress policy validation, model presence, and credential
 // resolution all happen here, before any listener binds.
-func providerFor(c config.Config) (llm.Provider, error) {
+func providerFor(c config.Config, m observe.Meter) (llm.Provider, error) {
 	lc := c.LLM
 	switch lc.Provider {
 	case "", "local":
@@ -290,7 +333,7 @@ func providerFor(c config.Config) (llm.Provider, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", errRuntime, err)
 		}
-		return llm.NewRemote(llm.RemoteConfig{
+		remote, err := llm.NewRemote(llm.RemoteConfig{
 			Name:             lc.Provider,
 			BaseURL:          lc.BaseURL,
 			Model:            lc.Model,
@@ -300,6 +343,18 @@ func providerFor(c config.Config) (llm.Provider, error) {
 			Timeout:          time.Duration(lc.TimeoutSeconds) * time.Second,
 			MaxResponseBytes: lc.MaxResponseBytes,
 		})
+		if err != nil {
+			return nil, err
+		}
+		// Remote calls cost money and time: bound them globally, per source,
+		// and serve repeated paths from a small cache (ADR-0028).
+		return llm.NewBudgeted(remote, llm.BudgetConfig{
+			MaxConcurrent:  lc.MaxConcurrentCalls,
+			PerSourceRate:  float64(lc.PerSourcePerMinute),
+			PerSourceBurst: lc.PerSourceBurst,
+			CacheEntries:   lc.CacheEntries,
+			CacheTTL:       time.Duration(lc.CacheTTLSeconds) * time.Second,
+		}, m), nil
 	default:
 		return nil, fmt.Errorf("provider %q is not supported; use local|ollama|openai", lc.Provider)
 	}

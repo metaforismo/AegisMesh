@@ -44,8 +44,12 @@ const (
 	// SSH identification and session bounds. The defaults keep the sensor
 	// useful for observation while limiting handshake work and connection
 	// lifetime on an untrusted network.
-	DefaultSSHServerVersion           = "SSH-2.0-AegisMesh"
-	DefaultSSHListen                  = "127.0.0.1:2222"
+	DefaultSSHServerVersion = "SSH-2.0-OpenSSH_9.6"
+	DefaultSSHListen        = "127.0.0.1:2222"
+	// Persona defaults never name the product: a decoy that identifies
+	// itself on the wire is fingerprinted by the first scanner that sees it.
+	DefaultHTTPServerHeader           = "nginx"
+	DefaultMCPServerName              = "internal-tools"
 	MaxSSHServerVersionBytes          = 128
 	DefaultSSHHandshakeTimeoutSeconds = 10
 	MaxSSHHandshakeTimeoutSeconds     = 60
@@ -170,9 +174,17 @@ type Runtime struct {
 }
 
 type Storage struct {
-	Retention     Retention          `yaml:"retention"       json:"retention"`
-	MaxFileBytes  int64              `yaml:"max_file_bytes"  json:"max_file_bytes"`
-	MaxEventBytes int                `yaml:"max_event_bytes" json:"max_event_bytes"`
+	Retention     Retention `yaml:"retention"       json:"retention"`
+	MaxFileBytes  int64     `yaml:"max_file_bytes"  json:"max_file_bytes"`
+	MaxEventBytes int       `yaml:"max_event_bytes" json:"max_event_bytes"`
+	// MinFreeBytes is the free-disk watermark (ADR-0028): below it readiness
+	// fails and ordinary events are shed while high-value events are still
+	// written. 0 selects 256 MiB; -1 disables the watermark.
+	MinFreeBytes int64 `yaml:"min_free_bytes,omitempty" json:"min_free_bytes,omitempty"`
+	// SyncHighValue fsyncs after canary / planted-token / high-severity
+	// events, at most 10 times per second (off by default; see
+	// docs/performance/2026-11-30 for the measured cost).
+	SyncHighValue bool               `yaml:"sync_high_value,omitempty" json:"sync_high_value,omitempty"`
 	Encryption    *StorageEncryption `yaml:"encryption,omitempty" json:"encryption,omitempty"`
 }
 
@@ -184,7 +196,16 @@ type StorageEncryption struct {
 type Retention struct {
 	MaxEvents  int `yaml:"max_events"   json:"max_events"`
 	MaxAgeDays int `yaml:"max_age_days" json:"max_age_days"`
+	// MaxBytes caps total local segment bytes; oldest closed segments are
+	// deleted first. 0 (default) disables the byte cap.
+	MaxBytes int64 `yaml:"max_bytes,omitempty" json:"max_bytes,omitempty"`
 }
+
+// Storage watermark defaults (ADR-0028).
+const (
+	DefaultMinFreeBytes int64 = 256 << 20
+	MaxStorageBytes     int64 = 1 << 50
+)
 
 type Admin struct {
 	// Enabled is a pointer so that "unset" can default to true while an
@@ -233,7 +254,29 @@ type LLM struct {
 	// Transport bounds. TimeoutSeconds covers one Complete call end to end.
 	TimeoutSeconds   int   `yaml:"timeout_seconds,omitempty"     json:"timeout_seconds,omitempty"`
 	MaxResponseBytes int64 `yaml:"max_response_bytes,omitempty"  json:"max_response_bytes,omitempty"`
+
+	// Fallback budget for remote providers (ADR-0028). Zero selects the
+	// default. Calls over budget answer with the sensor's static 404.
+	MaxConcurrentCalls int `yaml:"max_concurrent_calls,omitempty"   json:"max_concurrent_calls,omitempty"`
+	PerSourcePerMinute int `yaml:"per_source_per_minute,omitempty"  json:"per_source_per_minute,omitempty"`
+	PerSourceBurst     int `yaml:"per_source_burst,omitempty"       json:"per_source_burst,omitempty"`
+	CacheEntries       int `yaml:"cache_entries,omitempty"          json:"cache_entries,omitempty"`
+	CacheTTLSeconds    int `yaml:"cache_ttl_seconds,omitempty"      json:"cache_ttl_seconds,omitempty"`
 }
+
+// LLM fallback budget defaults and hard caps.
+const (
+	DefaultLLMMaxConcurrentCalls = 4
+	MaxLLMConcurrentCalls        = 64
+	DefaultLLMPerSourcePerMinute = 6
+	MaxLLMPerSourcePerMinute     = 600
+	DefaultLLMPerSourceBurst     = 3
+	MaxLLMPerSourceBurst         = 100
+	DefaultLLMCacheEntries       = 256
+	MaxLLMCacheEntries           = 4096
+	DefaultLLMCacheTTLSeconds    = 600
+	MaxLLMCacheTTLSeconds        = 86400
+)
 
 // Detection configures the prompt-injection / abuse detection engine applied
 // to inbound interactions before evidence emission.
@@ -336,6 +379,12 @@ type Sensor struct {
 	Listen           string `yaml:"listen"                     json:"listen"`
 	ProcessIsolation bool   `yaml:"process_isolation,omitempty" json:"process_isolation,omitempty"`
 
+	// Connection admission, all kinds. Zero selects the kind default (see
+	// ConnectionLimits); excess connections are closed before any protocol
+	// byte and counted in aegismesh_sensor_conn_rejected_total.
+	MaxConnections          int `yaml:"max_connections,omitempty"            json:"max_connections,omitempty"`
+	MaxConnectionsPerSource int `yaml:"max_connections_per_source,omitempty" json:"max_connections_per_source,omitempty"`
+
 	// HTTP fields.
 	Persona      *HTTPPersona `yaml:"persona,omitempty"      json:"persona,omitempty"`
 	Rules        []HTTPRule   `yaml:"rules,omitempty"        json:"rules,omitempty"`
@@ -388,7 +437,8 @@ type TCPSession struct {
 }
 
 // SSHConfig contains bounded protocol settings for the synthetic SSH
-// authentication sensor. It never contains host-key paths or credentials.
+// authentication sensor. It never contains host-key paths or credentials:
+// the persistent host key lives at a fixed name under runtime.data_dir.
 type SSHConfig struct {
 	// ServerVersion is the SSH identification string sent by the decoy.
 	// It must begin with SSH-2.0- and contain printable ASCII only.
@@ -399,6 +449,9 @@ type SSHConfig struct {
 	MaxSessionSeconds int `yaml:"max_session_seconds" json:"max_session_seconds"`
 	// MaxAuthAttempts bounds synthetic authentication attempts per connection.
 	MaxAuthAttempts int `yaml:"max_auth_attempts" json:"max_auth_attempts"`
+	// EphemeralHostKey opts out of the persistent host key: a fresh in-memory
+	// key per start, so returning clients see a key change (ADR-0028).
+	EphemeralHostKey bool `yaml:"ephemeral_host_key,omitempty" json:"ephemeral_host_key,omitempty"`
 
 	present sshConfigPresence
 }
@@ -427,6 +480,7 @@ func (c *SSHConfig) UnmarshalYAML(node *yaml.Node) error {
 			present.maxSession = true
 		case "max_auth_attempts":
 			present.maxAuthAttempts = true
+		case "ephemeral_host_key":
 		default:
 			return fmt.Errorf("field %s not found in type config.SSHConfig", node.Content[i].Value)
 		}

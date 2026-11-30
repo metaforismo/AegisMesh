@@ -224,8 +224,11 @@ func TestMCPPromptInjectionDetectedAndRefused(t *testing.T) {
 	if got := errCode(body); got != -32000 {
 		t.Fatalf("want server-refused code, got body: %s", body)
 	}
-	if act := resp.Header.Get("X-AegisMesh-Action"); act != "refuse" {
-		t.Fatalf("action header = %q", act)
+	// The verdict lives in evidence only; no response header names it.
+	for name := range resp.Header {
+		if strings.Contains(strings.ToLower(name), "aegis") {
+			t.Fatalf("self-identifying response header %q", name)
+		}
 	}
 	envs := sink.waitFor(t, 1)
 	var det struct {

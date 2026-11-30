@@ -72,7 +72,7 @@ flowchart LR
     E --> K[Response to attacker]
     I --> K
     SSHD --> J
-    J --> L[Bounded event bus\ncapacity 4096, reject new event when full]
+    J --> L[Bounded event bus, two lanes:\nhigh-value reserve 1024 + ordinary 4096,\nreject new event when full, drops counted by class]
     L --> S{Composite sink}
     S -->|"authoritative raw evidence written first"| M[(Evidence store\nplaintext JSONL or age/X25519 frames\nrotation + retention)]
     S -.->|"optional offers, never blocking,\ndrops counted per consumer"| W[Webhook sink\nHMAC-signed batches]
@@ -391,3 +391,33 @@ Authentication failures with no resolved tenant use a separate fixed chain in
 multi-tenant configs. Migration renames existing state into default without
 rewriting evidence or hashes. This remains one process/OS-user/data-directory
 boundary, with shared-resource and host-compromise risks.
+
+## Ingest priority, admission and disk pressure (ADR-0028)
+
+- **Admission.** Every sensor admits a connection through a global and a
+  per-source cap (IPv4 address or IPv6 /64) before any protocol byte;
+  excess connections are closed and counted. Accept errors back off
+  (5 ms → 1 s) instead of ending the accept loop, so EMFILE degrades service
+  rather than stopping the runtime.
+- **Bus lanes.** `event.HighValue` marks canary invocations, HT-001, AGT-001
+  and MCP-001 findings, and any high/critical finding. Those go to a
+  1,024-slot reserved lane and spill into the 4,096-slot ordinary lane only
+  when the reserve is full; the single consumer always drains the reserve
+  first. Order is FIFO within a lane; across lanes a high-value envelope can
+  be stored before ordinary envelopes submitted slightly earlier. The store
+  is append-only in arrival order (it never was strictly seq-ordered across
+  concurrent sensors) and the index orders by envelope time.
+- **Disk watermark.** The maintenance loop checks free space at start and
+  every flush. Below `storage.min_free_bytes` the bus sheds ordinary events,
+  readiness fails, and one retention pass runs; high-value events keep being
+  written. Recovery needs 10% headroom.
+- **Retention.** Snapshot under the store lock, count and delete outside it,
+  cache counts of closed segments, skip unreadable segments. Optional
+  `storage.retention.max_bytes` byte cap.
+- **Shutdown.** Sensors stop, the bus drains into the store and forward
+  queue, the fleet agent forwards what is queued (bounded 3 s), then the
+  store flushes, fsyncs and closes. Rotation also fsyncs.
+- **LLM fallback.** Remote providers sit behind a non-blocking global
+  concurrency cap, a per-source token bucket and a bounded path cache; over
+  budget answers the static 404. Fallback input and the evidence preview are
+  bounded before scrubbing.

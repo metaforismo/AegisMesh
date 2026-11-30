@@ -11,6 +11,7 @@ package mcpsensor
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -205,8 +206,12 @@ func (s *Sensor) Start(ctx context.Context, d sensor.Deps) error {
 	s.mu.Lock()
 	s.ln = ln
 	s.mu.Unlock()
+	// Bounded concurrent connections, globally and per source (ADR-0028);
+	// net/http already backs off on transient accept errors.
+	maxConns, perSource := config.ConnectionLimits(s.cfg)
+	limited := sensor.LimitListener(ln, sensor.NewConnLimiter(config.SensorKindMCP, maxConns, perSource, d.Meter))
 	go func() {
-		if err := s.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := s.srv.Serve(limited); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			d.Log.Error("mcp sensor failed", "sensor", s.id, "err", err)
 			select {
 			case s.done <- err:
@@ -274,15 +279,17 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	if r.Method != http.MethodPost {
+		// Streamable-HTTP servers without an SSE stream answer GET with 405;
+		// the body is JSON-RPC shaped like a real server's, not Go's text.
 		w.Header().Set("Allow", "POST")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeRPCStatus(w, http.StatusMethodNotAllowed, nil, &rpcError{Code: codeServerRefused, Message: "Method not allowed"})
 		return
 	}
 	// Media-type gate: a present Content-Type must be application/json.
 	// Absent is tolerated for minimal clients; anything else declared is a
 	// hard 415 before we spend bytes reading the body.
 	if ct := strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]); ct != "" && ct != "application/json" {
-		http.Error(w, "unsupported media type", http.StatusUnsupportedMediaType)
+		writeRPCStatus(w, http.StatusUnsupportedMediaType, nil, &rpcError{Code: codeInvalidRequest, Message: "Unsupported Media Type: Content-Type must be application/json"})
 		return
 	}
 	var err error
@@ -341,7 +348,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Protocol:        "mcp", Method: r.Method, Path: r.URL.Path,
 		RawParts: sensor.RequestParts(r, body), Headers: sensor.RequestHeaders(r),
 	})
-	w.Header().Set("X-AegisMesh-Action", string(det.Action))
+	// The action is evidence only: a decoy must never name itself or its
+	// verdict on the wire (ADR-0028).
 
 	if det.Action == policy.ActionRefuse {
 		h.emitWithClass(req.Method, event.ClassificationInteraction, &det)
@@ -365,8 +373,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if len(h.cfg.Prompts) > 0 {
 			caps["prompts"] = map[string]any{}
 		}
+		// A real server issues a session on initialize and echoes the
+		// client's requested protocol version when it supports it.
+		w.Header().Set("Mcp-Session-Id", newSessionID())
 		result, _ := json.Marshal(map[string]any{
-			"protocolVersion": "2025-06-18",
+			"protocolVersion": negotiateVersion(req.Params),
 			"capabilities":    caps,
 			"serverInfo": map[string]string{
 				"name":    h.cfg.ServerName,
@@ -603,6 +614,36 @@ func (h *handler) toolByName(name string) (config.MCPTool, bool) {
 // writeRPC emits a JSON-RPC 2.0 response. Errors always render as a complete
 // error object with a null id when none is known — never as an empty body.
 func writeRPC(w http.ResponseWriter, resp *rpcResponse, rpcErr *rpcError) {
+	writeRPCStatus(w, http.StatusOK, resp, rpcErr)
+}
+
+// supportedVersions are the MCP protocol revisions the decoy claims, newest
+// first. Negotiation only selects among these static strings.
+var supportedVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
+
+func negotiateVersion(params json.RawMessage) string {
+	var p struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	if json.Unmarshal(params, &p) == nil {
+		for _, v := range supportedVersions {
+			if p.ProtocolVersion == v {
+				return v
+			}
+		}
+	}
+	return supportedVersions[0]
+}
+
+// newSessionID returns a random opaque session id (visible ASCII, as the
+// transport requires). It is not tracked: the decoy is stateless per POST.
+func newSessionID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func writeRPCStatus(w http.ResponseWriter, status int, resp *rpcResponse, rpcErr *rpcError) {
 	out := &rpcResponse{JSONRPC: "2.0"}
 	if resp != nil {
 		out.ID = resp.ID
@@ -612,7 +653,7 @@ func writeRPC(w http.ResponseWriter, resp *rpcResponse, rpcErr *rpcError) {
 		out.Error = rpcErr
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(out)
 }
 

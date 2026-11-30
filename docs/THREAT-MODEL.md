@@ -44,7 +44,7 @@ Version: v0.2 development baseline. Method: STRIDE-per-trust-boundary plus agent
 
 | Boundary | Threats | Mitigations in this batch |
 |---|---|---|
-| TB1 | Spoofing source IPs, DoS via slowloris/huge bodies/regex bombs, injection via logged payloads, credential probing, SSH decoy escape | No trust of client-supplied identity fields; HTTP/TCP/MCP inputs use server timeouts, byte caps, bounded loops, and redaction; the SSH boundary uses synthetic authentication only, bounded handshake/session/auth attempts and metadata, an in-memory Ed25519 host key, and rejects every channel/global request; sensor behavior has no attacker-controlled filesystem/exec capability |
+| TB1 | Spoofing source IPs, DoS via slowloris/huge bodies/regex bombs, injection via logged payloads, credential probing, SSH decoy escape | No trust of client-supplied identity fields; HTTP/TCP/MCP inputs use server timeouts, byte caps, bounded loops, and redaction; the SSH boundary uses synthetic authentication only, bounded handshake/session/auth attempts and metadata, a fixed-path data-dir Ed25519 host key (ADR-0028), and rejects every channel/global request; sensor behavior has no attacker-controlled filesystem/exec capability |
 | TB2 | Log/evidence forging after compromise, unbounded disk growth, plaintext disclosure or encrypted-segment/key loss | Envelope carries a SHA-256 consistency check over the observation payload; per-event sequence numbers from the writing process; retention enforces max count and max age; redaction is applied at event construction. Optional native age/X25519 framing authenticates event ciphertext at rest, requires explicit bounded owner-only read identities, and uses a persistent mode guard to reject later plaintext writes in an encrypted data directory. The payload hash is not writer authentication; encryption does not hide filesystem metadata or provide key recovery. |
 | TB3 | Malicious config (SSRF-ish binds, privileged ports, regex abuse, huge allocations), path traversal via body or extension-manifest files, unsafe worker launch | Strict schema validation with unknown-field rejection; bind address policy check (public/privileged requires explicit opt-in flags); regex compile with length caps; body and extension-manifest files resolved relative to the config directory with traversal and real symlink containment checks; process isolation accepts only a boolean and launches a fixed same-binary worker with no config-derived command, path, environment, real provider credential, or provider destination; bounded fake markers cross only as data |
 | TB4 | Prompt-injected provider output instructing follow-on actions, jailbreak content stored/replayed, provider SSRF | Provider output treated exactly like attacker input: size-capped, redacted, stored as quoted text; it can only ever become a decoy *response string* — there is no code path from provider output to exec, paths, config mutation, or enforcement; outbound provider URL is fixed by config, allowlisted scheme http(s), timeout-bounded |
@@ -111,8 +111,10 @@ contract is:
 - authentication is synthetic: password and public-key callbacks complete bounded protocol handshakes but
   never validate, reuse or log credentials; bounded password tuples produce memory-only distinctness digests (ADR-0021);
 - usernames, credential contents and auth-attempt digests are omitted from evidence; only safe configured marker ids may appear in findings;
-- one Ed25519 host key is generated per sensor instance and held in memory; no configured host-key
-  file/path or persistent key lifecycle exists, so reconstructing the sensor rotates the advertised key;
+- in-process SSH sensors share one Ed25519 host key at the fixed path `<data_dir>/ssh_host_ed25519_key`
+  (0600, exclusive create; reuse requires a regular owner-only Ed25519 file) so a returning client sees a
+  stable key (ADR-0028); there is no configured host-key path; `ssh.ephemeral_host_key` and isolated
+  workers use per-start in-memory keys;
 - all channels and global requests are rejected, including shell, PTY, subsystem, SFTP, and forwarding
   requests; no filesystem, command execution, or outbound target is reachable through SSH;
 - loopback and unprivileged listener defaults, handshake/session deadlines, authentication attempts,
@@ -629,3 +631,22 @@ adds no egress and no outbound credential. Mitigations by threat:
   `investigations.read`; refusals are audited. The notification names only the
   investigation id. Residual: the assignee list discloses principal names of
   the tenant to holders of `investigations.write`.
+
+## Flooding, fingerprinting and disk exhaustion (ADR-0028)
+
+Measured with the loopback stress harness (`make stress`,
+docs/performance/2026-11-30/).
+
+| Threat | Before | Mitigation now | Residual |
+|---|---|---|---|
+| Descriptor exhaustion (EMFILE) kills the runtime | One Accept error ended the SSH/TCP loop and, through `Done`, the process | Backoff 5 ms → 1 s, counted; only a closed listener ends a loop | Under sustained exhaustion the decoy serves nobody until descriptors free up; that is degradation, not exit |
+| One source holds every slot (slowloris) | SSH: 0/5 logins from a second source; TCP accept stalled on a full semaphore | Global + per-source caps on all kinds, excess closed before any byte | A distributed source pool can still fill the global cap; IPv6 is grouped by /64 only |
+| Scanner noise evicts canary / planted-token evidence | 186 of 206 canaries dropped with a slow sink | Reserved high-value bus lane drained first | High/critical findings are attacker-triggerable (e.g. PI-001 phrasing), so a *targeted* flood can still fill the reserve; drops are then counted as `high_value` |
+| Provider cost / exhaustion through fallback | Unbounded concurrent provider calls; multi-MiB scrubs per request | Global cap, per-source bucket, path cache; bounded scrub | A large botnet stays within per-source budgets but is still capped globally |
+| Disk exhaustion | No local byte cap or free-space check | `min_free_bytes` watermark sheds ordinary events and fails readiness; optional `retention.max_bytes` | High-value events are still written below the watermark and can fill the remaining space under a targeted flood; a full disk then fails writes as before (store marked unhealthy) |
+| Decoy fingerprinting | `X-AegisMesh-Action` header, `SSH-2.0-AegisMesh`, `Server: AegisMesh`, `aegismesh-canary`, Go text error bodies on MCP, host key changing on every restart | Header removed, generic defaults, JSON-RPC errors, session id and version negotiation, persistent host key | net/http still answers malformed requests and oversized headers with its own 400/431 text before any handler; timing and TLS-less behaviour remain observable; the Server header is whatever the operator configures |
+
+Detection rules added here (PRB-001, TRV-001, DRP-001) are observe-only and
+read request text only; they never fetch the URLs they match. The persistent
+SSH host key is a plaintext 0600 file at a fixed name under the data dir; it
+is never selected from configuration or peer input.

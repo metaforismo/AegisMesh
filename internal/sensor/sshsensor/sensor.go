@@ -39,9 +39,8 @@ const (
 	maxPublicKeyBytes = 8192
 	maxClientVersion  = 128
 
-	maxConcurrentSessions = 128
-	maxRejectedRequests   = 256
-	maxRejectedChannels   = 256
+	maxRejectedRequests = 256
+	maxRejectedChannels = 256
 )
 
 var errInputCap = errors.New("ssh sensor input exceeds cap")
@@ -53,6 +52,8 @@ type settings struct {
 	HandshakeTimeout time.Duration
 	SessionTimeout   time.Duration
 	MaxAuthTries     int
+	MaxConns         int
+	MaxConnsPerSrc   int
 }
 
 // Sensor is a long-running SSH decoy listener.
@@ -83,9 +84,9 @@ type Sensor struct {
 }
 
 // New constructs a sensor from the validated versioned repository config with
-// a fresh in-memory Ed25519 host key. The private key is intentionally not
-// accepted from configuration or persisted to disk; reconstructing the sensor
-// therefore rotates its decoy host identity.
+// a fresh in-memory Ed25519 host key. The key is never accepted from
+// configuration; the runtime replaces it via SetHostKey with the persistent
+// data-dir key (LoadOrCreateHostKey) unless ssh.ephemeral_host_key is set.
 func New(c config.Sensor, enforcers ...*policy.Enforcer) (*Sensor, error) {
 	if c.Kind != config.SensorKindSSH {
 		return nil, fmt.Errorf("sshsensor %s: kind must be %q", c.ID, config.SensorKindSSH)
@@ -114,6 +115,7 @@ func New(c config.Sensor, enforcers ...*policy.Enforcer) (*Sensor, error) {
 		SessionTimeout:   time.Duration(c.SSH.MaxSessionSeconds) * time.Second,
 		MaxAuthTries:     c.SSH.MaxAuthAttempts,
 	}
+	sensorSettings.MaxConns, sensorSettings.MaxConnsPerSrc = config.ConnectionLimits(c)
 	sensorSettings, err := normalizeConfig(sensorSettings)
 	if err != nil {
 		return nil, err
@@ -200,47 +202,47 @@ func (s *Sensor) Start(ctx context.Context, d sensor.Deps) error {
 	acceptDone := s.acceptDone
 	s.mu.Unlock()
 
-	sem := make(chan struct{}, maxConcurrentSessions)
-	go s.acceptLoop(runCtx, acceptDone, sem, d, ln)
+	limiter := sensor.NewConnLimiter(config.SensorKindSSH, s.cfg.MaxConns, s.cfg.MaxConnsPerSrc, d.Meter)
+	backoff := sensor.NewAcceptBackoff(config.SensorKindSSH, d.Meter)
+	go s.acceptLoop(runCtx, acceptDone, limiter, backoff, d, ln)
 	d.Log.Info("ssh sensor listening", "sensor", s.id, "addr", ln.Addr().String())
 	return nil
 }
 
-func (s *Sensor) acceptLoop(ctx context.Context, acceptDone chan struct{}, sem chan struct{}, d sensor.Deps, ln net.Listener) {
+// acceptLoop never ends on a transient Accept error (EMFILE under a flood
+// must not stop the runtime): it backs off 5 ms doubling to 1 s and keeps
+// serving. Only a closed listener or Close ends it.
+func (s *Sensor) acceptLoop(ctx context.Context, acceptDone chan struct{}, limiter *sensor.ConnLimiter, backoff *sensor.AcceptBackoff, d sensor.Deps, ln net.Listener) {
 	defer close(acceptDone)
+	failing := false
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
-			if errors.Is(err, net.ErrClosed) || ctx.Err() != nil || s.isClosing() {
+			if s.isClosing() || !backoff.Retry(ctx, err) {
 				return
 			}
-			d.Log.Error("ssh accept failed", "sensor", s.id)
-			select {
-			case s.done <- fmt.Errorf("sshsensor %s: accept: %w", s.id, err):
-			default:
+			if !failing {
+				failing = true
+				d.Log.Warn("ssh accept failing; backing off", "sensor", s.id, "err", err)
 			}
-			return
+			continue
 		}
+		backoff.Reset()
+		failing = false
 
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
-			_ = conn.Close()
-			return
-		default:
-			// Do not let a full session cap stall Accept. Excess connections
-			// are closed immediately and never reach protocol handling.
+		// Excess connections (global or per source) are closed immediately and
+		// never reach protocol handling, so a full cap cannot stall Accept.
+		release, ok := limiter.Acquire(sensor.SourceKey(conn.RemoteAddr()))
+		if !ok {
 			_ = conn.Close()
 			continue
 		}
 		if !s.admit(conn) {
-			<-sem
+			release()
 			_ = conn.Close()
 			return
 		}
-		go func(c net.Conn) {
-			s.serve(ctx, c, sem, d)
-		}(conn)
+		go s.serve(ctx, conn, release, d)
 	}
 }
 
@@ -257,7 +259,7 @@ func (s *Sensor) admit(conn net.Conn) bool {
 	return true
 }
 
-func (s *Sensor) serve(ctx context.Context, conn net.Conn, sem chan struct{}, d sensor.Deps) {
+func (s *Sensor) serve(ctx context.Context, conn net.Conn, release func(), d sensor.Deps) {
 	defer func() {
 		_ = conn.Close()
 		s.mu.Lock()
@@ -266,7 +268,7 @@ func (s *Sensor) serve(ctx context.Context, conn net.Conn, sem chan struct{}, d 
 		if s.active != nil {
 			s.active.Add(-1)
 		}
-		<-sem
+		release()
 		s.wg.Done()
 	}()
 	if s.active != nil {

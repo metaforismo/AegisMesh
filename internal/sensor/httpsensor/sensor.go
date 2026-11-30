@@ -115,8 +115,12 @@ func (s *Sensor) Start(ctx context.Context, d sensor.Deps) error {
 	s.mu.Lock()
 	s.ln = ln
 	s.mu.Unlock()
+	// Bounded concurrent connections, globally and per source (ADR-0028);
+	// net/http already backs off on transient accept errors.
+	maxConns, perSource := config.ConnectionLimits(s.cfg)
+	limited := sensor.LimitListener(ln, sensor.NewConnLimiter(config.SensorKindHTTP, maxConns, perSource, d.Meter))
 	go func() {
-		if err := s.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := s.srv.Serve(limited); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			d.Log.Error("http sensor failed", "sensor", s.id, "err", err)
 			select {
 			case s.done <- err:
@@ -155,7 +159,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	body, truncated := readBounded(r, h.maxBody)
 
-	dec, err := h.gate.Resolve(r.Context(), r.Method, r.RequestURI, body, sensor.RequestHeaders(r))
+	ctx := policy.WithRemote(r.Context(), sensor.PeerHost(r.RemoteAddr))
+	dec, err := h.gate.Resolve(ctx, r.Method, r.RequestURI, body, sensor.RequestHeaders(r))
 	if err != nil {
 		h.log.Warn("policy resolution failed", "err", err)
 		http.Error(w, "error", http.StatusInternalServerError)
@@ -208,7 +213,14 @@ func (h *handler) emit(r *http.Request, body []byte, bodyTruncated bool, dec pol
 	}
 	queryLen := len(r.URL.RawQuery)
 
-	preview, previewTruncated := redact.Preview([]byte(h.gate.Scrub(string(body))), redact.MaxPreviewBytes)
+	// Scrub only a bounded prefix: the preview keeps 512 bytes, and scrubbing
+	// a 4 MiB body to produce it dominated CPU under load (stress S4). A
+	// secret straddling the prefix bound lies past the preview cut anyway.
+	scrubbed := body
+	if len(scrubbed) > previewScrubBytes {
+		scrubbed = scrubbed[:previewScrubBytes]
+	}
+	preview, previewTruncated := redact.Preview([]byte(h.gate.Scrub(string(scrubbed))), redact.MaxPreviewBytes)
 	sum := sha256.Sum256(body)
 
 	obs := observation{
@@ -241,6 +253,8 @@ func (h *handler) emit(r *http.Request, body []byte, bodyTruncated bool, dec pol
 	env.AuthAttempts = redact.HTTPAuthAttempts(sensor.RequestHeaders(r))
 	h.bus.Submit(env)
 }
+
+const previewScrubBytes = 8 * redact.MaxPreviewBytes
 
 type observation struct {
 	Method            string            `json:"method"`

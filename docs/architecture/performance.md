@@ -176,3 +176,25 @@ busier host than the baseline, fell from 21.3 ms / 39.2 MB to 11.7 ms / 20.6 MB
 remaining sessions-list cost is the per-generation sample copy and the cursor
 digest, which were not changed. Details are in
 [performance/2026-11-27](../performance/2026-11-27/README.md).
+
+## Loopback stress pass — 2026-11-30 (ADR-0028)
+
+`make stress` (build tag `stress`, not part of `make test`) runs ten
+scenarios against the real runtime on 127.0.0.1 and records goroutines,
+heap, peak RSS, open descriptors, latency percentiles and drops by class.
+Full method and before/after table: [docs/performance/2026-11-30](../performance/2026-11-30/README.md).
+
+- Bus: two lanes, 1,024 reserved for high-value envelopes plus 4,096
+  ordinary; with a 200 µs/event sink, canary drops went from 186/206 to 0/192.
+- Admission: per-source caps keep a second source served under a one-source
+  slowloris (SSH 0/5 → 5/5 logins).
+- Retention: counting runs outside the store lock; max append latency during a
+  153-segment pass 256 ms → 26.9 ms.
+- LLM fallback: bounded scrub plus budget; 200 × 1 MiB clients against a
+  15 s stub: 915 → 211 goroutines, 497 → 58 MiB heap.
+- Known cost left: index inserts with late timestamps walk the list under the
+  write lock (S6 p99 above 100 ms for 10% late events in a 50k index on a
+  loaded host).
+- Per-request regex detection costs roughly 7 ms per 2 KiB POST
+  single-client on the loaded host; detection input stays capped at
+  `detection.max_input_bytes`.

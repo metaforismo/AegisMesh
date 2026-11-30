@@ -64,6 +64,7 @@ func (s *System) start(ctx context.Context, reportFleet bool) error {
 	if reportFleet && s.fleetAgent != nil {
 		s.fleetAgent.Start()
 	}
+	s.checkDisk()
 	s.maintWG.Add(1)
 	go s.maintenanceLoop()
 	return nil
@@ -87,11 +88,16 @@ func (s *System) Status() admin.Status {
 			startedHealthy--
 		}
 	}
+	drops := s.bus.DroppedByClass()
 	return admin.Status{
-		SensorsStarted: startedHealthy,
-		SensorsWanted:  len(s.sensors),
-		StoreHealthy:   !s.storageFailed.Load(),
-		DroppedEvents:  s.bus.Dropped(),
+		SensorsStarted:   startedHealthy,
+		SensorsWanted:    len(s.sensors),
+		StoreHealthy:     !s.storageFailed.Load(),
+		DroppedEvents:    s.bus.Dropped(),
+		DroppedLow:       drops.Low,
+		DroppedHighValue: drops.HighValue,
+		DroppedShed:      drops.Shed,
+		DiskLow:          s.diskLow.Load(),
 	}
 }
 
@@ -110,15 +116,11 @@ func (s *System) maintenanceLoop() {
 				s.storageFailed.Store(true)
 				s.log.Warn("evidence flush failed", "err", err)
 			}
-		case <-retention.C:
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			removed, err := s.store.ApplyRetention(ctx)
-			cancel()
-			if err != nil {
-				s.log.Warn("retention pass failed", "err", err)
-			} else if len(removed) > 0 {
-				s.log.Info("retention removed segments", "count", len(removed))
+			if s.checkDisk() {
+				s.runRetention() // just crossed the watermark: free what caps allow now
 			}
+		case <-retention.C:
+			s.runRetention()
 		}
 	}
 }
@@ -137,9 +139,6 @@ func (s *System) closeAll() {
 		s.maintOnce.Do(func() { close(s.stopMaint) })
 	}
 	s.maintWG.Wait()
-	if s.fleetAgent != nil {
-		s.fleetAgent.Close()
-	}
 	if s.fleetServer != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 		_ = s.fleetServer.Close(ctx)
@@ -165,6 +164,14 @@ func (s *System) closeAll() {
 	}
 	if s.bus != nil {
 		s.bus.Close()
+	}
+	if s.fleetAgent != nil {
+		// After sensors stopped and the bus drained into the store (and thus
+		// the forward queue): forward what is queued, bounded, then close.
+		ctx, cancel := context.WithTimeout(context.Background(), fleetDrainGrace)
+		s.fleetAgent.Drain(ctx)
+		cancel()
+		s.fleetAgent.Close()
 	}
 	if s.extMgr != nil {
 		// After bus drain (so queued events were offered) and before store

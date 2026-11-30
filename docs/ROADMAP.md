@@ -193,6 +193,22 @@ external body-file planting inference, hard tenancy, cross-node correlation,
 public saturation/p99 measurements and external IdP validation. No automatic
 export/delivery or new runtime network destination exists.
 
+## Round 9 backend — stress hardening (ADR-0028)
+
+- [x] Loopback stress harness (`make stress`), per-source connection caps on
+  every sensor, accept backoff, high-value bus lane with drops by class,
+  remote-LLM fallback budget and cache, retention outside the store lock with
+  skip-on-bad-segment, free-disk watermark and optional byte cap, fsync on
+  rotation/close, persistent SSH host key, EXF-001/ESC-001 fixes and
+  observe-only PRB-001/TRV-001/DRP-001, MCP transport realism, shutdown
+  forwarding order.
+- Not done (breadcrumbs): cheaper late-timestamp index inserts (critique L,
+  S6 still shows O(n) walks); retention holds for evidence referenced by open
+  investigations (M); persona-styled pages for malformed HTTP (needs a
+  custom server); a scripted static SSH shell (needs an ADR); persistent host
+  keys for isolated SSH workers; console UI for `dropped_by_class` and
+  `disk_low` (API fields exist).
+
 ## Round 8 backend — notifications, investigation workspace, incremental sessions (ADR-0027)
 
 - [x] Per-tenant in-console inbox derived from indexed evidence and console

@@ -549,7 +549,8 @@ func allowedWorkerMetricKind(name string) string {
 	case "aegismesh_sensor_tcp_active_sessions",
 		"aegismesh_sensor_ssh_active_sessions":
 		return "gauge"
-	case "aegismesh_detect_findings_total", "aegismesh_policy_actions_total":
+	case "aegismesh_detect_findings_total", "aegismesh_policy_actions_total",
+		"aegismesh_sensor_conn_rejected_total", "aegismesh_sensor_accept_errors_total":
 		return "counter_vec"
 	default:
 		return ""

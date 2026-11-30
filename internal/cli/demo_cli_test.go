@@ -148,7 +148,7 @@ func runInjectedDemo(ctx context.Context, runner func(context.Context) (demo.Sum
 func successfulDemo(context.Context) (demo.Summary, error) {
 	return demo.Summary{
 		Schema: "aegismesh.demo/v1", Mode: "synthetic", Network: "loopback-only", Egress: "none",
-		DetectionRules: []string{"LLM-001", "LLM-002", "LLM-004", "HT-001", "AGT-001", "MCP-001", "MCP-002"},
+		DetectionRules: []string{"LLM-001", "LLM-002", "LLM-004", "HT-001", "AGT-001", "MCP-001", "MCP-002", "PRB-001"},
 		Sensors:        []string{"http", "tcp", "mcp", "ssh"}, Events: 11, Interactions: 7, CanaryInvocations: 4,
 		IntegrityVerified: true, Recommendations: 8, DryRun: true, Enforcement: false,
 		SignalNotIncident: true, ListenersReleased: true, CleanupComplete: true,

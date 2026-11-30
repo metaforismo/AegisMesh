@@ -173,7 +173,8 @@ func (g *HTTPGate) Resolve(ctx context.Context, method, path string, body []byte
 			"<html><body>OK</body></html>", "policy:isolated"), nil
 	default:
 		if g.fallback != nil {
-			text, via, err := g.fallback.respond(ctx, method+" "+path+" "+string(body))
+			callCtx := llm.WithCall(ctx, remoteFrom(ctx), g.sensorID+"|"+method+"|"+llm.NormalisePath(pathOnly))
+			text, via, err := g.fallback.respond(callCtx, method+" "+path+" "+string(body))
 			if err == nil {
 				return HTTPDecision{
 					Status:    200,
@@ -284,6 +285,12 @@ func newFallback(p llm.Provider, prompt string, maxChars int, sensorName string)
 const maxFallbackInputBytes = 8 << 10
 
 func (f *fallbackRunner) respond(ctx context.Context, userInput string) (string, string, error) {
+	// Bound before scrubbing: scrubbing a multi-MiB body only to keep 8 KiB
+	// cost seconds of CPU per request under load (stress S4). Any secret that
+	// straddles the 2x bound lies beyond the final 1x cut and is dropped.
+	if len(userInput) > 2*maxFallbackInputBytes {
+		userInput = userInput[:2*maxFallbackInputBytes]
+	}
 	in := redact.Scrub(userInput)
 	if len(in) > maxFallbackInputBytes {
 		in = in[:maxFallbackInputBytes]
@@ -303,6 +310,20 @@ func (f *fallbackRunner) respond(ctx context.Context, userInput string) (string,
 	}
 	via := fmt.Sprintf("llm:%s/%s", resp.Provider, resp.Model)
 	return out, via, nil
+}
+
+type remoteKey struct{}
+
+// WithRemote records the peer's source key for per-source fallback budgets.
+// It is a counting key only and never selects behaviour beyond "call the
+// provider or answer statically".
+func WithRemote(ctx context.Context, source string) context.Context {
+	return context.WithValue(ctx, remoteKey{}, source)
+}
+
+func remoteFrom(ctx context.Context) string {
+	s, _ := ctx.Value(remoteKey{}).(string)
+	return s
 }
 
 func containsFold(list []string, s string) bool {
