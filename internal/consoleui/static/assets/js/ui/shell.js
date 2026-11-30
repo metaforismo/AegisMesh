@@ -9,6 +9,7 @@ import { formatDateTime, setTimeZone, zoneName } from '../lib/format.js';
 import { setDefaultWindow } from '../lib/route.js';
 import { icon, brandMark } from './icons.js';
 import { parseDensity, nextDensity } from '../lib/viz.js';
+import { popoverOrigin } from '../lib/motion.js';
 
 export { brandMark };
 
@@ -138,7 +139,7 @@ const THEME_LABEL = { system: 'Match the system', light: 'Light', dark: 'Dark' }
 const THEME_HINT = { system: 'Follows the operating system', light: 'Always light', dark: 'Always dark' };
 
 // An explicit choice: System, Light or Dark, in a top-bar menu (a native
-// popover; it opens many times a day, so it never animates). The current
+// popover growing out of its button, like every menu). The current
 // choice carries a check and the word "Current".
 function themeControl() {
   const btn = h('button', { class: ['btn', 'btn--ghost', 'btn--icon'], type: 'button', popovertarget: 'theme-menu' });
@@ -250,15 +251,18 @@ function railToggle() {
 // ---- Top-bar menus ------------------------------------------------------------
 
 // Native popovers (light dismiss, Esc and the top layer come from the
-// platform). They open many times a day, so they never animate. Placement is
-// computed geometry, written through CSSOM under the button that opens them.
+// platform). Placement is computed geometry, written through CSSOM under the
+// button that opens them, and the transform-origin points at that button so
+// the 160ms entrance (components.css, .menu) grows out of it.
 function anchoredMenu(menu, button, { focusOnOpen } = {}) {
   menu.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
     const r = button.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
+    const right = Math.max(8, Math.round(vw - r.right));
     menu.style.top = `${Math.round(r.bottom + 6)}px`;
-    menu.style.right = `${Math.max(8, Math.round(vw - r.right))}px`;
+    menu.style.right = `${right}px`;
+    menu.style.transformOrigin = popoverOrigin({ anchor: 'right', edge: vw - right, center: (r.left + r.right) / 2 });
   });
   menu.addEventListener('toggle', (e) => {
     const open = e.newState === 'open';
@@ -325,7 +329,7 @@ function accountControl(session, meta, onLogout, me) {
   const name = p.name || 'unknown';
   const button = h('button', { class: ['btn', 'btn--ghost', 'top-user'], type: 'button', popovertarget: 'account-menu', 'aria-label': `Account: ${name}, ${role}` },
     h('span', { class: 'top-user__avatar', 'aria-hidden': 'true' }, String(name).slice(0, 1).toUpperCase()),
-    h('span', { class: 'top-user__name', 'aria-hidden': 'true' }, name),
+    h('span', { class: 'top-user__name', 'aria-hidden': 'true', title: name }, name),
     h('span', { class: 'chip', 'aria-hidden': 'true' }, role));
   const signOut = h('button', { class: ['btn', 'btn--block', 'menu__action'], type: 'button' }, icon('sign-out'), 'Sign out');
   const go = (href, ico, label) => h('li', null, h('a', { class: 'menu__item', href }, h('span', { class: 'menu__check', 'aria-hidden': 'true' }, icon(ico, { size: 'sm' })), h('span', { class: 'menu__label' }, label)));
@@ -510,7 +514,9 @@ export function createShell({ session, meta, me = null, can = null, onLogout, on
   let placed = false;
   return {
     root, main, liveSlot, nav, setOrganization, showNotice,
-    setActive(routeName) {
+    // `instant`: the route change came from the keyboard (g-sequence, the
+    // palette, Enter), so the indicator jumps instead of sliding.
+    setActive(routeName, { instant = false } = {}) {
       // A route change (palette, g-sequence, back) closes the top-bar menus.
       for (const m of root.querySelectorAll('.menu')) hideMenu(m);
       for (const { a } of links.values()) a.removeAttribute('aria-current');
@@ -522,7 +528,7 @@ export function createShell({ session, meta, me = null, can = null, onLogout, on
         const mine = hit?.indicator === ind;
         const wasShown = ind.classList.contains('is-shown');
         // Entering a group (or the first paint) places without sliding.
-        ind.classList.toggle('is-placing', !placed || (mine && !wasShown));
+        ind.classList.toggle('is-placing', instant || !placed || (mine && !wasShown));
         if (mine) ind.style.transform = `translateY(${top}px)`;
         ind.classList.toggle('is-shown', mine);
       }

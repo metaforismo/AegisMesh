@@ -193,7 +193,9 @@ test('honeytokens screen: values never shown, sources stay evidence text, empty 
   await honeytokens.render(root, ctx({ honeytokens: () => Promise.resolve({ honeytokens: TOKENS, bounds: BOUNDS }) }, { t: 'echo' }));
   assert.match(root.textContent, /Values are never shown/);
   const ev = find(root, (e) => cls(e).includes('evidence'));
-  assert.ok(ev.some((e) => e.getAttribute('title') === HOSTILE && HOSTILE.startsWith(e.textContent.replace(/…$/, ''))), 'the hostile source stays text in an evidence span (full value in the peek)');
+  // Its right-to-left override is drawn as a labelled token, not applied.
+  assert.ok(ev.some((e) => e.getAttribute('title') === HOSTILE && HOSTILE.replace('\u202e', 'RLO').startsWith(e.textContent.replace(/…$/, ''))), 'the hostile source stays text in an evidence span (full value in the peek)');
+  assert.ok(find(root, (e) => cls(e).includes('evidence__ctl')).some((e) => e.textContent === 'RLO'), 'the bidi override is visible');
   assert.equal(find(root, (e) => e.tagName === 'img').length, 0);
   const rows = find(root, (e) => e.tagName === 'tr' && e.getAttribute('data-token'));
   assert.deepEqual(rows.map((r) => r.getAttribute('data-token')), ['decoy-key', 'echo', 'unused']);

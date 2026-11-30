@@ -49,7 +49,7 @@ a {
   text-underline-offset: 0.2em;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   a:hover { color: var(--color-accent-hover); }
 }
 
@@ -172,9 +172,14 @@ kbd {
 .muted { color: var(--color-ink-3); }
 .nowrap { white-space: nowrap; }
 
-/* Reduced motion: nothing moves. Transitions and animations finish
-   instantly (their end state still applies), View Transitions are skipped
-   in script, and ambient loops stop. */
+/* Reduced motion: fewer and gentler, not none (tokens.css neutralises every
+   travel token and shortens the durations). Here, whatever a component
+   transitions, only colour and opacity keep easing: a transform, a clip or
+   a position changes at once. Delays and staggers go, View Transitions are
+   skipped in script and here, and ambient loops stop through --motion-loop.
+   The operating system setting and "Always reduce" in Settings, Preferences
+   (html[data-reduce-motion]) apply the same rules; webtest/motion.test.mjs
+   keeps the two blocks identical. */
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
@@ -185,17 +190,13 @@ kbd {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-delay: 0s !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-property: opacity, color, background-color, border-color, text-decoration-color, fill, stroke !important;
     transition-delay: 0s !important;
+    animation-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }
 
-/* The same, when the operator chose "Always reduce" in Settings, Preferences
-   (html[data-reduce-motion]); the operating system setting is not needed. */
 [data-reduce-motion]::view-transition-group(*),
 [data-reduce-motion]::view-transition-old(*),
 [data-reduce-motion]::view-transition-new(*) {
@@ -205,10 +206,8 @@ kbd {
 [data-reduce-motion] *,
 [data-reduce-motion] *::before,
 [data-reduce-motion] *::after {
-  animation-duration: 0.01ms !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+  transition-property: opacity, color, background-color, border-color, text-decoration-color, fill, stroke !important;
   transition-delay: 0s !important;
+  animation-delay: 0s !important;
   scroll-behavior: auto !important;
 }
