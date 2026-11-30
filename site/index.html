@@ -1,257 +1,393 @@
 <!doctype html>
-<html lang="en" class="m-enter m-enter-done" data-type="software" data-radius="sharp" data-ground="sky" data-buttons="solid" data-motion>
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>AegisMesh: open-source decoys for AI-driven attacks</title>
-<meta name="description" content="Self-hosted fake AI-service, MCP, SSH and web endpoints that record what attackers try as integrity-checked evidence and explain each session in a local console.">
+<meta name="description" content="Self-hosted decoy AI services, MCP tools, SSH and web endpoints. AegisMesh records what reaches them as redacted, integrity-checked evidence and lays it out in a local console. It never runs what attackers send.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="AegisMesh: open-source decoys for AI-driven attacks">
-<meta property="og:description" content="Fake AI-service, MCP, SSH and web endpoints on your own machine, with evidence you can check later.">
+<meta property="og:description" content="Decoy AI services, MCP tools, SSH and web endpoints on your own machine, with evidence you can check later.">
 <meta property="og:image" content="assets/landing/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0d1218">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <!-- rel=canonical: added once the page is hosted on a domain of its own (docs/RELEASE.md) -->
-<meta name="site-kind" content="software">
-<meta name="page-type" content="software">
-<!-- The tasteskill kit (MIT, assets/landing/kit/LICENSE), unchanged, then this page's palette and page CSS.
-     No script, no web font, no external request: site.test.mjs keeps the site script-free. -->
-<link rel="stylesheet" href="assets/landing/kit/system.css">
-<link rel="stylesheet" href="assets/landing/kit/ui/cards.css">
-<link rel="stylesheet" href="assets/landing/kit/motion/motion.css">
-<link rel="stylesheet" href="assets/landing/kit/layout/layout.css">
+<!-- The console's own tokens (dark theme through data-theme), then the page CSS. No script, no web
+     font, no request to another host: internal/consoleui/webtest/site.test.mjs keeps it that way. -->
+<link rel="stylesheet" href="assets/css/tokens.css">
 <link rel="stylesheet" href="assets/landing/landing.css">
+<link rel="preload" as="image" href="assets/landing/img/console-overview.webp" media="(min-width: 640px)" fetchpriority="high">
 </head>
 <body>
-<!-- type: software (an open-source, self-hosted security tool)
-     deal: hero split, nav nav-centre, close close-type, footer footer-statement, rhythm space, buttons solid,
-           mark stack (replaced by the project's own shield mark), ground sage (shown as sky: the brand's cobalt),
-           palette forest-pale-lime (replaced by the console's own colours through start.mjs brand),
-           pairing reddit (not loaded: OFL fonts are outside docs/license-policy.md; the console's system faces instead)
-     moments: word-highlight in #promise (CSS scroll-driven, no script)
-     effect: none (shader effects need script and WebGL; the site loads no script) -->
-<header class="nav nav--centre">
-  <div class="wrap nav__bar">
-    <a class="skip-link" href="#top">Skip to content</a>
-    <a class="nav__logo" href="#top"><svg class="lp-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="lp-mark__net" d="M12 2.75 21.25 12 12 21.25 2.75 12z"/><path class="lp-mark__links" d="M7.4 7.4l2.4 2.4M16.6 16.6l-2.4-2.4M16.6 7.4l-2.4 2.4M7.4 16.6l2.4-2.4"/><path class="lp-mark__lure" d="M12 9.6 14.4 12 12 14.4 9.6 12z"/></svg>AegisMesh</a>
-    <nav class="nav__links" aria-label="Main">
-      <div class="nav__item"><a class="nav__link" href="#story">Sessions</a></div>
-      <div class="nav__item"><a class="nav__link" href="#decoys">Decoys</a></div>
-      <div class="nav__item"><a class="nav__link" href="#evidence">Evidence</a></div>
-      <div class="nav__item"><a class="nav__link" href="#questions">Questions</a></div>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
+  <div class="wrap bar__in">
+    <a class="brand" href="#top" aria-label="AegisMesh, back to the top"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="mark__net" d="M12 2.75 21.25 12 12 21.25 2.75 12z"/><path class="mark__links" d="M7.4 7.4l2.4 2.4M16.6 16.6l-2.4-2.4M16.6 7.4l-2.4 2.4M7.4 16.6l2.4-2.4"/><path class="mark__lure" d="M12 9.6 14.4 12 12 14.4 9.6 12z"/></svg><span>AegisMesh</span></a>
+    <nav class="bar__nav" aria-label="Sections">
+      <ul>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#decoys">Decoys</a></li>
+        <li><a href="#console">Console</a></li>
+        <li><a href="#limits">Limits</a></li>
+        <li><a href="#start">Get started</a></li>
+      </ul>
     </nav>
-    <div class="nav__actions">
-      <a class="nav__link" href="https://github.com/metaforismo/AegisMesh">GitHub</a>
-      <a class="btn btn--primary" href="#start">Try the demo</a>
+    <div class="bar__actions">
+      <a class="bar__gh" href="https://github.com/metaforismo/AegisMesh">GitHub</a>
+      <a class="btn btn--primary btn--sm" href="#start">Try the demo</a>
     </div>
   </div>
 </header>
 
-<main id="top">
-  <section class="hero hero--split" data-enter aria-labelledby="hero-h">
-    <div class="wrap"><div class="hero-text grid hero__grid">
-      <div class="hero__text span-5">
-        <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>Version 0.2.0, an early release built from source</p>
-        <h1 id="hero-h">Open-source decoys for AI-driven attacks</h1>
-        <p class="hero__lead">Fake Ollama, OpenAI-compatible, MCP, SSH and web endpoints run on your own machine. Every request becomes integrity-checked evidence, and the console tells each session as a story.</p>
-        <div class="btn-row">
-          <a class="btn btn--primary" href="#start">Try the demo</a>
-          <a class="btn btn--secondary" href="https://github.com/metaforismo/AegisMesh">Read the source</a>
-        </div>
+<main id="main">
+  <section class="hero" id="top" aria-labelledby="hero-h">
+    <div class="wrap hero__in">
+      <p class="eyebrow hero__kicker"><span class="dot" aria-hidden="true"></span>Open source · Apache-2.0 · v0.2.0</p>
+      <h1 id="hero-h" class="hero__h">Decoys for AI-driven attacks. Evidence you can check.</h1>
+      <p class="hero__lead">AegisMesh runs fake AI services, MCP tools, SSH and web endpoints on your own machine. Whatever reaches them is recorded as redacted, integrity-checked evidence and read back to you in a local console. Nothing an attacker sends is ever run.</p>
+      <div class="hero__cta">
+        <a class="btn btn--primary" href="#start">Try the demo</a>
+        <a class="btn btn--ghost" href="https://github.com/metaforismo/AegisMesh">Read the source</a>
       </div>
-      <div class="hero__media span-6 start-7">
-        <picture><source media="(max-width: 639px)" srcset="assets/landing/img/console-session-timeline-phone.webp 2x"><img src="assets/landing/img/console-session-timeline.webp" width="700" height="750" alt="The AegisMesh console's session timeline: 13 events from 203.0.113.66 over 8.5 seconds, grouped into discovery, AI service use and decoy credential replay" fetchpriority="high" data-source="client" data-subject="the AegisMesh console, session timeline"></picture>
-        <div class="ly-float">
-          <div class="ly-float__row"><span>Decoy credential replay</span><span>+780 ms</span></div>
-          <div class="ly-float__title">The planted key came back on ai-litellm</div>
-        </div>
-      </div>
-    </div></div>
+      <p class="hero__meta">For security engineers who expose AI services, agents or MCP tools. Offline by default, binds to 127.0.0.1, no hosted service and no paid tier.</p>
+    </div>
+    <div class="wrap hero__shot">
+      <figure class="shot shot--hero">
+        <picture>
+          <source media="(max-width: 639px)" srcset="assets/landing/img/console-overview-phone.webp 2x" width="400" height="450">
+          <img src="assets/landing/img/console-overview.webp" srcset="assets/landing/img/console-overview.webp 2x" width="1200" height="750" alt="The AegisMesh console's overview on synthetic data: 532 events in the last 24 hours, 41 canary invocations, 16 correlation signals, a counts panel and an observations chart, with the notification bell showing 25 unread" fetchpriority="high" decoding="async">
+        </picture>
+      </figure>
+    </div>
   </section>
 
-  <section class="section" id="story" aria-labelledby="story-h">
+  <section class="section" id="how" aria-labelledby="how-h">
     <div class="wrap">
-      <div class="grid lp-head">
-        <h2 id="story-h" class="span-5">Every attacker session, told in order</h2>
-        <div class="span-6 start-7 lp-head__aside">
-          <p>Events from one source become a session until it is quiet for 30 minutes. The console shows its stages, the gap before each event and which signals fit automation.</p>
-          <a class="link" href="https://github.com/metaforismo/AegisMesh/blob/master/docs/architecture/console-api.md">Read the console API</a>
+      <header class="head">
+        <p class="eyebrow">How it works</p>
+        <h2 id="how-h">Lure, record, read. Nothing else.</h2>
+      </header>
+      <ol class="steps">
+        <li class="step">
+          <span class="step__n" aria-hidden="true">01</span>
+          <h3>Plant decoys an agent will reach for</h3>
+          <p>Bounded HTTP, TCP, SSH and MCP listeners answer with static, synthetic bodies. Planted keys and agent markers sit in decoy material only.</p>
+        </li>
+        <li class="step">
+          <span class="step__n" aria-hidden="true">02</span>
+          <h3>Record every touch as evidence</h3>
+          <p>Each request is redacted, then written to a versioned envelope with its own integrity hash, on your disk, before anyone reads it.</p>
+        </li>
+        <li class="step">
+          <span class="step__n" aria-hidden="true">03</span>
+          <h3>Read it as a story, then decide</h3>
+          <p>The console groups events into sessions, campaigns and techniques. Deciding that something matters is a person’s call, kept in an investigation.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section section--rule" id="decoys" aria-labelledby="decoys-h">
+    <div class="wrap">
+      <header class="head head--split">
+        <div>
+          <p class="eyebrow">Decoys</p>
+          <h2 id="decoys-h">What an AI agent goes looking for. <span class="soft">Nothing real behind it.</span></h2>
         </div>
-      </div>
-      <div class="frame lp-app fill">
-        <picture class="lp-app__pic"><source media="(max-width: 639px)" srcset="assets/landing/img/console-session-phone.webp 2x"><img src="assets/landing/img/console-session.webp" width="1440" height="640" alt="The console's session page: the actor profile reads possibly an AI agent, 13 events in 8.5 seconds with a 700 ms median gap, and the session belongs to a campaign" loading="lazy" data-source="client" data-subject="the AegisMesh console, session page"></picture>
+        <p class="head__aside">No model runs, no shell opens and no file is served. Each decoy is a fixed map of synthetic answers, so a probe learns nothing you did not write.</p>
+      </header>
+      <div class="cards">
+        <article class="card card--wide">
+          <div class="card__text">
+            <h3>AI service shapes</h3>
+            <p>Ollama, OpenAI-compatible, LiteLLM and vLLM paths, with static bodies. <code>init --profile ai-decoy</code> scaffolds them with fresh fake markers.</p>
+          </div>
+          <figure class="shot shot--crop">
+            <picture>
+              <source media="(max-width: 639px)" srcset="assets/landing/img/console-decoys-phone.webp 2x" width="350" height="260">
+              <img src="assets/landing/img/console-decoys.webp" srcset="assets/landing/img/console-decoys.webp 2x" width="1152" height="295" alt="The console's decoy catalog, listing for each decoy what a client sees and what is really there" loading="lazy" decoding="async">
+            </picture>
+          </figure>
+        </article>
+        <article class="card">
+          <h3>A fake MCP workspace</h3>
+          <p>JSON-RPC over streamable HTTP. Files, environment variables and queries are a fixed map of synthetic answers; the planted <code>.env</code> holds a fake key.</p>
+          <ul class="ticks" aria-label="Steps an agent takes in the seeded demo">
+            <li><code>list_files</code></li>
+            <li><code>read_file .env</code></li>
+            <li><code>get_env API_KEY</code></li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Authentication-only SSH, TCP and web</h3>
+          <p>SSH completes a synthetic login and rejects every channel: no shell, PTY, SFTP or forwarding. TCP and HTTP lures answer from config rules.</p>
+        </article>
+        <article class="card card--wide">
+          <div class="card__text">
+            <h3>Planted keys and agent canaries</h3>
+            <p>A replayed key or a followed instruction is recorded by token id; the planted value is scrubbed before storage. <code>honeytoken new</code> prints fresh ones.</p>
+          </div>
+          <figure class="shot shot--crop">
+            <picture>
+              <source media="(max-width: 639px)" srcset="assets/landing/img/console-honeytokens-phone.webp 2x" width="350" height="260">
+              <img src="assets/landing/img/console-honeytokens.webp" srcset="assets/landing/img/console-honeytokens.webp 2x" width="1152" height="269" alt="The console's planted ids: planted-key came back twice, from 198.51.100.212 and 203.0.113.66" loading="lazy" decoding="async">
+            </picture>
+          </figure>
+        </article>
       </div>
     </div>
   </section>
 
-  <section class="section g2" id="decoys" aria-labelledby="decoys-h">
+  <section class="section section--rule" id="console" aria-labelledby="console-h">
     <div class="wrap">
-      <div class="group">
-        <div class="section-head">
-          <h2 id="decoys-h">Decoys an AI agent will reach for. <span class="muted">Nothing real sits behind them.</span></h2>
+      <header class="head head--split">
+        <div>
+          <p class="eyebrow">The console</p>
+          <h2 id="console-h">Every session told in order</h2>
         </div>
-        <div class="grid">
-          <article class="card card--row card--open span-6">
-            <h3>Answers like Ollama and OpenAI</h3>
-            <p>Static Ollama, OpenAI-compatible, LiteLLM and vLLM shapes; no model runs behind them.</p>
-            <div class="panel"><div class="stage stage--fade-br">
-              <picture class="at-corner lp-shot lp-shot--decoys"><source media="(max-width: 639px)" srcset="assets/landing/img/console-decoys-phone.webp 2x"><img src="assets/landing/img/console-decoys.webp" width="1152" height="295" alt="The console's decoy catalog: what a client sees, and what is really there" loading="lazy" data-source="client" data-subject="the AegisMesh console, decoy catalog"></picture>
-            </div></div>
-          </article>
-          <article class="card card--row card--open span-6">
-            <h3>Plants fake keys and agent markers</h3>
-            <p>A replayed key or a followed instruction is recorded by token id; the value never is.</p>
-            <div class="panel"><div class="stage stage--fade-br">
-              <picture class="at-corner lp-shot lp-shot--honeytokens"><source media="(max-width: 639px)" srcset="assets/landing/img/console-honeytokens-phone.webp 2x"><img src="assets/landing/img/console-honeytokens.webp" width="1152" height="269" alt="The console's planted ids: planted-key came back twice, from 198.51.100.212 and 203.0.113.66" loading="lazy" data-source="client" data-subject="the AegisMesh console, honeytokens"></picture>
-            </div></div>
-          </article>
+        <p class="head__aside">Events from one source form a session until it is quiet for 30 minutes. The console shows its stages, the gap before each step and which signals fit automation, as a reading, never a verdict.</p>
+      </header>
+
+      <div class="feature">
+        <div class="feature__text">
+          <h3>Sessions and actor profiles</h3>
+          <p>Each session gets a hedged profile: likely automated, possibly an AI agent, likely human or inconclusive, with every signal that was weighed listed beside it.</p>
+          <p class="note">A source key is what the sensors recorded, not an identity.</p>
         </div>
+        <figure class="shot shot--tall">
+          <picture>
+            <source media="(max-width: 639px)" srcset="assets/landing/img/console-session-timeline-phone.webp 2x" width="350" height="300">
+            <img src="assets/landing/img/console-session-timeline.webp" srcset="assets/landing/img/console-session-timeline.webp 2x" width="700" height="750" alt="A session timeline: 13 events from 203.0.113.66 over 8.5 seconds, grouped into discovery, AI service use and decoy credential replay" loading="lazy" decoding="async">
+          </picture>
+        </figure>
       </div>
-      <div class="grid">
-        <article class="card card--row card--open span-6">
-          <h3>Groups sources that ran one playbook</h3>
-          <p>Sources that ran the same eight redacted steps are grouped. Never proof of one operator.</p>
-          <div class="panel"><div class="stage stage--fade-b">
-            <picture class="at-rise lp-shot lp-shot--campaign"><source media="(max-width: 639px)" srcset="assets/landing/img/console-campaign-phone.webp 2x"><img src="assets/landing/img/console-campaign.webp" width="568" height="406" alt="A campaign card: model listing, then completion probe, four sources with the same sequence of steps" loading="lazy" data-source="client" data-subject="the AegisMesh console, campaigns"></picture>
-          </div></div>
+
+      <div class="pair">
+        <article class="pair__item">
+          <figure class="shot shot--crop">
+            <picture>
+              <source media="(max-width: 639px)" srcset="assets/landing/img/console-campaign-phone.webp 2x" width="350" height="260">
+              <img src="assets/landing/img/console-campaign.webp" srcset="assets/landing/img/console-campaign.webp 2x" width="568" height="406" alt="A campaign card: model listing, then a completion probe, run by four sources with the same sequence of steps" loading="lazy" decoding="async">
+            </picture>
+          </figure>
+          <h3>Campaigns</h3>
+          <p>Sources that ran the same redacted sequence of steps are grouped. Never proof of one operator.</p>
         </article>
-        <article class="card card--row card--open span-6">
-          <h3>Relates events to ATT&amp;CK, ATLAS and OWASP</h3>
+        <article class="pair__item">
+          <figure class="shot shot--crop">
+            <picture>
+              <source media="(max-width: 639px)" srcset="assets/landing/img/console-techniques-phone.webp 2x" width="350" height="260">
+              <img src="assets/landing/img/console-techniques.webp" srcset="assets/landing/img/console-techniques.webp 2x" width="1152" height="375" alt="The techniques view for MITRE ATT&amp;CK: T1595 Active Scanning cited by 33 events, T1078 Valid Accounts by 9" loading="lazy" decoding="async">
+            </picture>
+          </figure>
+          <h3>ATT&amp;CK, ATLAS and OWASP LLM</h3>
           <p>Rules carry editorial framework references. The view counts what fired, never coverage.</p>
-          <div class="panel"><div class="stage stage--fade-br">
-            <picture class="at-corner lp-shot lp-shot--techniques"><source media="(max-width: 639px)" srcset="assets/landing/img/console-techniques-phone.webp 2x"><img src="assets/landing/img/console-techniques.webp" width="1152" height="375" alt="The techniques view for MITRE ATT&amp;CK: T1595 Active Scanning cited by 33 events, T1078 Valid Accounts by 9" loading="lazy" data-source="client" data-subject="the AegisMesh console, techniques"></picture>
-          </div></div>
         </article>
       </div>
     </div>
   </section>
 
-  <section class="section statement lp-statement" id="promise" aria-label="What AegisMesh never does">
+  <section class="section section--rule" id="investigate" aria-labelledby="investigate-h">
     <div class="wrap">
-      <p class="t-label">What it never does</p>
-      <p class="lp-wh"><span class="lp-w">AegisMesh</span> <span class="lp-w">records</span> <span class="lp-w">what</span> <span class="lp-w">an</span> <span class="lp-w">attacker</span> <span class="lp-w">tried</span> <strong><span class="lp-w">and</span> <span class="lp-w">stops</span> <span class="lp-w">there.</span></strong> <span class="lp-w">It</span> <span class="lp-w">never</span> <span class="lp-w">runs</span> <span class="lp-w">what</span> <span class="lp-w">they</span> <span class="lp-w">send,</span> <span class="lp-w">never</span> <span class="lp-w">answers</span> <span class="lp-w">with</span> <span class="lp-w">anything</span> <span class="lp-w">real,</span> <span class="lp-w">and</span> <span class="lp-w">never</span> <span class="lp-w">blocks</span> <span class="lp-w">or</span> <span class="lp-w">changes</span> <span class="lp-w">a</span> <span class="lp-w">real</span> <span class="lp-w">system</span> <span class="lp-w">for</span> <span class="lp-w">you.</span></p>
-      <ul class="grid lp-never">
-        <li class="span-4">Binds to 127.0.0.1 by default</li>
-        <li class="span-4">Recommendations are dry-run only</li>
-        <li class="span-4">Rule actions reach only the decoy’s own connection</li>
+      <header class="head head--split">
+        <div>
+          <p class="eyebrow">Investigations and notifications</p>
+          <h2 id="investigate-h">From an observation to a case someone owns</h2>
+        </div>
+        <p class="head__aside">Open an investigation from a session or a campaign. It keeps a status, a priority, an assignee, the evidence grouped by source and every change in its activity.</p>
+      </header>
+      <figure class="shot shot--wide">
+        <picture>
+          <source media="(max-width: 639px)" srcset="assets/landing/img/console-investigation-phone.webp 2x" width="400" height="450">
+          <img src="assets/landing/img/console-investigation.webp" srcset="assets/landing/img/console-investigation.webp 2x" width="1200" height="790" alt="An investigation workspace: MCP tool abuse from 203.0.113.7, status open, high priority, assigned to ana, seven attached events grouped by source and an activity log with one note" loading="lazy" decoding="async">
+        </picture>
+      </figure>
+      <div class="feature feature--flip">
+        <div class="feature__text">
+          <h3>An inbox that stays in the console</h3>
+          <p>High-severity findings, planted credentials coming back, agent canaries, new campaigns, posture changes and assignments arrive in a bell and an inbox, grouped by day, filterable by kind and severity.</p>
+          <p class="note">Notices are written from fixed templates and sent nowhere. Webhooks are a separate, opt-in setting.</p>
+        </div>
+        <figure class="shot shot--crop">
+          <picture>
+            <source media="(max-width: 639px)" srcset="assets/landing/img/console-inbox-phone.webp 2x" width="400" height="500">
+            <img src="assets/landing/img/console-inbox.webp" srcset="assets/landing/img/console-inbox.webp 2x" width="800" height="708" alt="The console inbox: 25 unread notifications grouped by day, among them high-severity findings, an agent canary and planted credentials replayed from 203.0.113.66" loading="lazy" decoding="async">
+          </picture>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="statement" id="never" aria-labelledby="never-h">
+    <div class="wrap">
+      <h2 id="never-h" class="eyebrow">What it never does</h2>
+      <p class="statement__text"><span class="w">AegisMesh</span> <span class="w">records</span> <span class="w">what</span> <span class="w">an</span> <span class="w">attacker</span> <span class="w">tried</span> <strong><span class="w">and</span> <span class="w">stops</span> <span class="w">there.</span></strong> <span class="w">It</span> <span class="w">never</span> <span class="w">runs</span> <span class="w">what</span> <span class="w">they</span> <span class="w">send,</span> <span class="w">never</span> <span class="w">answers</span> <span class="w">with</span> <span class="w">anything</span> <span class="w">real,</span> <span class="w">and</span> <span class="w">never</span> <span class="w">blocks</span> <span class="w">or</span> <span class="w">changes</span> <span class="w">a</span> <span class="w">real</span> <span class="w">system</span> <span class="w">for</span> <span class="w">you.</span></p>
+      <ul class="facts facts--3">
+        <li><strong>Loopback by default.</strong> Every listener binds 127.0.0.1 on an unprivileged port until you say otherwise.</li>
+        <li><strong>Dry-run recommendations.</strong> Proposals are evidence-linked and deterministic; nothing applies them.</li>
+        <li><strong>Contained rule actions.</strong> A matching rule reaches only the decoy’s own connection.</li>
       </ul>
     </div>
   </section>
 
   <section class="section" id="evidence" aria-labelledby="evidence-h">
+    <div class="wrap feature">
+      <div class="feature__text">
+        <p class="eyebrow">Evidence</p>
+        <h2 id="evidence-h">Evidence you can check later</h2>
+        <p class="lead">Every event is redacted, then stored in a versioned envelope with an integrity hash. Attacker text is always shown as plain text, never rendered.</p>
+        <ul class="facts">
+          <li>Planted values scrubbed before storage</li>
+          <li>Optional age/X25519 encryption at rest</li>
+          <li>Markdown reports, STIX 2.1, CSV and TXT indicators on request</li>
+          <li>Opt-in ECS-compatible export and HMAC-signed webhooks</li>
+        </ul>
+        <a class="link" href="https://github.com/metaforismo/AegisMesh/blob/master/docs/THREAT-MODEL.md">Read the threat model</a>
+      </div>
+      <figure class="shot shot--crop">
+        <picture>
+          <source media="(max-width: 639px)" srcset="assets/landing/img/console-event-phone.webp 2x" width="350" height="300">
+          <img src="assets/landing/img/console-event.webp" srcset="assets/landing/img/console-event.webp 2x" width="703" height="560" alt="One event in the console: the replayed planted key on ai-litellm, payload sha256 verified, rules HT-001, LLM-001 and LLM-002, detection action observe" loading="lazy" decoding="async">
+        </picture>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section section--rule" id="team" aria-labelledby="team-h">
     <div class="wrap">
-      <div class="grid fill lp-split">
-        <div class="span-5 lp-split__text">
-          <h2 id="evidence-h">Evidence you can check later</h2>
-          <p class="lp-split__lead">Each event is redacted, then stored in a versioned envelope with its own integrity hash. Attacker text is always shown as plain text, never rendered.</p>
-          <ul class="lp-facts">
-            <li>Planted values scrubbed before storage</li>
-            <li>Optional age/X25519 encryption at rest</li>
-            <li>Reports, STIX 2.1 indicators and SIEM files on request</li>
-          </ul>
-          <a class="link" href="https://github.com/metaforismo/AegisMesh/blob/master/docs/THREAT-MODEL.md">Read the threat model</a>
+      <header class="head head--split">
+        <div>
+          <p class="eyebrow">Running it with a team</p>
+          <h2 id="team-h">Accounts, roles and a posture review</h2>
         </div>
-        <div class="frame frame--split frame--fill span-6 start-7 lp-split__frame">
-          <div class="stage stage--fade-br">
-            <picture class="at-corner lp-shot lp-shot--event"><source media="(max-width: 639px)" srcset="assets/landing/img/console-event-phone.webp 2x"><img src="assets/landing/img/console-event.webp" width="703" height="560" alt="One event in the console: the replayed planted key on ai-litellm, payload sha256 verified, rules HT-001, LLM-001 and LLM-002, detection action observe" loading="lazy" data-source="client" data-subject="the AegisMesh console, event detail"></picture>
-          </div>
-        </div>
+        <p class="head__aside">The console is meant to be shared by the people who read it. Every change it allows is audited, and the configuration file stays the source of truth.</p>
+      </header>
+      <ul class="grid4">
+        <li><h3>Accounts and API keys</h3><p>Person and service accounts with expiring, revocable keys, stored as SHA-256 and shown once. Sessions can be listed and revoked.</p></li>
+        <li><h3>Roles from 18 permissions</h3><p>Built-in roles and custom ones, which can never exceed the permissions of the person who creates them.</p></li>
+        <li><h3>Settings with an audit trail</h3><p>Opt-in editing of a fixed allowlist: lifetimes, idle timeout, sign-in banner. Never sensors, listeners, TLS or storage.</p></li>
+        <li><h3>Posture review</h3><p>Fixed checks POS-001 to POS-022 over your configuration and evidence, with time-limited, reasoned acceptance of a risk.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section section--rule" id="limits" aria-labelledby="limits-h">
+    <div class="wrap limits">
+      <header class="head">
+        <p class="eyebrow">Limits</p>
+        <h2 id="limits-h">Questions before you deploy it</h2>
+        <p class="head__aside">v0.2.0 is an early release with no production-readiness claim. What was and was not verified is in the verification ledger.</p>
+        <a class="link" href="https://github.com/metaforismo/AegisMesh/blob/master/docs/verification.md">Read the verification ledger</a>
+      </header>
+      <div class="faq">
+        <details class="faq__item">
+          <summary>Does it block attacks?</summary>
+          <p>No. Recommendations are dry-run proposals for your review, and nothing it ships changes a real asset.</p>
+        </details>
+        <details class="faq__item">
+          <summary>Is an event an incident?</summary>
+          <p>No. Events are observations. Deciding that one matters is a person’s call, recorded in an investigation.</p>
+        </details>
+        <details class="faq__item">
+          <summary>Can it prove an attack was AI-driven?</summary>
+          <p>No. An actor profile says the pace and the rules that fired fit automation or an agent. It is a reading, not attribution.</p>
+        </details>
+        <details class="faq__item">
+          <summary>Does it send evidence anywhere?</summary>
+          <p>Not by default: it runs offline on loopback. Webhooks, ECS export and fleet forwarding are opt-in, and fleet forwarding is experimental.</p>
+        </details>
+        <details class="faq__item">
+          <summary>Is the SSH decoy a sandbox?</summary>
+          <p>No. It is authentication-only: it records the attempt and rejects every channel. There is no shell to escape from, and captured payloads are never executed.</p>
+        </details>
+        <details class="faq__item">
+          <summary>Is there a binary or a container image?</summary>
+          <p>Not yet. Build from source with Go 1.27.4; a Dockerfile, a Compose demo and a Helm chart are in the repository, and the chart is not verified in a real cluster.</p>
+        </details>
       </div>
     </div>
   </section>
 
-  <section class="section" id="questions" aria-labelledby="questions-h">
-    <div class="wrap lp-qa">
-      <div class="lp-qa__a">
-        <h2 id="questions-h">Questions before you deploy it</h2>
-        <div class="panel lp-qa__panel"><div class="stage stage--fade-br">
-          <picture class="at-corner lp-shot lp-shot--hit"><img src="assets/landing/img/console-hit-meaning.webp" width="568" height="359" alt="The console explains a honeytoken hit: what it means, and what it does not mean" loading="lazy" data-source="client" data-subject="the AegisMesh console, honeytoken guidance"></picture>
-        </div></div>
-      </div>
-      <div class="lp-qa__b">
-        <div class="faq">
-          <div class="faq__item"><h3>Does it block attacks?</h3><p>No. Recommendations are dry-run proposals for your review; nothing changes a real asset.</p></div>
-          <div class="faq__item"><h3>Is an event an incident?</h3><p>No. Events are observations. Deciding that one matters is a person’s call, recorded in an investigation.</p></div>
-          <div class="faq__item"><h3>Can it prove an attack was AI-driven?</h3><p>No. An automation reading says the pace and the rules fit automation. A source key is not an identity.</p></div>
-          <div class="faq__item"><h3>Does it send evidence anywhere?</h3><p>Not by default: it runs offline on loopback. Webhooks and fleet forwarding are opt-in.</p></div>
+  <section class="section section--start" id="start" aria-labelledby="start-h">
+    <div class="wrap">
+      <header class="head head--split">
+        <div>
+          <p class="eyebrow">Get started</p>
+          <h2 id="start-h">A recorded attack on your laptop in three commands</h2>
         </div>
-        <a class="link" href="https://github.com/metaforismo/AegisMesh/issues">Ask on GitHub</a>
-      </div>
+        <p class="head__aside">You need Git and Go 1.27.4. Everything binds to 127.0.0.1, uses synthetic data and talks to nothing else. Click a command to select it.</p>
+      </header>
+      <ol class="run">
+        <li class="run__step">
+          <h3><span class="run__n" aria-hidden="true">1</span>Build from source</h3>
+          <pre class="term"><span class="term__p" aria-hidden="true">$ </span><code class="cmd">git clone https://github.com/metaforismo/AegisMesh &amp;&amp; cd AegisMesh</code>
+<span class="term__p" aria-hidden="true">$ </span><code class="cmd">make build</code></pre>
+        </li>
+        <li class="run__step">
+          <h3><span class="run__n" aria-hidden="true">2</span>Open the demo console</h3>
+          <pre class="term"><span class="term__p" aria-hidden="true">$ </span><code class="cmd">./bin/aegismesh demo --console --seed small</code></pre>
+          <p>A scripted synthetic attack plus 2,000 seeded synthetic observations (<code>--seed large</code>: 50,000) over seven days. The console URL and a one-time token print once; Ctrl-C stops it and removes the workspace.</p>
+        </li>
+        <li class="run__step">
+          <h3><span class="run__n" aria-hidden="true">3</span>Scaffold your own decoys</h3>
+          <pre class="term"><span class="term__p" aria-hidden="true">$ </span><code class="cmd">./bin/aegismesh init --profile ai-decoy --dir ./ai-lab</code>
+<span class="term__p" aria-hidden="true">$ </span><code class="cmd">./bin/aegismesh run --config ai-lab/mesh.yaml --dry-run</code></pre>
+          <p>Two AI API listeners and an MCP workspace with fresh fake markers. <code>--dry-run</code> binds each listener, prints its address and shuts down; nothing is recorded.</p>
+        </li>
+      </ol>
+      <p class="start__more">More in the <a class="link" href="https://github.com/metaforismo/AegisMesh#five-minute-demo">five-minute demo</a> and the <a class="link" href="https://github.com/metaforismo/AegisMesh/blob/master/docs/cli.md">CLI reference</a>.</p>
     </div>
   </section>
-
-  <section class="section g2m" id="start" aria-labelledby="start-h">
-    <div class="wrap lp-steps">
-      <div class="lp-steps__a">
-        <div class="section-head">
-          <h2 id="start-h">Running on loopback in 3 steps</h2>
-          <p>You need Go 1.27.4. Everything binds to 127.0.0.1 and talks to nothing else.</p>
-        </div>
-        <article class="card card--row card--open span-4">
-          <span class="step-num" aria-hidden="true">1</span>
-          <h3>Build AegisMesh from source</h3>
-          <p>Clone the repository, then build one binary.</p>
-          <div class="panel" data-visual><div class="stage">
-            <pre class="at-rise lp-term ui" aria-label="Commands for step 1"><span class="lp-term__p">$</span> cd AegisMesh
-<span class="lp-term__p">$</span> make build</pre>
-          </div></div>
-        </article>
-      </div>
-      <div class="lp-steps__b">
-        <article class="card card--row card--open span-4">
-          <span class="step-num" aria-hidden="true">2</span>
-          <h3>Open the demo console</h3>
-          <p>A synthetic attack behind the console; its token prints once.</p>
-          <div class="panel" data-visual><div class="stage">
-            <pre class="at-rise lp-term ui" aria-label="Command for step 2"><span class="lp-term__p">$</span> ./bin/aegismesh demo --console</pre>
-          </div></div>
-        </article>
-        <article class="card card--row card--open span-4">
-          <span class="step-num" aria-hidden="true">3</span>
-          <h3>Scaffold your own decoys</h3>
-          <p>AI API shapes and an MCP workspace, with fresh fake markers.</p>
-          <div class="panel" data-visual><div class="stage">
-            <pre class="at-rise lp-term ui" aria-label="Commands for step 3"><span class="lp-term__p">$</span> ./bin/aegismesh init \
-    --profile ai-decoy \
-    --dir ./ai-lab
-<span class="lp-term__p">$</span> ./bin/aegismesh run \
-    --config ai-lab/mesh.yaml \
-    --dry-run</pre>
-          </div></div>
-        </article>
-      </div>
-    </div>
-  </section>
-
 </main>
 
-<footer class="footer closing footer--statement" id="contact" aria-labelledby="close-h">
+<footer class="foot" aria-labelledby="foot-h">
   <div class="wrap">
-    <div class="closing__cta close--type">
-      <div class="section-head">
-        <h2 id="close-h">See a recorded attack on your laptop</h2>
-        <p class="t-small muted">Apache-2.0, self-hosted, no paid tier and no hosted service.</p>
+    <div class="foot__cta">
+      <h2 id="foot-h">See what reaches your decoys, and keep the proof.</h2>
+      <div class="hero__cta">
+        <a class="btn btn--primary" href="#start">Try the demo</a>
+        <a class="btn btn--ghost" href="https://github.com/metaforismo/AegisMesh">Read the source</a>
       </div>
-      <a class="btn btn--primary btn--xl" href="#start">Try the demo</a>
     </div>
-    <div class="closing__links">
-      <div class="grid">
-        <div class="span-4 stack-4">
-          <a class="nav__logo" href="#top"><svg class="lp-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="lp-mark__net" d="M12 2.75 21.25 12 12 21.25 2.75 12z"/><path class="lp-mark__links" d="M7.4 7.4l2.4 2.4M16.6 16.6l-2.4-2.4M16.6 7.4l-2.4 2.4M7.4 16.6l2.4-2.4"/><path class="lp-mark__lure" d="M12 9.6 14.4 12 12 14.4 9.6 12z"/></svg>AegisMesh</a>
-          <p class="footer__lede">Deception and evidence for defenders.</p>
+    <div class="foot__cols">
+      <div class="foot__brand">
+        <a class="brand" href="#top" aria-label="AegisMesh, back to the top"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="mark__net" d="M12 2.75 21.25 12 12 21.25 2.75 12z"/><path class="mark__links" d="M7.4 7.4l2.4 2.4M16.6 16.6l-2.4-2.4M16.6 7.4l-2.4 2.4M7.4 16.6l2.4-2.4"/><path class="mark__lure" d="M12 9.6 14.4 12 12 14.4 9.6 12z"/></svg><span>AegisMesh</span></a>
+        <p>Deception and evidence for defenders. Apache-2.0, self-hosted, no paid tier and no hosted service.</p>
+      </div>
+      <nav class="foot__nav" aria-label="Footer">
+        <div>
+          <h3>Product</h3>
+          <ul>
+            <li><a href="#decoys">Decoys</a></li>
+            <li><a href="#console">Console</a></li>
+            <li><a href="#evidence">Evidence</a></li>
+            <li><a href="#limits">Limits</a></li>
+          </ul>
         </div>
-        <div class="span-2 start-7 footer__col"><h3>Console</h3><ul><li><a href="#story">Session story</a></li><li><a href="#evidence">Evidence</a></li><li><a href="#questions">Limits</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Decoys</h3><ul><li><a href="#decoys">AI and MCP decoys</a></li><li><a href="#start">Five-minute demo</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="https://github.com/metaforismo/AegisMesh">GitHub</a></li><li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/THREAT-MODEL.md">Threat model</a></li><li><a href="design-system.html">Design system</a></li></ul></div>
-      </div>
-      <div class="footer__legal">
-        <span>AegisMesh, Apache-2.0. No scripts, web fonts or trackers.</span>
-        <div class="socials"></div>
-        <a class="credits" href="CREDITS.md">Credits: console screens, tasteskill kit (MIT)</a>
-      </div>
+        <div>
+          <h3>Docs</h3>
+          <ul>
+            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/cli.md">CLI reference</a></li>
+            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/ai-threat-detection.md">AI observations</a></li>
+            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/mcp-environments.md">MCP workspaces</a></li>
+            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/architecture/console-api.md">Console API</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Project</h3>
+          <ul>
+            <li><a href="https://github.com/metaforismo/AegisMesh">Source on GitHub</a></li>
+            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/THREAT-MODEL.md">Threat model</a></li>
+            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/CHANGELOG.md">Changelog</a></li>
+            <li><a href="design-system.html">Design system</a></li>
+          </ul>
+        </div>
+      </nav>
     </div>
+    <p class="foot__legal"><span>No scripts, web fonts or trackers on this page. Screens show synthetic data.</span> <a href="CREDITS.md">Credits</a></p>
   </div>
 </footer>
 </body>
