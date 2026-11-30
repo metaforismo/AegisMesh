@@ -341,7 +341,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Protocol:        "mcp", Method: r.Method, Path: r.URL.Path,
 		RawParts: sensor.RequestParts(r, body), Headers: sensor.RequestHeaders(r),
 	})
-	w.Header().Set("X-AegisMesh-Action", string(det.Action))
+	// The action is evidence only: a decoy must never name itself or its
+	// verdict on the wire (ADR-0028).
 
 	if det.Action == policy.ActionRefuse {
 		h.emitWithClass(req.Method, event.ClassificationInteraction, &det)

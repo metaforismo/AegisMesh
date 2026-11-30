@@ -44,8 +44,12 @@ const (
 	// SSH identification and session bounds. The defaults keep the sensor
 	// useful for observation while limiting handshake work and connection
 	// lifetime on an untrusted network.
-	DefaultSSHServerVersion           = "SSH-2.0-AegisMesh"
-	DefaultSSHListen                  = "127.0.0.1:2222"
+	DefaultSSHServerVersion = "SSH-2.0-OpenSSH_9.6"
+	DefaultSSHListen        = "127.0.0.1:2222"
+	// Persona defaults never name the product: a decoy that identifies
+	// itself on the wire is fingerprinted by the first scanner that sees it.
+	DefaultHTTPServerHeader           = "nginx"
+	DefaultMCPServerName              = "internal-tools"
 	MaxSSHServerVersionBytes          = 128
 	DefaultSSHHandshakeTimeoutSeconds = 10
 	MaxSSHHandshakeTimeoutSeconds     = 60

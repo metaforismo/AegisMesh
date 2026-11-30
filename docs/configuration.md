@@ -227,7 +227,7 @@ explicitly null `ssh` block is also rejected.
   kind: ssh
   listen: "127.0.0.1:2222"
   ssh:
-    server_version: "SSH-2.0-AegisMesh"
+    server_version: "SSH-2.0-OpenSSH_9.6"   # default; never names the product
     handshake_timeout_seconds: 10  # default 10; hard cap 60
     max_session_seconds: 30        # default 30; hard cap 300
     max_auth_attempts: 3           # default 3; hard cap 6

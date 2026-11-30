@@ -287,7 +287,7 @@ func (c *Config) applyDefaults() {
 				s.MaxBodyBytes = defaultMaxBodyBytes
 			}
 			if s.Persona == nil {
-				s.Persona = &HTTPPersona{ServerHeader: "AegisMesh"}
+				s.Persona = &HTTPPersona{ServerHeader: DefaultHTTPServerHeader}
 			}
 			if s.Fallback != nil && s.Fallback.Enabled && s.Fallback.MaxReplyChars == 0 {
 				s.Fallback.MaxReplyChars = 2048
@@ -310,7 +310,7 @@ func (c *Config) applyDefaults() {
 				s.MCPPath = "/mcp"
 			}
 			if s.ServerName == "" {
-				s.ServerName = "aegismesh-canary"
+				s.ServerName = DefaultMCPServerName
 			}
 			if s.ServerVer == "" {
 				s.ServerVer = "1.0.0"
