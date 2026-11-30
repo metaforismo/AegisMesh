@@ -25,3 +25,13 @@ func TestStorageWatermarkAndByteCap(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncHighValueDecodes(t *testing.T) {
+	c, err := Load(writeTemp(t, "mesh.yaml", minimalValid+"storage:\n  sync_high_value: true\n"))
+	if err != nil || !c.Storage.SyncHighValue {
+		t.Fatalf("sync_high_value not decoded: %v", err)
+	}
+	if _, err := Load(writeTemp(t, "mesh.yaml", minimalValid+"storage:\n  sync_high_value: maybe\n")); err == nil {
+		t.Fatal("non-boolean accepted")
+	}
+}
