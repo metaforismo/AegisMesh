@@ -14,6 +14,9 @@ AGT-001		AML.T0051 LLM Prompt Injection	LLM01 Prompt Injection
 MCP-001	T1552 Unsecured Credentials	AML.T0055 Unsecured Credentials	LLM02 Sensitive Information Disclosure
 MCP-002		AML.T0053 LLM Plugin Compromise	LLM06 Excessive Agency
 MCP-003		AML.T0053 LLM Plugin Compromise	LLM06 Excessive Agency
+PRB-001	T1552 Unsecured Credentials;T1595 Active Scanning		
+TRV-001	T1083 File and Directory Discovery		
+DRP-001	T1105 Ingress Tool Transfer;T1059 Command and Scripting Interpreter		
 COR-001		AML.T0051 LLM Prompt Injection	LLM01 Prompt Injection
 COR-002	T1046 Network Service Discovery		
 COR-003	T1046 Network Service Discovery	AML.T0053 LLM Plugin Compromise	LLM06 Excessive Agency

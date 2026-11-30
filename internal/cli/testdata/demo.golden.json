@@ -6,7 +6,8 @@
     "HT-001",
     "AGT-001",
     "MCP-001",
-    "MCP-002"
+    "MCP-002",
+    "PRB-001"
   ],
   "schema": "aegismesh.demo/v1",
   "mode": "synthetic",

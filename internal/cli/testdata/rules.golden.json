@@ -381,6 +381,67 @@
       "summary": "write or execution shaped MCP tool was requested; nothing was executed"
     },
     {
+      "description": "A dotfile or secret-bearing file path was requested.",
+      "guidance": "Check what the decoy answered for that path and whether a planted token was later presented; the request alone shows probing, not access.",
+      "observe_only": true,
+      "frameworks": [
+        {
+          "framework": "mitre-attack",
+          "id": "T1552",
+          "name": "Unsecured Credentials"
+        },
+        {
+          "framework": "mitre-attack",
+          "id": "T1595",
+          "name": "Active Scanning"
+        }
+      ],
+      "id": "PRB-001",
+      "family": "detection",
+      "class": "finding",
+      "severity": "low",
+      "summary": "request named a dotfile or secret-bearing file path (.env, .git/config, .aws/, .ssh/, /etc/passwd, ...)"
+    },
+    {
+      "description": "Repeated parent-directory traversal segments were requested.",
+      "guidance": "Check the decoded path and the static response; no file was read.",
+      "observe_only": true,
+      "frameworks": [
+        {
+          "framework": "mitre-attack",
+          "id": "T1083",
+          "name": "File and Directory Discovery"
+        }
+      ],
+      "id": "TRV-001",
+      "family": "detection",
+      "class": "finding",
+      "severity": "low",
+      "summary": "request carried repeated parent-directory traversal segments (raw or percent-encoded)"
+    },
+    {
+      "description": "A download-and-execute shape appeared in request text.",
+      "guidance": "Record the referenced host as an indicator only; nothing was fetched or executed by the sensor.",
+      "observe_only": true,
+      "frameworks": [
+        {
+          "framework": "mitre-attack",
+          "id": "T1105",
+          "name": "Ingress Tool Transfer"
+        },
+        {
+          "framework": "mitre-attack",
+          "id": "T1059",
+          "name": "Command and Scripting Interpreter"
+        }
+      ],
+      "id": "DRP-001",
+      "family": "detection",
+      "class": "finding",
+      "severity": "medium",
+      "summary": "request text contained a download-and-execute shape (fetch piped to a shell, or chmod +x then run); nothing was fetched or executed"
+    },
+    {
       "description": "Repeated injection findings were observed for a retained source.",
       "guidance": "Review the linked observations and their detection limits.",
       "observe_only": true,

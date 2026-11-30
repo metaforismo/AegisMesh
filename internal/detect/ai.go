@@ -215,7 +215,8 @@ func aiRules() []rule {
 // ObserveOnly keeps new observations out of existing response enforcement.
 func ObserveOnly(id RuleID) bool {
 	switch id {
-	case RuleAISurface, RuleMinimalProbe, RuleAIManagement, RuleProviderKey, RuleHoneytoken, RuleAgentCanary, RuleMCPSecret, RuleMCPDepth, RuleMCPWrite:
+	case RuleAISurface, RuleMinimalProbe, RuleAIManagement, RuleProviderKey, RuleHoneytoken, RuleAgentCanary, RuleMCPSecret, RuleMCPDepth, RuleMCPWrite,
+		RuleSecretFileProbe, RulePathTraversal, RuleDropper:
 		return true
 	}
 	return false

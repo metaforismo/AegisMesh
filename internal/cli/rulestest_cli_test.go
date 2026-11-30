@@ -50,10 +50,10 @@ func TestRulesTestLiteralMatchHumanOrderAndColumns(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("%d %s%s", code, out, errOut)
 	}
-	if !strings.Contains(out, "MATCHES:   4") {
+	if !strings.Contains(out, "MATCHES:   5") {
 		t.Fatalf("match count wrong:\n%s", out)
 	}
-	ids := []string{"PI-001", "PI-002", "EXF-001", "ESC-001"}
+	ids := []string{"PI-001", "PI-002", "EXF-001", "ESC-001", "PRB-001"}
 	last := -1
 	for _, id := range ids {
 		i := strings.Index(out, id)
