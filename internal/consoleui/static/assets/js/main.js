@@ -28,6 +28,7 @@ import { loginErrorCode, loginErrorMessage } from './lib/auth.js';
 import { tenantInfo, switchTargets, routeAfterSwitch, switchBody } from './lib/tenant.js';
 import { notFoundInTenant } from './screens/shared.js';
 import { skeleton } from './ui/skeletons.js';
+import { skeletonHold } from './lib/motion.js';
 import { SCREENS, notFoundScreen, forbiddenScreen } from './screens/index.js';
 
 // Loaded on first use (or when the pointer reaches the search button): the
@@ -547,7 +548,7 @@ async function render({ soft = false } = {}) {
   const markStart = `screen-start:${route.name}`;
   performance.mark?.(markStart);
   teardownScreen();
-  shell.setActive(route.name);
+  shell.setActive(route.name, { instant: keyboardDriven() });
   clear(shell.liveSlot);
   document.title = `${screen.title} · AegisMesh`;
 
@@ -598,11 +599,13 @@ async function render({ soft = false } = {}) {
 
   // Grace period: fast screens swap straight in, slow ones show a skeleton.
   let skeletonShown = false;
+  let skeletonAt = NaN;
   const grace = setTimeout(() => {
     if (controller.signal.aborted) return;
     progress.start();
     if (soft) return;
     skeletonShown = true;
+    skeletonAt = performance.now();
     swapView(main, h('div', { class: 'view' }, skeleton(screen.skeleton, screen.title)), { animate: false, dir });
     window.scrollTo(0, 0);
   }, soft ? 400 : 140);
@@ -610,6 +613,10 @@ async function render({ soft = false } = {}) {
   try {
     const result = normalizeResult(await screen.render(view, ctx));
     clearTimeout(grace);
+    // A skeleton that has just appeared stays a moment longer, so it never
+    // flashes for a frame before the content (lib/motion.js).
+    const hold = skeletonShown ? skeletonHold(skeletonAt, performance.now()) : 0;
+    if (hold) await new Promise((resolve) => setTimeout(resolve, hold));
     progress.done();
     if (controller.signal.aborted) {
       result.cleanup?.();
@@ -620,7 +627,9 @@ async function render({ soft = false } = {}) {
     const animate = !soft && !state.firstRender && !skeletonShown && !reducedMotion() && !keyboardDriven();
     // An in-place refresh must not replay entrance animations.
     if (soft) view.classList.add('view--static');
-    await swapView(main, view, { animate, dir, fade: skeletonShown && !reducedMotion() });
+    // Skeleton to content is a plain cross-fade, kept under reduced motion
+    // (opacity only, nothing travels).
+    await swapView(main, view, { animate, dir, fade: skeletonShown });
     try {
       performance.measure?.(`screen:${route.name}`, markStart);
       performance.clearMarks?.(markStart);

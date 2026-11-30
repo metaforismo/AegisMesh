@@ -2,7 +2,8 @@
 // connection, and the panel (a native popover on desktop, full screen on
 // phones; ui/notify-panel.js, loaded on first open).
 //
-// Quiet by design. The badge changes number without moving or flashing;
+// Quiet by design. The badge changes number in place, without moving or
+// flashing (it only fades in when the count goes from none to some);
 // arrivals are announced to assistive tech once per quiet spell, never per
 // item; the only toast is one subtle notice for a critical item while the
 // tab is visible, at most once a minute, unless the operator turned it off.
@@ -14,6 +15,7 @@ import { createLiveStream } from '../lib/stream.js';
 import { isMissingEndpoint } from '../lib/insight.js';
 import { icon } from './icons.js';
 import { toast } from './components.js';
+import { popoverOrigin } from '../lib/motion.js';
 
 export const FIRST_PAGE = 30;
 export const POLL_MS = 60000;
@@ -179,12 +181,16 @@ export function createBell({
     if (!wide()) {
       panel.style.top = '';
       panel.style.right = '';
+      panel.style.transformOrigin = '';
       return;
     }
     const r = button.getBoundingClientRect();
     const vw = globalThis.document.documentElement.clientWidth;
+    const right = Math.max(8, Math.round(vw - r.right));
     panel.style.top = `${Math.round(r.bottom + 6)}px`;
-    panel.style.right = `${Math.max(8, Math.round(vw - r.right))}px`;
+    panel.style.right = `${right}px`;
+    // It grows out of the bell (components.css, .menu).
+    panel.style.transformOrigin = popoverOrigin({ anchor: 'right', edge: vw - right, center: (r.left + r.right) / 2 });
   });
   panel.addEventListener('toggle', async (e) => {
     const open = e.newState === 'open';

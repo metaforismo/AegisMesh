@@ -42,15 +42,16 @@
 
 .btn .icon { width: var(--icon-sm); height: var(--icon-sm); margin-inline: -1px; }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .btn:hover { background: var(--color-surface-2); color: var(--color-ink); }
   .btn--primary:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); color: var(--color-accent-ink); }
   .btn--ghost:hover { background: var(--color-surface-3); color: var(--color-ink); }
   .btn--danger:hover { background: var(--color-danger-soft); color: var(--color-danger); }
 }
 
-/* Press feedback: the control visibly gives a little. */
-.btn:active:not([disabled]):not([aria-disabled="true"]) { transform: scale(0.97); }
+/* Press feedback: the control visibly gives a little. The full set of
+   pressables is in "Press feedback" below. */
+.btn:active:not([disabled]):not([aria-disabled="true"]) { transform: scale(var(--press-scale)); }
 
 .btn--primary {
   background: var(--color-accent);
@@ -115,7 +116,7 @@
   transition: color var(--duration-instant) var(--ease-color);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .segmented button:hover { color: var(--color-ink); }
 }
 
@@ -339,6 +340,25 @@
   word-break: break-word;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+  /* Right-to-left evidence keeps its own order without reordering the
+     interface text around it. */
+  unicode-bidi: isolate;
+}
+
+/* A direction control from the received bytes, drawn as a token (see
+   evidenceRuns in ui/components.js) so it cannot reorder what follows. */
+.evidence__ctl {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 2px;
+  border: var(--border-width) dashed currentColor;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-sans);
+  font-size: 0.72em;
+  font-weight: var(--weight-semibold);
+  line-height: 1.2;
+  vertical-align: 0.1em;
+  opacity: 0.8;
 }
 
 .evidence--block {
@@ -413,11 +433,11 @@
   transition: background-color var(--duration-instant) var(--ease-color), color var(--duration-instant) var(--ease-color), transform var(--duration-instant) var(--ease-out);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .copy:hover { background: var(--color-surface-3); color: var(--color-ink); }
 }
 
-.copy:active { transform: scale(0.92); }
+.copy:active { transform: scale(var(--press-scale-sm)); }
 
 .copy .icon {
   grid-area: 1 / 1;
@@ -578,10 +598,10 @@
 .spark--correlation_signal { color: var(--class-signal); }
 
 /* Line draws in once on load (clip reveal, compositor-friendly). */
-.spark__draw { animation: reveal-x var(--duration-chart) var(--ease-out) both; animation-delay: 120ms; }
+.spark__draw { animation: reveal-x var(--duration-chart) var(--ease-out) both; animation-delay: var(--duration-instant); }
 
 @keyframes reveal-x {
-  from { clip-path: inset(0 100% 0 0); }
+  from { clip-path: inset(0 var(--motion-reveal) 0 0); }
   to { clip-path: inset(0 0 0 0); }
 }
 
@@ -625,13 +645,22 @@
 }
 
 /* Hovering or focusing a legend row brings its segment forward. */
-.segshare:has(.segleg__row:hover, .segleg__row:focus-within) .segbar__seg { opacity: 0.3; }
-.segshare:has(.segleg__row--critical:hover, .segleg__row--critical:focus-within) .segbar__seg--critical,
-.segshare:has(.segleg__row--high:hover, .segleg__row--high:focus-within) .segbar__seg--high,
-.segshare:has(.segleg__row--medium:hover, .segleg__row--medium:focus-within) .segbar__seg--medium,
-.segshare:has(.segleg__row--low:hover, .segleg__row--low:focus-within) .segbar__seg--low,
-.segshare:has(.segleg__row--info:hover, .segleg__row--info:focus-within) .segbar__seg--info,
-.segshare:has(.segleg__row--none:hover, .segleg__row--none:focus-within) .segbar__seg--none { opacity: 1; }
+.segshare:has(.segleg__row:focus-within) .segbar__seg { opacity: 0.3; }
+.segshare:has(.segleg__row--critical:focus-within) .segbar__seg--critical,
+.segshare:has(.segleg__row--high:focus-within) .segbar__seg--high,
+.segshare:has(.segleg__row--medium:focus-within) .segbar__seg--medium,
+.segshare:has(.segleg__row--low:focus-within) .segbar__seg--low,
+.segshare:has(.segleg__row--info:focus-within) .segbar__seg--info,
+.segshare:has(.segleg__row--none:focus-within) .segbar__seg--none { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .segshare:has(.segleg__row:hover) .segbar__seg { opacity: 0.3; }
+  .segshare:has(.segleg__row--critical:hover) .segbar__seg--critical,
+  .segshare:has(.segleg__row--high:hover) .segbar__seg--high,
+  .segshare:has(.segleg__row--medium:hover) .segbar__seg--medium,
+  .segshare:has(.segleg__row--low:hover) .segbar__seg--low,
+  .segshare:has(.segleg__row--info:hover) .segbar__seg--info,
+  .segshare:has(.segleg__row--none:hover) .segbar__seg--none { opacity: 1; }
+}
 
 .segshare { display: flex; flex-direction: column; gap: var(--space-4); }
 
@@ -657,7 +686,7 @@
 
 a.segleg__row:focus-visible { outline-offset: 0; }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   a.segleg__row:hover { background: var(--color-surface-2); color: var(--color-ink); }
 }
 
@@ -768,12 +797,12 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .th-sort[data-dir="descending"] .th-sort__mark { opacity: 1; }
 .th-sort[data-dir="ascending"],
 .th-sort[data-dir="descending"] { color: var(--color-ink); }
-@media (hover: hover) { .th-sort:hover { color: var(--color-ink); } .th-sort:hover .th-sort__mark { opacity: 1; } }
+@media (hover: hover) and (pointer: fine) { .th-sort:hover { color: var(--color-ink); } .th-sort:hover .th-sort__mark { opacity: 1; } }
 @media (pointer: coarse), (max-width: 47.99rem) { .th-sort { min-height: 2.75rem; } }
 
 .table tbody tr { transition: background-color var(--duration-instant) var(--ease-color); }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .table tbody tr:hover { background: var(--color-surface-2); }
 }
 
@@ -789,7 +818,9 @@ a.segleg__row:focus-visible { outline-offset: 0; }
   text-decoration: none;
 }
 
-.table a.row-link:hover { color: var(--color-accent); text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) {
+  .table a.row-link:hover { color: var(--color-accent); text-decoration: underline; }
+}
 
 .table .col-summary { width: 100%; min-width: 12rem; max-width: 0; }
 
@@ -814,7 +845,9 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 }
 
 .table .col-summary a { display: block; max-width: 100%; text-decoration: none; }
-.table .col-summary a:hover .evidence { box-shadow: inset 0 0 0 1px var(--color-accent-line); }
+@media (hover: hover) and (pointer: fine) {
+  .table .col-summary a:hover .evidence { box-shadow: inset 0 0 0 1px var(--color-accent-line); }
+}
 
 /* Live rows: a brief accent wash that decays. Background only, a handful of
    rows at a time; instant (no wash) under reduced motion. */
@@ -900,7 +933,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
   cursor: pointer;
 }
 
-.tab:hover { color: var(--color-ink); }
+@media (hover: hover) and (pointer: fine) { .tab:hover { color: var(--color-ink); } }
 
 .tab[aria-selected="true"] {
   border-bottom-color: var(--color-accent);
@@ -1030,7 +1063,9 @@ a.segleg__row:focus-visible { outline-offset: 0; }
   border: 2px solid var(--color-border);
   border-top-color: var(--color-accent);
   border-radius: 50%;
-  animation: spin 0.7s linear infinite;
+  /* Rotation in place is progress, not travel: it keeps turning under
+     reduced motion, the one loop that does. */
+  animation: spin 0.7s var(--ease-linear) infinite;
 }
 
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -1590,7 +1625,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 }
 
 @keyframes bar-rise {
-  from { transform: scaleY(0.02); }
+  from { transform: scaleY(max(0.02, var(--motion-grow))); }
   to { transform: none; }
 }
 
@@ -1722,7 +1757,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
   text-decoration: none;
 }
 
-.brand:hover { color: var(--color-ink); }
+@media (hover: hover) and (pointer: fine) { .brand:hover { color: var(--color-ink); } }
 
 .brand__word { font-family: var(--font-display); font-size: 1.125rem; font-weight: var(--weight-semibold); letter-spacing: -0.012em; }
 /* The mark: a net around a lure, one colour. Clear space: half the mark's height on
@@ -1766,14 +1801,14 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .nav-link__label { flex: 1; min-width: 0; }
 .nav-link__tag { color: var(--color-ink-3); font-size: var(--text-xs); }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .nav-link:hover { background: color-mix(in srgb, var(--color-surface-3) 70%, transparent); color: var(--color-ink); }
   .nav-link:hover .icon { color: var(--color-ink-2); }
+  .nav-link[aria-current="page"]:hover { background: transparent; }
 }
 
 .nav-link[aria-current="page"] { color: var(--color-ink); font-weight: var(--weight-semibold); }
 .nav-link[aria-current="page"] .icon { color: var(--color-ink); }
-.nav-link[aria-current="page"]:hover { background: transparent; }
 
 /* One indicator per nav that slides to the active link: spatial continuity
    for "where am I" when the route changes. Placed in script. It is the
@@ -1788,7 +1823,9 @@ a.segleg__row:focus-visible { outline-offset: 0; }
   height: 2rem;
   opacity: 0;
   pointer-events: none;
-  transition: transform var(--duration-base) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
+  /* It moves while on screen, so ease-in-out; placed without sliding when
+     the route change came from the keyboard (shell.setActive). */
+  transition: transform var(--duration-base) var(--ease-in-out), opacity var(--duration-fast) var(--ease-out);
 }
 
 .nav-indicator.is-placing { transition: none; }
@@ -1821,7 +1858,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
     box-shadow: var(--elev-3);
     transform: translateX(-105%);
     visibility: hidden;
-    transition: transform var(--duration-base) var(--ease-drawer), visibility 0s linear var(--duration-base);
+    transition: transform var(--duration-base) var(--ease-drawer), visibility 0s var(--ease-linear) var(--duration-base);
   }
 
   .shell__nav.is-open { transform: none; visibility: visible; transition: transform var(--duration-slow) var(--ease-drawer), visibility 0s; }
@@ -1871,17 +1908,19 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 
 /* ---- Route content transition ------------------------------------------- */
 /* A short directional slide for the content area only (nav and top bar stay
-   put). View Transitions API when available, a keyframe otherwise. */
+   put), for pointer navigation only. View Transitions API when available, a
+   keyframe otherwise. 100ms out, then 160ms in starting 80ms later: about a
+   quarter of a second in all, and it never holds input (below). */
 
 .view { view-transition-name: view; }
 
-.view--enter { animation: view-in var(--duration-base) var(--ease-out) both; }
+.view--enter { animation: view-in var(--duration-fast) var(--ease-out) both; }
 :root[data-nav-dir="back"] .view--enter { animation-name: view-in-back; }
 
-@keyframes view-in { from { opacity: 0; transform: translateX(10px); } }
-@keyframes view-in-back { from { opacity: 0; transform: translateX(-10px); } }
-@keyframes view-out { to { opacity: 0; transform: translateX(-10px); } }
-@keyframes view-out-back { to { opacity: 0; transform: translateX(10px); } }
+@keyframes view-in { from { opacity: 0; transform: translateX(var(--motion-shift)); } }
+@keyframes view-in-back { from { opacity: 0; transform: translateX(calc(-1 * var(--motion-shift))); } }
+@keyframes view-out { to { opacity: 0; transform: translateX(calc(-1 * var(--motion-shift))); } }
+@keyframes view-out-back { to { opacity: 0; transform: translateX(var(--motion-shift)); } }
 
 /* In-place refreshes (stale-while-revalidate, after a write) keep entrance
    animations from replaying. */
@@ -1892,21 +1931,34 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; }
 
+/* The snapshot layer would swallow clicks while it plays; the new screen is
+   already in the document underneath, so input goes straight to it and a
+   click during the slide is never lost. */
+::view-transition { pointer-events: none; }
+
 /* Sequential, never a crossfade: the old screen leaves first, then the new
-   one enters, so two screens are never visible at once. The group does not
+   one enters (overlapping by 20ms, so the hand-off reads as one gesture
+   while the old screen is already near-transparent), so two rich screens
+   are never visible at once. The group does not
    morph between the two page heights (that read as a stretched ghost). */
 ::view-transition-group(view) { animation: none; }
 ::view-transition-image-pair(view) { isolation: auto; }
 ::view-transition-old(view) { animation: view-out var(--duration-instant) var(--ease-out) both; mix-blend-mode: normal; }
-::view-transition-new(view) { animation: view-in var(--duration-base) var(--ease-out) var(--duration-instant) both; mix-blend-mode: normal; }
+::view-transition-new(view) { animation: view-in var(--duration-fast) var(--ease-out) calc(var(--duration-instant) * 0.8) both; mix-blend-mode: normal; }
 :root[data-nav-dir="back"]::view-transition-old(view) { animation-name: view-out-back; }
 :root[data-nav-dir="back"]::view-transition-new(view) { animation-name: view-in-back; }
 
 /* ---- Menu (top-bar popover) -------------------------------------------- */
 
 /* A native popover: light dismiss, Esc and the top layer come from the
-   platform. Opened many times a day, so it never animates. Script places it
-   under its button (computed geometry through CSSOM). */
+   platform. Script places it under its button (computed geometry through
+   CSSOM) and sets transform-origin to the button (ui/motion.js), so it grows
+   out of what opened it: 160ms in from scale(0.97), 100ms out, opacity and
+   transform only. A transition on :popover-open with display and overlay
+   discrete, so a second click mid-way reverses it instead of waiting. Menus
+   are opened from a button, never from a shortcut; the command palette (a
+   shortcut, many times a day) stays instant. The tips and the bell's panel
+   share this rule. */
 .menu {
   position: fixed;
   inset: auto;
@@ -1919,6 +1971,24 @@ a.segleg__row:focus-visible { outline-offset: 0; }
   box-shadow: var(--elev-2), var(--highlight);
   color: var(--color-ink);
   font-size: var(--text-sm);
+  opacity: 0;
+  transform: scale(var(--motion-scale-in));
+  transform-origin: top right;
+  transition:
+    opacity var(--duration-instant) var(--ease-out),
+    transform var(--duration-instant) var(--ease-out),
+    overlay var(--duration-instant) allow-discrete,
+    display var(--duration-instant) allow-discrete;
+}
+
+.menu:popover-open {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--duration-fast);
+}
+
+@starting-style {
+  .menu:popover-open { opacity: 0; transform: scale(var(--motion-scale-in)); }
 }
 
 .menu:focus { outline: none; }
@@ -1943,7 +2013,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 
 .menu__item:focus-visible { outline-offset: -2px; }
 .menu__item[aria-current="true"] { background: var(--color-surface-3); color: var(--color-ink); box-shadow: inset 1px 0 0 var(--color-accent); cursor: default; }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .menu__item:not([aria-current="true"]):hover { background: var(--color-surface-3); }
 }
 
@@ -2044,7 +2114,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
   transition: color var(--duration-instant) var(--ease-color), text-decoration-color var(--duration-instant) var(--ease-color);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   a.brief__clause:hover { color: var(--color-accent); text-decoration-color: currentColor; }
 }
 
@@ -2098,7 +2168,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 /* A larger invisible hit area than the 20px glyph. */
 .help-tip::after { content: ""; position: absolute; inset: -6px; }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .help-tip:hover { background: var(--color-surface-3); color: var(--color-accent); }
 }
 
@@ -2145,7 +2215,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
   transition: background-color var(--duration-instant) var(--ease-color), color var(--duration-instant) var(--ease-color);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .fchip__remove:hover { background: var(--color-surface); color: var(--color-ink); }
 }
 
@@ -2167,12 +2237,12 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 
 .cell-filter .icon { width: var(--icon-xs); height: var(--icon-xs); }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .table tbody tr:hover .cell-filter { opacity: 1; }
   .cell-filter:hover { background: var(--color-accent-soft); color: var(--color-accent); }
 }
 
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .cell-filter { display: none; }
 }
 
@@ -2202,7 +2272,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 }
 
 .cadence__col.is-peak .cadence__fill { opacity: 1; }
-@keyframes rise { from { transform: scaleY(0); } }
+@keyframes rise { from { transform: scaleY(var(--motion-grow)); } }
 
 .cadence__count { font-size: var(--text-sm); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; text-align: center; }
 .cadence__label { overflow: hidden; color: var(--color-ink-3); font-size: var(--text-2xs); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
@@ -2233,7 +2303,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 
 /* Values that double as click-to-filter links (Events table). */
 .cell-link { color: inherit; text-decoration: none; border-radius: var(--radius-xs); }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .cell-link:hover { outline: 1px solid var(--color-accent-line); outline-offset: 1px; }
   .cell-link:hover code, .cell-link:hover .chip { color: var(--color-accent); }
 }
@@ -2264,7 +2334,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .chip--fw code { font-size: var(--text-2xs); color: var(--color-ink); }
 .chip__name { color: var(--color-ink-2); }
 .fw-link { text-decoration: none; border-radius: var(--radius-xs); }
-@media (hover: hover) { .fw-link:hover .chip { border-color: var(--color-accent-line); color: var(--color-accent); } }
+@media (hover: hover) and (pointer: fine) { .fw-link:hover .chip { border-color: var(--color-accent-line); color: var(--color-accent); } }
 
 /* ---- Stages ------------------------------------------------------------------ */
 /* A word plus a shape per stage; tints are secondary. */
@@ -2306,7 +2376,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
   transition: background-color var(--duration-instant) var(--ease-color);
 }
 .story__event::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(7.75rem + 0.75rem - 0.5px); width: 1px; background: var(--color-border); }
-@media (hover: hover) { .story__event:hover { background: var(--color-surface-2); } }
+@media (hover: hover) and (pointer: fine) { .story__event:hover { background: var(--color-surface-2); } }
 .story__event.is-open { background: var(--color-surface-3); box-shadow: inset 1px 0 0 var(--color-accent); }
 .story__when { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; padding-right: var(--space-2); font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--color-ink-2); font-variant-numeric: tabular-nums; }
 .story__gap { color: var(--color-ink-3); }
@@ -2316,7 +2386,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .story__body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; padding-left: var(--space-2); }
 .story__summary { display: block; min-width: 0; text-decoration: none; }
 .story__summary .evidence { display: inline; overflow-wrap: anywhere; }
-@media (hover: hover) { .story__summary:hover .evidence { box-shadow: inset 0 0 0 1px var(--color-accent-line); } }
+@media (hover: hover) and (pointer: fine) { .story__summary:hover .evidence { box-shadow: inset 0 0 0 1px var(--color-accent-line); } }
 .story__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--text-xs); }
 .story__event--signal .story__summary .evidence { font-style: normal; }
 .story__phase {
@@ -2373,7 +2443,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 }
 .tcell--observed { box-shadow: inset 3px 0 0 var(--color-accent); }
 .tcell--quiet { border-style: dashed; border-color: var(--color-border-strong); background: transparent; color: var(--color-ink-2); }
-@media (hover: hover) { a.tcell:hover { border-color: var(--color-accent-line); background: var(--color-surface-2); } }
+@media (hover: hover) and (pointer: fine) { a.tcell:hover { border-color: var(--color-accent-line); background: var(--color-surface-2); } }
 .tcell.is-target { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .tcell__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
 .tcell__id { font-size: var(--text-xs); color: inherit; }
@@ -2433,13 +2503,12 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .mesh__node { fill: var(--color-surface); stroke: var(--color-ink-3); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .mesh__node--active { stroke: var(--color-accent); fill: var(--color-accent-soft); }
 .mesh__node--quiet { stroke-dasharray: 2 2; }
-.mesh__pulse { fill: none; stroke: var(--color-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; animation: mesh-pulse 2.6s var(--ease-out) infinite; }
+.mesh__pulse { fill: none; stroke: var(--color-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; opacity: 0.45; animation: mesh-pulse 2.6s var(--ease-out) var(--motion-loop); }
 @keyframes mesh-pulse { from { opacity: 0.6; transform: scale(1); } 70%, to { opacity: 0; transform: scale(2.2); } }
-@media (prefers-reduced-motion: reduce) { .mesh__pulse { animation: none; opacity: 0.45; } }
 .mesh__label { fill: var(--color-ink); font-family: var(--font-mono); font-size: 11px; }
 .mesh__count { fill: var(--color-ink-3); font-family: var(--font-sans); font-size: 11px; font-variant-numeric: tabular-nums; }
 .mesh a:focus-visible .mesh__node { stroke: var(--color-focus); stroke-width: 3; }
-@media (hover: hover) { .mesh a:hover .mesh__node { stroke: var(--color-accent); } .mesh a:hover .mesh__label { fill: var(--color-accent); } }
+@media (hover: hover) and (pointer: fine) { .mesh a:hover .mesh__node { stroke: var(--color-accent); } .mesh a:hover .mesh__label { fill: var(--color-accent); } }
 
 /* ---- Tempo ribbon (session) ---------------------------------------------- */
 /* Every event on one axis with compressed gaps and phase bands underneath.
@@ -2525,7 +2594,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .crumbs__item { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .crumbs__item + .crumbs__item::before { content: "/"; color: var(--color-border-strong); }
 .crumbs a { color: var(--color-ink-3); text-decoration: none; text-underline-offset: 2px; }
-.crumbs a:hover { color: var(--color-accent); text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) { .crumbs a:hover { color: var(--color-accent); text-decoration: underline; } }
 .crumbs .evidence { font-size: var(--text-2xs); }
 .crumbs__here { color: var(--color-ink-2); }
 
@@ -2632,7 +2701,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .score__who { position: sticky; left: 0; z-index: 1; padding: var(--space-2) var(--space-3) var(--space-2) 0 !important; text-align: left !important; background: var(--color-surface); font-weight: var(--weight-regular); box-shadow: inset -1px 0 0 var(--color-border); }
 .score__who .evidence { max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
 .score__src { text-decoration: none; }
-.score__src:hover .evidence { box-shadow: inset 0 0 0 1px var(--color-accent-line); }
+@media (hover: hover) and (pointer: fine) { .score__src:hover .evidence { box-shadow: inset 0 0 0 1px var(--color-accent-line); } }
 .score__when { display: block; margin-top: 2px; color: var(--color-ink-3); font-size: var(--text-2xs); white-space: nowrap; }
 .score__lane + .score__lane > * { border-top: var(--border-width) solid color-mix(in srgb, var(--color-border) 60%, transparent); }
 .score__cell { position: relative; height: 3.25rem; }
@@ -2656,7 +2725,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .score-legend__mark .score__mark { margin: 0; }
 .score-legend__mark.score__cell--absent .score__mark { margin: 0; }
 .score-legend__band { display: inline-block; width: 14px; height: 12px; border-radius: 2px; background: color-mix(in srgb, var(--color-accent) 12%, transparent); border: 1px solid var(--color-accent-line); }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .score__lane:hover > td, .score__lane:hover > th { background-color: color-mix(in srgb, var(--color-surface-2) 70%, transparent); }
   .score__lane:hover > th { background-color: var(--color-surface-2); }
 }
@@ -2674,7 +2743,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 
 /* A session's campaign membership, in a table cell. */
 .campaign-mark { display: inline-flex; align-items: center; gap: 3px; color: var(--color-accent); font-size: var(--text-2xs); font-weight: var(--weight-medium); text-decoration: none; }
-.campaign-mark:hover { text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) { .campaign-mark:hover { text-decoration: underline; } }
 @media (max-width: 45rem) {
   .score__corner { min-width: 7.5rem; }
   .score__who .evidence { max-width: 7rem; }
@@ -2717,7 +2786,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .choice:has(.choice__input:checked) .choice__label { background-image: linear-gradient(var(--color-accent), var(--color-accent)); }
 .choice:has(.choice__input:focus-visible) { outline: var(--focus-width) solid var(--color-focus); outline-offset: 2px; border-radius: var(--radius-xs); }
 .choice:has(.choice__input:disabled) { opacity: 0.55; cursor: not-allowed; }
-@media (hover: hover) { .choice:hover { color: var(--color-ink); } }
+@media (hover: hover) and (pointer: fine) { .choice:hover { color: var(--color-ink); } }
 
 .checkset { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
 .checkset > legend { margin-bottom: var(--space-1); padding: 0; }
@@ -2891,7 +2960,7 @@ a.segleg__row:focus-visible { outline-offset: 0; }
 .perm--high { box-shadow: inset 2px 0 0 var(--color-warn); }
 .perm__row { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
 label.perm__row { cursor: pointer; }
-@media (hover: hover) { label.perm__row:hover { background: var(--color-surface-2); } }
+@media (hover: hover) and (pointer: fine) { label.perm__row:hover { background: var(--color-surface-2); } }
 .perm__row input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--color-accent); }
 .perm__state { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--color-ink-3); }
 .perm--on .perm__state { color: var(--color-ok); }
@@ -2946,7 +3015,10 @@ label.perm__row { cursor: pointer; }
 /* ---- Notifications (round 8) -------------------------------------------- */
 /* The bell: a ghost icon button; the unread count is a small tabular figure
    on the canvas ink, never a red dot. It changes number in place, with no
-   pulse, bounce or flash. */
+   pulse, bounce or flash (a burst of arrivals must not twitch the top bar);
+   only its appearance, from no unread to some, fades and grows in from the
+   bell's corner (160ms), so a count never pops into existence. Leaving is
+   instant: zero unread is a calm state, not an event. */
 .bell { position: relative; }
 .bell__badge {
   position: absolute;
@@ -2964,11 +3036,17 @@ label.perm__row { cursor: pointer; }
   line-height: 1.125rem;
   text-align: center;
   pointer-events: none;
+  transform-origin: 100% 0;
+  transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+@starting-style {
+  .bell__badge { opacity: 0; transform: scale(var(--motion-scale-pop)); }
 }
 .bell__badge:empty { display: none; }
 
-/* The panel: a native popover under the bell, opened many times a day, so
-   it never animates. Full screen on phones. */
+/* The panel: a native popover under the bell, growing out of it like every
+   menu (160ms in, 100ms out). Full screen on phones, where it rises 6px into
+   place instead of scaling: a sheet, not a bubble. */
 .notify { width: min(26rem, calc(100vw - 1rem)); max-height: min(36rem, calc(100vh - var(--topbar-h, 3.5rem) - 1rem)); padding: 0; display: none; flex-direction: column; overflow: hidden; }
 .notify:popover-open { display: flex; }
 .notify__head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-1) var(--space-4); }
@@ -2983,7 +3061,11 @@ label.perm__row { cursor: pointer; }
 .notify__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3) var(--space-3) var(--space-4); border-top: var(--border-width) solid var(--color-border); font-size: var(--text-xs); }
 .notify__settings { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 2rem; color: var(--color-ink-2); }
 @media (max-width: 44.99rem) {
-  .notify { inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .notify { inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; border: 0; border-radius: 0; transform: translateY(var(--motion-rise)); }
+  .notify:popover-open { transition-duration: var(--duration-base); transition-timing-function: var(--ease-drawer); }
+  @starting-style {
+    .notify:popover-open { transform: translateY(var(--motion-rise)); }
+  }
   .notify__head { padding-top: var(--space-4); }
   .notify__close { width: 2.75rem; min-height: 2.75rem; }
 }
@@ -3006,7 +3088,7 @@ label.perm__row { cursor: pointer; }
 .notify-item__count { font-variant-numeric: tabular-nums; }
 .notify-item__title { color: var(--color-ink-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
 a.notify-item__title { text-decoration: none; }
-a.notify-item__title:hover { text-decoration: underline; text-underline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { a.notify-item__title:hover { text-decoration: underline; text-underline-offset: 2px; } }
 .notify-item.is-unread .notify-item__title { color: var(--color-ink); font-weight: var(--weight-semibold); }
 .notify-item__summary { color: var(--color-ink-2); font-size: var(--text-xs); line-height: var(--leading-snug); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .notify-item__read { margin-top: 2px; }
@@ -3040,7 +3122,7 @@ a.notify-item__title:hover { text-decoration: underline; text-underline-offset: 
 .flow__arrow { display: inline-flex; color: var(--color-ink-3); }
 .flow__step { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2rem; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-ink-3); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); }
 button.flow__step { cursor: pointer; }
-@media (hover: hover) { button.flow__step:not(.is-current):hover { background: var(--color-surface-3); color: var(--color-ink); } }
+@media (hover: hover) and (pointer: fine) { button.flow__step:not(.is-current):hover { background: var(--color-surface-3); color: var(--color-ink); } }
 .flow__num { display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; border: var(--border-width) solid currentColor; border-radius: 50%; font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 .flow__label { padding-bottom: 2px; background: linear-gradient(transparent, transparent) no-repeat 0 100% / 100% 1px; }
 .flow__step.is-done { color: var(--color-ink-2); }
@@ -3096,3 +3178,68 @@ button.flow__step { cursor: pointer; }
 }
 .dialog__note { display: flex; gap: var(--space-2); align-items: flex-start; margin-top: var(--space-2); color: var(--color-ink-2); font-size: var(--text-sm); }
 .dialog__note .icon { flex: none; margin-top: 2px; color: var(--color-ink-3); }
+
+/* ---- Press feedback ---------------------------------------------------- */
+/* Everything pressable answers on pointer-down, before the click lands.
+   Controls (buttons, toggles, chips, icon buttons) give a little: a scale
+   of --press-scale over 100ms ease-out, released the same way. Rows, list
+   items and nav links do not scale (a wide row shrinking reads as a
+   glitch); they step to --color-press at once and ease back on release.
+   :active also works on touch, where there is no hover. Under reduced
+   motion the scales are 1 and only the tone remains. Keyboard activation
+   (Enter, Space) is never animated beyond this, and j/k movement never.
+   Last in the file, so these transition lists and pressed states win over
+   each component's own. */
+
+.segmented button,
+.th-sort,
+.fchip__remove,
+.help-tip,
+.cell-filter,
+.choice__label,
+.fw-link .chip,
+.token-link {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: var(--duration-instant);
+  transition-timing-function: var(--ease-out);
+}
+
+.segmented button:active,
+.th-sort:active,
+.choice:active .choice__label,
+.fw-link:active .chip,
+.token-link:active { transform: scale(var(--press-scale)); }
+
+.fchip__remove:active,
+.help-tip:active,
+.cell-filter:active { transform: scale(var(--press-scale-sm)); }
+
+.choice__label { display: inline-block; }
+
+.menu__item,
+.palette__item,
+.nav-link,
+.notify-item,
+.story__event,
+a.tcell,
+.flow__step,
+label.perm__row {
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--duration-instant);
+  transition-timing-function: var(--ease-color);
+}
+
+.menu__item:active:not([aria-current="true"]),
+.palette__item:active,
+.nav-link:active,
+.notify-item:active,
+.story__event:active,
+a.tcell:active,
+button.flow__step:active,
+label.perm__row:active,
+.table tbody tr:has([data-row-link]):active {
+  background: var(--color-press);
+  transition-duration: 0ms;
+}
+
+.table tbody tr:has([data-row-link]):active { --row-tint: var(--color-press); }

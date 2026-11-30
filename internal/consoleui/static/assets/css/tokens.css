@@ -82,21 +82,45 @@
   --icon-stroke: 1.5;
 
   /* ---- Motion ---------------------------------------------------------- */
-  /* Durations. UI stays under 300ms; only first-impression and decay
-     timings are longer. All drop to 0 under prefers-reduced-motion. */
-  --duration-instant: 100ms;  /* press feedback, hover color */
-  --duration-fast: 160ms;     /* tooltips, small popovers, toasts out */
-  --duration-base: 220ms;     /* dialogs, drawers, route content */
-  --duration-slow: 300ms;     /* toasts in, larger surfaces */
-  --duration-chart: 420ms;    /* chart entry (one per load) */
-  --duration-decay: 1800ms;   /* live-row highlight fading out */
+  /* The motion system (docs/design-system.md, "Motion"). Every duration,
+     curve, distance and scale an animation uses is one of these tokens, so
+     reduced motion is one switch: the block at the end of this file (and its
+     twin for html[data-reduce-motion]) neutralises the travel tokens and
+     shortens the durations, while base.css keeps transitions to colour and
+     opacity. webtest/motion.test.mjs fails if a keyframe travels without a
+     token or if the two reduced blocks drift. */
+  /* Durations. UI feedback 100-160ms, surfaces up to 300ms; exits use the
+     next step down from their entry. */
+  --duration-instant: 100ms;  /* press feedback, hover colour, every exit of a popover */
+  --duration-fast: 160ms;     /* popovers and menus in, tooltips, toasts out, route content in */
+  --duration-base: 220ms;     /* dialogs and the side panel in, the nav indicator */
+  --duration-slow: 300ms;     /* toasts in, the side panel on phones */
+  --duration-chart: 420ms;    /* chart entry (once per load) */
+  --duration-decay: 1800ms;   /* live-row highlight fading out (colour only) */
   --stagger: 18ms;            /* step between items in an entry wave */
-  /* Easings. Strong ease-out for anything entering or responding; ease-in-out
-     only for things that move while on screen; never ease-in. */
+  /* Easings. Strong ease-out for anything entering, exiting or responding;
+     ease-in-out only for things that move while on screen; the drawer curve
+     for surfaces that slide from an edge; never ease-in. Linear is for
+     progress and rotation only. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-color: ease;
+  --ease-color: cubic-bezier(0.25, 0.1, 0.25, 1); /* the CSS "ease" curve, named so every curve is a token */
+  --ease-linear: linear;
+  /* Travel. Distances and scales an element moves through; all of them are
+     neutral (0 or 1) under reduced motion, so the same rule fades instead. */
+  --motion-shift: 10px;       /* route content sliding in the reading direction */
+  --motion-rise: 6px;         /* cards, the tour, the phone notification sheet */
+  --motion-scale-in: 0.97;    /* dialogs, menus and popovers entering (never from 0) */
+  --motion-scale-pop: 0.75;   /* the bell's count appearing (a small mark needs more) */
+  --motion-grow: 0;           /* chart bars rising from their baseline (scaleY start) */
+  --motion-reveal: 100%;      /* one-shot clip-path reveals (inset from the end) */
+  --motion-loop: infinite;    /* ambient loops (live dot, mesh); 0 stops them */
+  --press-scale: 0.97;        /* buttons and controls while pressed */
+  --press-scale-sm: 0.94;     /* small icon-only controls while pressed */
+  /* Pressed rows and list items: a tone step over whatever surface they
+     sit on, shown at once on pointer-down. */
+  --color-press: color-mix(in srgb, var(--color-ink) 8%, var(--color-surface-3));
 
   /* ---- Layering -------------------------------------------------------- */
   --z-base: 0;
@@ -313,14 +337,45 @@
   }
 }
 
+/* Reduced motion: fewer and gentler, not none. Nothing travels, scales or
+   loops; colour and opacity still change, briefly, so a state change stays
+   legible. The operating system setting and "Always reduce" in Settings,
+   Preferences (html[data-reduce-motion]) set exactly the same values;
+   webtest/motion.test.mjs keeps the two blocks identical. */
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --duration-instant: 0ms;
-    --duration-fast: 0ms;
-    --duration-base: 0ms;
-    --duration-slow: 0ms;
+    --duration-instant: 100ms;
+    --duration-fast: 120ms;
+    --duration-base: 160ms;
+    --duration-slow: 160ms;
     --duration-chart: 0ms;
-    --duration-decay: 0ms;
     --stagger: 0ms;
+    --motion-shift: 0px;
+    --motion-rise: 0px;
+    --motion-scale-in: 1;
+    --motion-scale-pop: 1;
+    --motion-grow: 1;
+    --motion-reveal: 0%;
+    --motion-loop: 0;
+    --press-scale: 1;
+    --press-scale-sm: 1;
   }
+}
+
+:root[data-reduce-motion] {
+  --duration-instant: 100ms;
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --duration-slow: 160ms;
+  --duration-chart: 0ms;
+  --stagger: 0ms;
+  --motion-shift: 0px;
+  --motion-rise: 0px;
+  --motion-scale-in: 1;
+  --motion-scale-pop: 1;
+  --motion-grow: 1;
+  --motion-reveal: 0%;
+  --motion-loop: 0;
+  --press-scale: 1;
+  --press-scale-sm: 1;
 }

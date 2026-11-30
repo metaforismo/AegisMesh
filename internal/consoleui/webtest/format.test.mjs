@@ -90,3 +90,11 @@ test('taxonomy helpers', () => {
   assert.ok(!roleAtLeast('root', 'viewer'));
   assert.equal(classificationMeta('x').glyph, null);
 });
+
+test('bidiRuns: direction controls in evidence become visible markers, text is untouched', async () => {
+  const { bidiRuns } = await import('../static/assets/js/lib/format.js');
+  assert.deepEqual(bidiRuns('invoice‮txt.exe'), [{ text: 'invoice' }, { control: 'RLO', code: 'U+202E' }, { text: 'txt.exe' }]);
+  assert.deepEqual(bidiRuns('עברית مستخدم 🔥'), [{ text: 'עברית مستخدم 🔥' }], 'RTL text itself is not a control');
+  assert.deepEqual(bidiRuns('⁦a⁩'), [{ control: 'LRI', code: 'U+2066' }, { text: 'a' }, { control: 'PDI', code: 'U+2069' }]);
+  assert.deepEqual(bidiRuns(''), []);
+});
