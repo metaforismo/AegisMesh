@@ -31,27 +31,28 @@ export const SCREENS = Object.freeze({
     prefetch: (api, r) => { const w = normalizeWindow(r.query.window); api.overview(w); api.node(); api.sessions(w, '', '', 200); },
   }),
   events: lazy('Events', () => import('./events.js'), {
-    skeleton: 'table',
-    // The drawer's `event` (and its origin, `event_node`) update the open
+    skeleton: 'list',
+    // The pane's `event` (and its origin, `event_node`) update the open
     // screen in place.
     viewIgnore: ['event', 'event_node'],
     prefetch: (api, r) => { api.events(normalizeEventFilters(r.query).filters, '', 50); api.sensors(); api.node(); },
   }),
-  event: lazy('Event', () => import('./event.js')),
+  event: lazy('Event', () => import('./event.js'), { skeleton: 'story' }),
   sources: lazy('Sources', () => import('./sources.js'), {
     skeleton: 'table',
     prefetch: (api, r) => { api.sources(normalizeWindow(r.query.window), r.query.limit === '200' ? 200 : 50); },
   }),
-  source: lazy('Source', () => import('./source.js')),
+  source: lazy('Source', () => import('./source.js'), { skeleton: 'story' }),
   sensors: lazy('Sensors', () => import('./sensors.js'), { skeleton: 'cards', prefetch: (api) => { api.sensors(); api.overview('24h'); api.node(); } }),
   rules: lazy('Rules', () => import('./rules.js'), { skeleton: 'table', prefetch: (api) => { api.rules(); } }),
-  recommendations: lazy('Recommendations', () => import('./recommendations.js'), { skeleton: 'cards' }),
+  recommendations: lazy('Recommendations', () => import('./recommendations.js'), { skeleton: 'list', viewIgnore: ['open'] }),
   node: lazy('Node', () => import('./node.js'), { skeleton: 'kv', prefetch: (api) => { api.node(); } }),
   investigations: lazy('Investigations', () => import('./investigations.js'), {
-    skeleton: 'table',
+    skeleton: 'list',
+    viewIgnore: ['open'],
     prefetch: (api, r) => { api.investigations(normalizeStatus(r.query.status)); },
   }),
-  investigation: lazy('Investigation', () => import('./investigation.js')),
+  investigation: lazy('Investigation', () => import('./investigation.js'), { skeleton: 'story' }),
   // No prefetch: reading the audit trail is itself an audited action, so it
   // is only ever requested when the operator actually opens the page.
   audit: lazy('Audit trail', () => import('./audit.js'), { skeleton: 'table' }),
@@ -90,7 +91,7 @@ export const SCREENS = Object.freeze({
     prefetch: (api, r) => { api.digest(normalizeDigestWindow(r.query.window)); },
   }),
   campaigns: lazy('Campaigns', () => import('./campaigns.js'), {
-    skeleton: 'cards',
+    skeleton: 'rows',
     prefetch: (api) => { api.campaigns(); },
   }),
   campaign: lazy('Campaign', () => import('./campaign.js'), {
@@ -104,7 +105,7 @@ export const SCREENS = Object.freeze({
   settings_account: lazy('Account', () => import('./settings.js'), { skeleton: 'settings' }),
   settings_role: lazy('Role', () => import('./settings.js'), { skeleton: 'settings' }),
   // The inbox: per principal and never cached, so nothing is prefetched.
-  inbox: lazy('Inbox', () => import('./inbox.js'), { skeleton: 'table' }),
+  inbox: lazy('Inbox', () => import('./inbox.js'), { skeleton: 'list', viewIgnore: ['open'] }),
   posture: lazy('Posture', () => import('./posture.js'), {
     skeleton: 'posture',
     prefetch: (api) => { api.posture(); },

@@ -27,7 +27,7 @@ const funnel = (target, what) => (target ? h('a', { class: 'cell-filter', href: 
 // seeded demo data, so the page can say it once instead of on every row.
 export function eventLog(events, { hrefOf = eventPage, label = 'Events, newest first', origin = 'auto', source = true, filterHref = null, extra = null, onMix = null, days = true } = {}) {
   const withOrigin = origin === 'auto' ? originVisible({ events }) : Boolean(origin);
-  const el = h('ol', { class: ['log', source ? '' : 'log--one'], 'aria-label': label });
+  const el = h('ol', { class: ['log', source ? '' : 'log--one', extra ? 'log--extra' : ''], 'aria-label': label });
   const keys = [];
   const byKey = new Map();
   let seeded = 0;

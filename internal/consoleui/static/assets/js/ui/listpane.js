@@ -111,6 +111,14 @@ export function createListPane(ctx, { rows, pane, load, read, write, pageOf = ()
   return {
     wide, target, mark, refresh, sync, step,
     get shown() { return shown; },
+    // Choose a row by id, the way a key does (the screen decided which).
+    choose(id) {
+      const li = rows().find((x) => idOf(x) === id);
+      if (!li) return;
+      linkOf(li)?.focus({ preventScroll: true });
+      reveal(li);
+      if (wide() && id !== shown) { by = 'keys'; globalThis.location.replace(beside(id)); }
+    },
     // Load the shown row again (its record changed), or forget it.
     reload() { const id = shown; shown = ''; open(id, 'route'); },
     clear() { ctl?.abort(); shown = ''; mark(); },

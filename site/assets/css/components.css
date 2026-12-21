@@ -291,6 +291,8 @@
 .log--one .lrow { grid-template-areas: "t cls what what what" ". . sensor sensor sev"; }
 .lrow__sev { grid-area: sev; justify-self: end; }
 .lrow__rules { display: none; }
+.lrow__extra { position: relative; z-index: 1; grid-area: extra; justify-self: end; }
+.log--one.log--extra .lrow { grid-template-columns: 3.75rem 0.75rem minmax(0, 1fr) auto auto; grid-template-areas: "t cls what what extra" ". . sensor sev extra"; }
 .lrow .cell-filter { position: relative; z-index: 1; flex: none; }
 .lrow.is-open { background: var(--color-accent-soft); }
 .lrow.is-new { animation: row-decay var(--duration-decay) var(--ease-out) both; }
@@ -298,11 +300,13 @@
 @container (min-width: 43rem) {
   .lrow { grid-template-columns: 3.75rem 0.75rem minmax(0, 1fr) 7rem 9rem 5rem; grid-template-areas: "t cls what sensor src sev"; min-height: 2rem; padding-block: 0.25rem; contain-intrinsic-size: auto 2rem; }
   .log--one .lrow { grid-template-columns: 3.75rem 0.75rem minmax(0, 1fr) 9rem 5rem; grid-template-areas: "t cls what sensor sev"; }
+  .log--one.log--extra .lrow { grid-template-columns: 3.75rem 0.75rem minmax(0, 1fr) 9rem 5rem 4rem; grid-template-areas: "t cls what sensor sev extra"; }
   .lrow__sev { justify-self: start; }
 }
 @container (min-width: 62rem) {
   .lrow { grid-template-columns: 3.75rem 0.75rem minmax(0, 1fr) 11rem 11rem 5rem 10rem; grid-template-areas: "t cls what sensor src sev rules"; column-gap: var(--space-3); }
   .log--one .lrow { grid-template-columns: 3.75rem 0.75rem minmax(0, 1fr) 13rem 5rem 10rem; grid-template-areas: "t cls what sensor sev rules"; }
+  .log--one.log--extra .lrow { grid-template-columns: 3.75rem 0.75rem minmax(0, 1fr) 13rem 5rem 10rem 4rem; grid-template-areas: "t cls what sensor sev rules extra"; }
   .lrow__rules { grid-area: rules; display: block; }
   .lrow__node-name { position: static; width: auto; max-width: 8rem; height: auto; clip-path: none; text-overflow: ellipsis; }
 }
