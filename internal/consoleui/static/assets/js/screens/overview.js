@@ -10,10 +10,10 @@ import { h, mount } from '../lib/dom.js';
 import { href, normalizeWindow, DIGEST_WINDOWS } from '../lib/route.js';
 import { severityLabel } from '../lib/taxonomy.js';
 import { formatCount, formatRelative } from '../lib/format.js';
-import { pageHead, aboutData, segmented, sevChip, evidence, barList, link, clsChip, empty } from '../ui/components.js';
+import { pageHead, aboutData, segmented, sevChip, evidence, eventSummary, barList, link, clsChip, empty } from '../ui/components.js';
 import { fieldView, trackGlyph, carryGlyph } from '../ui/track.js';
 import { rankByNode, describeOrigin } from '../lib/origin.js';
-import { fieldAnswer, fieldLead, whatChanged, worthALook, visitReasons, readingOf } from '../lib/visit.js';
+import { fieldAnswer, fieldLead, whatChanged, lookGroups, visitBrief, readingOf } from '../lib/visit.js';
 import { postureCounts, plural } from '../lib/insight.js';
 import { eventHref } from './shared.js';
 
@@ -46,28 +46,30 @@ const capFirst = (segments, on) => (on && segments[0]?.t === 'text' ? [{ ...segm
 
 // ---- Worth a look --------------------------------------------------------------------
 
-function visitRow({ session: s, more }, titles) {
-  const reasons = visitReasons(s, { titles });
+// One visitor inside a group: the group already says why.
+function visitRow(s) {
   return h('li', null, h('a', { class: 'look', href: href('sessions', s.id) },
     trackGlyph(s),
-    h('span', { class: 'look__body' },
-      h('span', { class: 'look__why' }, reasons[0], reasons[1] ? h('span', { class: 'look__also' }, `. ${reasons[1]}`) : null),
-      h('span', { class: 'look__who' }, evidence(s.source, { max: 32 }), h('span', null, more ? `${readingOf(s).phrase}, and ${plural(more, 'more visit')} listed` : readingOf(s).phrase))),
+    h('span', { class: 'look__who' }, evidence(s.source, { max: 32 }), h('span', null, `${readingOf(s).short}, ${visitBrief(s)}`)),
     h('span', { class: 'look__side' }, sevChip(s.max_severity), h('span', { class: 'look__when' }, formatRelative(s.last_seen)))));
 }
 
-function lookSection(sessions, state, ov) {
+function lookSection(sessions, state, ov, total) {
   const titles = Object.fromEntries((Array.isArray(ov.top_rules) ? ov.top_rules : []).filter((r) => typeof r?.rule_id === 'string').map((r) => [r.rule_id, r]));
-  const rows = worthALook(sessions, LISTED);
+  const groups = lookGroups(sessions, { titles });
   const signals = Array.isArray(ov.recent_signals) ? ov.recent_signals : [];
   let body;
-  if (rows.length) body = h('ul', { class: 'looks' }, rows.map((r) => visitRow(r, titles)));
+  if (groups.length) {
+    body = [
+      groups.map((g) => h('section', { class: 'look-group' }, h('h3', null, g.text), h('ul', { class: 'looks' }, g.visits.map(visitRow)))),
+      total > sessions.length ? h('p', { class: 'quiet' }, `From the newest ${formatCount(sessions.length)} of ${formatCount(total)} visits.`) : null];
+  }
   else if (state === 'loading') body = h('div', { class: 'looks looks--wait', 'aria-hidden': 'true' }, Array.from({ length: 4 }, () => h('span', { class: 'skeleton' })));
   else if (signals.length) {
     // No session list on this server: the newest correlation signals are the
     // next best place to start.
     body = h('ul', { class: 'looks' }, signals.slice(0, LISTED).map((s) => h('li', null, h('a', { class: ['look', 'look--event'], href: eventHref(s) },
-      h('span', { class: 'look__body' }, h('span', null, evidence(s.summary, { max: 90 })), clsChip(s.classification)),
+      h('span', { class: 'look__body' }, h('span', null, eventSummary(s, { max: 90 })), clsChip(s.classification)),
       h('span', { class: 'look__side' }, sevChip(s.severity, { none: 'Signal' }), h('span', { class: 'look__when' }, formatRelative(s.time)))))));
   } else body = h('p', { class: 'quiet' }, 'Nothing stands out in this window.');
   return h('section', { class: 'area', 'aria-labelledby': 'look-title' },
@@ -133,7 +135,7 @@ export default {
       ['Events are observations, not incidents', ['Each one is something a decoy recorded. ', h('a', { href: '#/guide?t=classification' }, 'What the three kinds of event mean')]],
       ['Where the counts come from', ['The console’s bounded in-memory index, not every event ever stored. Older evidence stays on disk: ', h('code', null, 'aegismesh inspect'), ' reads it.']],
       ['Where the visits come from', 'Visits are rebuilt from the newest indexed events: consecutive events from one source, split after 30 quiet minutes. A source is an address as recorded; several people can share one, and one person can use several.'],
-      ['Which visits are drawn', 'The most telling first: highest severity, then planted credentials, canaries and rules that fired. A visit that would cover another is left out and counted.'],
+      ['Which visits are drawn', 'All that fit, the most telling first: highest severity, then planted credentials and canaries. A visit that would cover another is left out and counted. The pale band behind each lane counts every event, drawn or not.'],
       history === 'unavailable' && node?.storage?.encrypted === true ? ['Evidence is encrypted at rest', 'The runtime holds no key to read it back, so stored history from before this start cannot be shown.'] : null,
       forwarded ? ['Forwarded evidence', 'This hub also counts events its enrolled nodes forwarded. Forwarding is experimental and best effort: losses are counted per node on the Fleet page, history starts at the hub’s last restart, and each node’s own store remains the authoritative record.'] : null,
     ];
@@ -157,18 +159,20 @@ export default {
     }
 
     const [firstSessions, firstDigest, firstCampaigns, firstPosture] = early || [];
+    const scanOf = (r) => (r?.bounds?.scan_truncated === true ? { scanLimited: true, scanned: Number(r.bounds.scanned_events) || 0 } : { scanLimited: false });
     const listOf = (r) => (Array.isArray(r?.sessions) ? r.sessions : []);
     const sessions = listOf(firstSessions);
     const field = fieldView({
-      sessions, total: firstSessions?.total_matched, lanes: bySensor, buckets, start, end,
-      loading: !early, scanLimited: firstSessions?.bounds?.scan_truncated === true,
+      sessions, total: firstSessions?.total_matched, limit: PAGE * (1 + MORE_PAGES), lanes: bySensor, buckets, start, end,
+      loading: !early, ...scanOf(firstSessions),
       onRange: (range) => ctx.navigate(href('events', range)),
       tools: narrow ? aboutData(about.filter(Boolean), { label: 'About' }) : null,
     });
 
+    let grandTotal = Number(firstSessions?.total_matched) || sessions.length;
     const lookSlot = h('div');
     const changeSlot = h('div');
-    const paintLook = (list, state) => mount(lookSlot, lookSection(list, state, ov));
+    const paintLook = (list, state) => mount(lookSlot, lookSection(list, state, ov, grandTotal));
     const paintChange = (digest, campaigns, posture) => {
       const pc = posture && Array.isArray(posture.checks) ? postureCounts(posture) : null;
       const open = [
@@ -204,7 +208,8 @@ export default {
     if (!early) {
       sessionsP.then((r) => {
         if (ctx.signal.aborted) return;
-        field.add(listOf(r), { total: Number(r?.total_matched) || 0, scanLimited: r?.bounds?.scan_truncated === true });
+        grandTotal = Number(r?.total_matched) || listOf(r).length;
+        field.add(listOf(r), { total: Number(r?.total_matched) || 0, ...scanOf(r) });
         paintLook(listOf(r), 'ready');
       });
       Promise.all([digestP, campaignsP, postureP]).then((r) => { if (!ctx.signal.aborted) paintChange(...r); });

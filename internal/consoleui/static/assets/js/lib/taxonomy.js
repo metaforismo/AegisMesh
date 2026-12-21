@@ -47,6 +47,19 @@ export function classificationMeta(value) {
   return CLASSIFICATION_META[value] ?? { label: 'Unknown classification', glyph: null };
 }
 
+// The correlation engine writes its signals as if it were a sensor (id
+// "correlate", kind "correlation"), so it appears wherever a response lists
+// sensors or kinds. Nobody can touch it: it is never a lane, a surface or a
+// decoy count.
+const ENGINE = Object.freeze({ id: 'correlate', kind: 'correlation' });
+export const isDecoyKind = (kind) => typeof kind === 'string' && kind !== '' && kind !== ENGINE.kind;
+export const surfacesOf = (s) => (Array.isArray(s?.sensor_kinds) ? s.sensor_kinds : []).filter(isDecoyKind);
+// An operator may name a decoy "correlate", so the id alone is not enough.
+export function decoysOf(s) {
+  const ids = Array.isArray(s?.sensors) ? s.sensors : [];
+  return Array.isArray(s?.sensor_kinds) && s.sensor_kinds.includes(ENGINE.kind) ? ids.filter((id) => id !== ENGINE.id) : ids;
+}
+
 export const SENSOR_KINDS = Object.freeze(['http', 'tcp', 'ssh', 'mcp']);
 export const SENSOR_STATES = Object.freeze(['running', 'failed', 'stopped']);
 export const INVESTIGATION_STATUSES = Object.freeze(['open', 'monitoring', 'closed']);
