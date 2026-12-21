@@ -11,7 +11,7 @@ import { href, isEventId } from '../lib/route.js';
 import { classificationMeta, isSeverity } from '../lib/taxonomy.js';
 import { dayKey, dayLabel, formatClock, formatDateTime, zoneLabel } from '../lib/format.js';
 import { describeOrigin, eventKey, originQuery, originVisible } from '../lib/origin.js';
-import { evidence, glyph, sevChip } from './components.js';
+import { evidence, eventSummary, glyph, sevChip } from './components.js';
 import { icon } from './icons.js';
 import { ruleChips, syntheticChip } from '../screens/shared.js';
 
@@ -36,7 +36,7 @@ export function eventLog(events, { hrefOf = eventPage, label = 'Events, newest f
     const key = eventKey(ev);
     const cls = classificationMeta(ev.classification);
     const o = withOrigin ? describeOrigin(ev.node) : null;
-    const text = evidence(ev.summary || '(no summary)', { max: 180 });
+    const text = eventSummary(ev, { max: 180 });
     const linked = isEventId(ev.id);
     if (ev.synthetic === true) seeded++;
     const li = h('li', { class: ['lrow', isNew ? 'is-new' : ''], 'data-id': linked ? key : null },

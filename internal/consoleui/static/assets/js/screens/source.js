@@ -143,7 +143,7 @@ export default {
           side('Details', kv([
             ['Canary touches', formatCount(s.canary_invocations)],
             ['Linked by rules', formatCount(s.signals)],
-            ['Decoys', chipList(realSensors(s.sensors), { max: 12 })],
+            ['Decoys', chipList(realSensors(s), { max: 12 })],
             ['First seen', timeEl(s.first_seen)],
             ['Last seen', timeEl(s.last_seen)],
           ])))));

@@ -66,7 +66,7 @@ test('source: an older server without sessions answers with the events; an unkno
 });
 
 test('presence: lanes are decoys while they can be read, else surfaces; the engine is neither', () => {
-  const v = [visit(1, { sensors: ['web', 'correlator'], sensor_kinds: ['http', 'correlation'] }), visit(3, { sensors: ['ssh-decoy', 'web'] })];
+  const v = [visit(1, { sensors: ['web', 'correlate'], sensor_kinds: ['http', 'correlation'] }), visit(3, { sensors: ['ssh-decoy', 'web'] })];
   const L = P.visitsLayout(v, { start: NOW - 86400e3, end: NOW, width: 800 });
   assert.deepEqual(L.lanes.map((l) => [l.key, l.visits]), [['web', 2], ['ssh-decoy', 1]]);
   assert.ok(L.tracks[0].x1 < L.tracks[1].x1, 'in time order');

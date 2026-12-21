@@ -2,6 +2,7 @@
 // source went quiet), so a single line per decoy is enough: the field, seen
 // from the visitor's side. Pure.
 
+import { decoysOf } from './taxonomy.js';
 import { SURFACES, trackHead, trackTexture, trackTone, trackWeight } from './track.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -11,7 +12,8 @@ const r1 = (n) => Math.round(n * 10) / 10;
 // Surfaces and decoys without the correlation engine, which the server lists
 // among them when a rule linked something.
 export const realKinds = (kinds) => SURFACES.filter((k) => arr(kinds).includes(k));
-export const realSensors = (ids) => arr(ids).filter((id) => typeof id === 'string' && id && id !== 'correlator' && id !== 'correlate');
+// `s` is a session or a source summary (which calls its kinds `kinds`).
+export const realSensors = (s) => decoysOf({ sensors: arr(s?.sensors).filter((id) => typeof id === 'string' && id), sensor_kinds: s?.sensor_kinds || s?.kinds });
 
 // Visits as shares of a window (0 to 1), for a strip in a table row.
 export function stripVisits(visits, start, end) {
@@ -28,9 +30,9 @@ export function stripVisits(visits, start, end) {
 // surface; each visit crosses the lanes it touched.
 export function visitsLayout(visits, { start, end, width, gutter = 0, laneHeight = 34, laneGap = 3, maxLanes = 8, pad = 12 } = {}) {
   const list = arr(visits).filter((s) => Number.isFinite(ms(s?.first_seen)) && Number.isFinite(ms(s?.last_seen)));
-  const ids = [...new Set(list.flatMap((s) => realSensors(s.sensors)))];
-  const by = ids.length && ids.length <= maxLanes && list.every((s) => realSensors(s.sensors).length && !s.sensors_truncated) ? 'decoy' : 'surface';
-  const keysOf = (s) => (by === 'decoy' ? realSensors(s.sensors) : realKinds(s.sensor_kinds));
+  const ids = [...new Set(list.flatMap((s) => realSensors(s)))];
+  const by = ids.length && ids.length <= maxLanes && list.every((s) => realSensors(s).length && !s.sensors_truncated) ? 'decoy' : 'surface';
+  const keysOf = (s) => (by === 'decoy' ? realSensors(s) : realKinds(s.sensor_kinds));
   const keys = [...new Set(list.flatMap(keysOf))];
   if (by === 'surface') keys.sort((a, b) => SURFACES.indexOf(a) - SURFACES.indexOf(b));
   else keys.sort((a, b) => list.filter((s) => keysOf(s).includes(b)).length - list.filter((s) => keysOf(s).includes(a)).length || (a < b ? -1 : 1));

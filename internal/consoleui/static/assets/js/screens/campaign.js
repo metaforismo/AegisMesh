@@ -75,13 +75,12 @@ export default {
     }
     // The drawing names its sources; the list is for those it does not reach.
     const drawnSources = new Set(view?.rows ? c.sessions.map((s) => s.source) : []);
-    const kinds = c.sensorKinds.filter((k) => k !== 'correlation');
 
     mount(root,
       pageHead({
         crumbs: [['Campaigns', href('campaigns')], [c.label ? evidence(c.label, { max: 60 }) : 'Campaign', null]],
         title: `${plural(c.sourceCount, 'source')} took the same ${shared ? plural(shared, 'step') : 'route'}`,
-        lead: [sevChip(c.maxSeverity), h('span', null, `${plural(c.sessionCount, 'visit')} on ${surfacesText(kinds)}${span ? `, ${span}` : ''}. Last seen ${formatRelative(c.lastSeen)}.`), h('span', { class: 'page-head__qual' }, ' Similar steps, not proof of one operator.')],
+        lead: [sevChip(c.maxSeverity), h('span', null, `${plural(c.sessionCount, 'visit')} on ${surfacesText(c.sensorKinds)}${span ? `, ${span}` : ''}. Last seen ${formatRelative(c.lastSeen)}.`), h('span', { class: 'page-head__qual' }, ' Similar steps, not proof of one operator.')],
         actions: [investigate, print],
         about: [
           ['What it does not say', 'Shared behaviour is not proof of a shared operator. Public tools and copied playbooks produce identical steps; NAT and relays can make one actor look like many sources. A source key is an address as recorded, not an identity.'],

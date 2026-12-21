@@ -11,7 +11,7 @@ import { addFilterHref } from '../lib/filters.js';
 import { classificationMeta } from '../lib/taxonomy.js';
 import { surfaceName } from '../lib/visit.js';
 import { plural } from '../lib/insight.js';
-import { pageHead, kv, sevChip, clsChip, evidence, seal, chip, toast, labelFor, banner, copyable } from '../ui/components.js';
+import { pageHead, kv, sevChip, clsChip, evidence, seal, chip, eventSummary, toast, labelFor, banner, copyable } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { sessionTrackView, trackKey } from '../ui/track.js';
 import { stageLabel } from '../ui/visit.js';
@@ -156,7 +156,8 @@ export async function renderEventDetail(root, ctx, id, { node = '', inDrawer = f
   const flags = [forwarded ? h('span', { class: 'note' }, 'Forwarded copy, best effort.') : null, s.synthetic === true ? syntheticChip() : null];
 
   const recorded = h('div', { class: 'recorded' },
-    evidence(s.summary || '(no summary)', { block: true }),
+    // A signal's text is the rule's own, with what it quotes as evidence.
+    isSignal ? h('p', { class: 'recorded__rule' }, eventSummary(s)) : evidence(s.summary || '(no summary)', { block: true }),
     integrity.verified ? null : banner('danger', forwarded ? 'Hash mismatch: do not trust this copy' : 'Hash mismatch: do not trust this record', integrity.error ? h('p', null, evidence(integrity.error)) : null));
 
   const tripped = section(heading, isSignal ? 'What fired' : 'What it tripped', null,
