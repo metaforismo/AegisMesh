@@ -627,6 +627,11 @@ a.visit__step { cursor: pointer; }
 .visit__step:focus { outline: none; }
 .visit__step.is-hot .visit__hit { fill: color-mix(in srgb, var(--color-accent) 18%, transparent); rx: 4px; }
 .visit__step:focus-visible .visit__hit { fill: color-mix(in srgb, var(--color-focus) 22%, transparent); stroke: var(--color-focus); stroke-width: 2; rx: 4px; }
+/* One source's visits over a window, in a row. */
+.vstrip { display: block; width: 100%; height: 20px; overflow: hidden; border-radius: 3px; }
+.vstrip__in, .vstrip__mark { overflow: visible; }
+.vstrip__span { stroke: var(--chart-axis); stroke-width: 1; }
+
 /* A campaign's route: solid stops were taken by every visit, rings by some. */
 .rstop { fill: var(--class-interaction); stroke: var(--color-well); stroke-width: 1; }
 .rstop--some { fill: var(--color-well); stroke: var(--class-interaction); stroke-width: 1.75; }
