@@ -15,7 +15,7 @@ export function notFoundInTenant(info) {
   return empty(
     `Not found in tenant ${info.active}`,
     `This session acts in tenant ${info.active} only. The link may point at something in another tenant, which answers exactly like something that does not exist, or the item aged out of the in-memory index.${info.canSwitch ? ' To look elsewhere, switch tenant from the top bar.' : ''}`,
-    link(href('overview'), 'Go to the overview'),
+    link(href('overview'), 'Go to the field'),
     { icon: 'tenant' });
 }
 

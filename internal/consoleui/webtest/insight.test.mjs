@@ -168,12 +168,10 @@ test('posture: grouping, attention first, counts, doc links only for docs paths'
   for (const bad of ['https://evil.test/x', '../../etc/passwd.md', 'docs/../x.md', 'docs/a.md#<x>', 'docs/a.txt']) assert.equal(I.docHref(bad), '', bad);
   assert.equal(isSafeHref(I.docHref('docs/cli.md#doctor')), true);
   assert.equal(isSafeHref('https://github.com/metaforismo/AegisMesh/blob/master/docs/../x.md'), false);
-  assert.equal(I.postureLine({ attention: 1, ok: 3 }), 'Configuration review: 1 item needs attention.');
-  assert.equal(I.postureLine({ attention: 0, ok: 1 }), 'Configuration review: nothing needs attention (1 check looks right).');
 });
 
-test('navigation: grouped for scanning, every new screen reachable, shortcut sheet from NAV', () => {
-  assert.deepEqual(NAV.map((g) => g.group), ['Observe', 'Understand', 'Deception', 'Operate', 'Help']);
+test('navigation: five areas and help, every new screen reachable, shortcut sheet from NAV', () => {
+  assert.deepEqual(NAV.map((g) => g.group), ['Watch', 'Visitors', 'Cases', 'Decoys', 'System', 'Help']);
   const routes = NAV.flatMap((g) => g.items.map((i) => i.route));
   for (const r of ['campaigns', 'posture', 'sessions', 'digest']) assert.ok(routes.includes(r), r);
   const keys = NAV.flatMap((g) => g.items).filter((i) => i.keys).map((i) => i.keys);

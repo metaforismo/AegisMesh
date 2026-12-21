@@ -102,7 +102,7 @@ const PREF_ROWS = [
   { key: 'timezone', legend: 'Time zone', options: [['utc', 'UTC'], ['local', 'Local time']],
     hint: 'How every absolute time is printed. UTC matches logs from other machines; local time adds the offset to each time, so a copied time stays unambiguous.' },
   { key: 'default_window', legend: 'Default time window', options: [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days']],
-    hint: 'The window Overview, Sources, Sessions and the catalogs open with when a link names none.' },
+    hint: 'The window the Field, Sources, Sessions and the catalogs open with when a link names none.' },
   { key: 'density', legend: 'Row density', options: [['comfortable', 'Comfortable'], ['compact', 'Compact']],
     hint: 'Compact fits more rows of a table on screen.' },
   { key: 'theme', legend: 'Color theme', options: [['system', 'Match the system'], ['light', 'Light'], ['dark', 'Dark']],

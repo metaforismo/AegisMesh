@@ -290,7 +290,7 @@ const LIST_OF = Object.freeze({
   investigation: ['#/investigations', 'Go to investigations'],
   fleet_node: ['#/fleet', 'Go to the fleet'],
 });
-const OVERVIEW = ['#/overview', 'Go to the overview'];
+const OVERVIEW = ['#/overview', 'Go to the field'];
 
 export function screenFailure(err, { name = '', title = 'This page' } = {}) {
   const parent = LIST_OF[name] || null;

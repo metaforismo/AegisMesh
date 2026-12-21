@@ -15,10 +15,10 @@
 import { createApi, ApiError, screenFailure, describeError } from './lib/api.js';
 import { parseHash, viewKey } from './lib/route.js';
 import { permissionsOf, toCan, ROUTE_PERMS, BUILTIN_PERMS, principalRoleName } from './lib/perms.js';
-import { h, clear } from './lib/dom.js';
+import { h, clear, mount } from './lib/dom.js';
 import { createSwr, abortable } from './lib/swr.js';
 import { chordOf, createSequences, isTypingTarget } from './lib/keys.js';
-import { createShell, applyRail, applyPreferences, setPrefsSink, prefersReducedMotion, cycleTheme, isApple, NAV, setFeature, hasFeature } from './ui/shell.js';
+import { createShell, applyPreferences, setPrefsSink, prefersReducedMotion, cycleTheme, isApple, NAV, setFeature, hasFeature } from './ui/shell.js';
 import { createBell } from './ui/bell.js';
 import { createPrefsStore } from './lib/prefs.js';
 import { isMissingEndpoint } from './lib/insight.js';
@@ -40,8 +40,6 @@ const loadPalette = () => {
 };
 const loadLogin = () => import('./screens/login.js');
 const toggleShortcuts = () => loadPalette().then((m) => m.toggleShortcuts(state.can));
-
-applyRail();
 
 const appRoot = document.getElementById('app');
 const state = {
@@ -161,7 +159,7 @@ function maybeShowBanner() {
 const CACHEABLE = {
   overview: 1, events: 3, event: 2, sources: 2, source: 3, sensors: 0, rules: 0, recommendations: 1,
   node: 0, investigations: 1, investigation: 1, fleet: 0, fleetNodes: 1, fleetNode: 1,
-  sessions: 2, attackSession: 1, coverage: 1, decoys: 1, honeytokens: 1, digest: 1,
+  sessions: 4, attackSession: 1, coverage: 1, decoys: 1, honeytokens: 1, digest: 1,
   campaigns: 0, campaign: 1, posture: 0,
 };
 const CURSOR_ARG = { events: 1, source: 1, sessions: 2 }; // later pages are never cached
@@ -427,7 +425,7 @@ async function switchTenant(target) {
   await render();
   const now = tenantInfo(state.session).active || target;
   const why = {
-    object: ` The page you were on belonged to ${from}, so you are on the overview.`,
+    object: ` The page you were on belonged to ${from}, so you are on the field.`,
     cleared: ` The open event and origin filter belonged to ${from}, so they were cleared.`,
   }[reason] || '';
   toast('ok', `Now in tenant ${now}.${why}`);
@@ -514,7 +512,7 @@ async function render({ soft = false } = {}) {
       if (state.bell !== bell) return;
       setFeature('notifications', on);
     });
-    state.shell = createShell({ session: state.session, meta: state.meta, me: state.me, can: state.can, onLogout: logout, onSearch: openPalette, onSwitchTenant: switchTenant, bell });
+    state.shell = createShell({ session: state.session, meta: state.meta, me: state.me, can: state.can, onLogout: logout, onSearch: openPalette, onShortcuts: toggleShortcuts, onSwitchTenant: switchTenant, bell });
     clear(appRoot);
     appRoot.appendChild(state.shell.root);
     const prefetchFrom = (e) => {
@@ -548,8 +546,9 @@ async function render({ soft = false } = {}) {
   const markStart = `screen-start:${route.name}`;
   performance.mark?.(markStart);
   teardownScreen();
-  shell.setActive(route.name, { instant: keyboardDriven() });
+  shell.setActive(route.name);
   clear(shell.liveSlot);
+  clear(shell.toolSlot);
   document.title = `${screen.title} · AegisMesh`;
 
   const controller = new AbortController();
@@ -558,7 +557,6 @@ async function render({ soft = false } = {}) {
   nav.used = new Set();
   const main = shell.main;
   const keepY = soft ? window.scrollY : 0;
-  drawnWidth = globalThis.innerWidth || drawnWidth;
   const view = h('div', { class: 'view' });
 
   const ctx = {
@@ -575,6 +573,8 @@ async function render({ soft = false } = {}) {
     refreshMeta,
     signal: controller.signal,
     liveSlot: shell.liveSlot,
+    // Page-wide controls (the time window) sit in the second row.
+    tools: (...nodes) => { if (!controller.signal.aborted) mount(shell.toolSlot, nodes); },
     navigate: (target) => { location.hash = target; },
     rerender: () => render({ soft: true }),
     prefs,
@@ -698,21 +698,6 @@ function onKeydown(e) {
   }
 }
 
-// Screens drawn at the viewport's width (the Overview chart) redraw in
-// place after the window changes width by a quarter or more, so a tick
-// drawn for a phone never stretches across a desktop.
-let drawnWidth = globalThis.innerWidth || 0;
-let resizeTimer = 0;
-function onResize() {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    const w = globalThis.innerWidth || 0;
-    if (!drawnWidth || Math.abs(w - drawnWidth) / drawnWidth < 0.25) return;
-    drawnWidth = w;
-    if (state.current?.screen?.redrawOnResize && !document.querySelector('dialog[open]') && !isTypingTarget(document.activeElement)) render({ soft: true });
-  }, 250);
-}
-
 async function boot() {
   const [meta, session] = await Promise.allSettled([rawApi.meta(), rawApi.session()]);
   state.meta = meta.status === 'fulfilled' ? meta.value : null;
@@ -739,7 +724,6 @@ async function boot() {
   document.addEventListener('keydown', () => { lastInput = { kind: 'keyboard', at: performance.now() }; }, true);
   document.addEventListener('pointerdown', () => { lastInput = { kind: 'pointer', at: performance.now() }; }, true);
   window.addEventListener('hashchange', () => render());
-  window.addEventListener('resize', onResize, { passive: true });
   document.addEventListener('keydown', onKeydown);
   render();
 }
