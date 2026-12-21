@@ -247,6 +247,10 @@
 .bar-list__value { color: var(--color-ink); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 @media (hover: hover) and (pointer: fine) { .bar-list__label a:hover { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; } }
 
+/* A share of a limit, beside its number. */
+.meter { display: block; width: min(100%, 12rem); height: 4px; margin-top: var(--space-1); overflow: hidden; border-radius: 2px; background: var(--color-well); }
+.meter__fill { display: block; height: 100%; border-radius: 2px; background: var(--track-quiet); transform-origin: left; }
+
 /* A dark band of steps: gaps by length. */
 .cadence { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; list-style: none; }
 .cadence__col { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: center; font-size: var(--text-xs); }
