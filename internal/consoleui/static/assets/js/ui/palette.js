@@ -342,10 +342,12 @@ export function shortcutGroups(who) {
       [['Shift', '→'], 'On the volume strip: choose the hours the lanes show'],
       [['Enter'], 'Open the visit, or the events in the bucket'],
     ] },
-    { title: 'Events and Sessions lists', keys: [
+    { title: 'Lists', keys: [
       [['j'], 'Next row'],
       [['k'], 'Previous row'],
       [['Enter'], 'Open the row'],
+      [['o'], 'Open the row beside the list as a full page'],
+      [['x'], 'In the inbox: mark as read and go to the next'],
     ] },
     { title: 'Session story', keys: [
       [['j'], 'Next event'],

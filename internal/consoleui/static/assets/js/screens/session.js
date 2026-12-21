@@ -20,7 +20,7 @@ import { keyOfEntry, readingLine, observationList, stepList, stageLabel, surface
 import { downloadActions } from '../ui/downloads.js';
 import { openInvestigationFrom } from '../ui/open-investigation.js';
 import { ruleChips, notFoundInTenant } from './shared.js';
-import { createDrawer } from './events.js';
+import { createDrawer } from '../ui/event-drawer.js';
 import { renderEventDetail } from './event.js';
 import { tenantInfo } from '../lib/tenant.js';
 import { actorProfileView, signalNotes } from '../ui/insight.js';
