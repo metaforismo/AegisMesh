@@ -44,9 +44,14 @@ function profile(v) {
   const roleLabel = principalRoleName(who.role, me?.role_name);
   const src = me ? sourceMeta(me.source) : null;
   const tenants = Array.isArray(who.tenants) ? who.tenants : [];
-  v.hint = 'Read who you are signed in as and what your role allows. Your role and tenants are set by an admin, the config file or the identity provider.';
+  v.title = `Signed in as ${who.name || 'unknown'}, ${roleLabel}`;
+  v.about = [
+    src ? [src.long, src.why] : null,
+    ['Your role', `${rt.can.length ? `${rt.summary} ` : ''}The server checks every request against its current permissions; this page explains them, it does not grant anything. A change takes effect on your next request.`],
+    ['Who can change it', 'Your role and tenants are set by an admin, the config file or the identity provider.'],
+  ].filter(Boolean);
   const account = panel({
-    title: 'Account', primary: true,
+    title: 'Your account',
     actions: helpTip(glossaryEntry('account')),
     body: kv([
       ['Name', who.name || '—'],
@@ -56,19 +61,17 @@ function profile(v) {
       ['Tenants', tenants.length ? h('span', { class: 'chip-row' }, tenants.map((t) => chip(t, { mono: true }))) : '—'],
       ['Active tenant', who.tenant ? h('code', null, who.tenant) : '—'],
       ['Signed in with', authLabel(who.auth_method || 'token')],
-      src ? ['Account source', h('span', { class: 'stack-tight' }, h('span', null, src.long), h('span', { class: 'muted' }, src.why))] : null,
-      me ? ['Created', me.created_at ? timeEl(me.created_at) : h('span', { class: 'muted' }, 'Not recorded (configured in the file)')] : null,
+      src ? ['Comes from', src.long] : null,
+      me ? ['Created', me.created_at ? timeEl(me.created_at) : h('span', { class: 'muted' }, 'Not recorded')] : null,
       me ? ['Last seen', me.last_seen_at ? timeEl(me.last_seen_at, { relative: true }) : '—'] : null,
       ctx.session?.expires_at ? ['This session expires', untilEl(ctx.session.expires_at)] : null,
     ]),
   });
   const rolePanel = Array.isArray(me?.permissions) ? permissionsPanel(me.permissions, roleLabel) : panel({
     title: `What the ${rt.label.toLowerCase()} role can do`,
-    meta: rt.summary,
     body: h('div', { class: 'role-lists' },
       h('div', null, h('p', { class: 'caps' }, 'Can'), h('ul', { class: ['role-list', 'role-list--can'] }, rt.can.map((t) => h('li', null, icon('check', { size: 'sm' }), h('span', null, t))))),
-      rt.cannot.length ? h('div', null, h('p', { class: 'caps' }, 'Cannot'), h('ul', { class: ['role-list', 'role-list--cannot'] }, rt.cannot.map((t) => h('li', null, icon('close', { size: 'sm' }), h('span', null, t))))) : null,
-      h('p', { class: 'muted' }, 'The server checks every request against your role; this list explains it, it does not grant anything.')),
+      rt.cannot.length ? h('div', null, h('p', { class: 'caps' }, 'Cannot'), h('ul', { class: ['role-list', 'role-list--cannot'] }, rt.cannot.map((t) => h('li', null, icon('close', { size: 'sm' }), h('span', null, t))))) : null),
   });
   return h('div', { class: 'stack-lg' },
     v.meMissing ? banner('info', 'This server does not provide account management yet', 'What is shown comes from your sign-in session. Update the server to see your account id, source and history, and to manage sessions and API keys.') : null,
@@ -83,7 +86,7 @@ function permissionsPanel(perms, roleLabel) {
   const groups = groupCatalogue(s.can);
   return panel({
     title: 'What your role allows',
-    meta: `${roleLabel}: ${s.can.length + s.unknown.length} of ${CATALOGUE.length} permissions`,
+    meta: `${s.can.length + s.unknown.length} of ${CATALOGUE.length} permissions`,
     body: h('div', { class: 'stack' },
       h('div', { class: 'perm-plain' }, groups.map((g) => h('div', { class: 'perm-plain__group' },
         h('p', { class: 'caps' }, g.group),
@@ -91,36 +94,30 @@ function permissionsPanel(perms, roleLabel) {
       s.unknown.length ? h('p', { class: 'muted' }, 'Also: ', s.unknown.map((id, i) => [i ? ', ' : '', h('code', null, id)]), ' (permissions this console does not describe yet).') : null,
       s.cannot.length ? h('details', { class: 'perm-plain__not' },
         h('summary', null, `Not included (${s.cannot.length})`),
-        h('ul', { class: ['role-list', 'role-list--cannot'] }, s.cannot.map((p) => h('li', null, icon('close', { size: 'sm' }), h('span', null, p.label))))) : null,
-      h('p', { class: 'muted' }, 'The server checks every request against your role’s current permissions; this list explains them, it does not grant anything. A change to your role takes effect on your next request.')),
+        h('ul', { class: ['role-list', 'role-list--cannot'] }, s.cannot.map((p) => h('li', null, icon('close', { size: 'sm' }), h('span', null, p.label))))) : null),
   });
 }
 
 // ---- Preferences ----------------------------------------------------------------
 
 const PREF_ROWS = [
-  { key: 'timezone', legend: 'Time zone', options: [['utc', 'UTC'], ['local', 'Local time']],
-    hint: 'How every absolute time is printed. UTC matches logs from other machines; local time adds the offset to each time, so a copied time stays unambiguous.' },
-  { key: 'default_window', legend: 'Default time window', options: [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days']],
-    hint: 'The window the Field, Sources, Sessions and the catalogs open with when a link names none.' },
-  { key: 'density', legend: 'Row density', options: [['comfortable', 'Comfortable'], ['compact', 'Compact']],
-    hint: 'Compact fits more rows of a table on screen.' },
-  { key: 'theme', legend: 'Color theme', options: [['system', 'Match the system'], ['light', 'Light'], ['dark', 'Dark']],
-    hint: 'Printing always uses the light palette.' },
-  { key: 'reduce_motion', legend: 'Motion', options: [['system', 'Follow the system'], ['on', 'Always reduce']],
-    hint: 'Reduce turns off view transitions, sliding indicators and other movement, even if the operating system does not ask for it.' },
+  { key: 'timezone', legend: 'Time zone', options: [['utc', 'UTC'], ['local', 'Local time']], hint: 'UTC matches other machines’ logs.' },
+  { key: 'default_window', legend: 'Default time window', options: [['1h', '1 hour'], ['24h', '24 hours'], ['7d', '7 days']] },
+  { key: 'density', legend: 'Row density', options: [['comfortable', 'Comfortable'], ['compact', 'Compact']] },
+  { key: 'theme', legend: 'Color theme', options: [['system', 'Match the system'], ['light', 'Light'], ['dark', 'Dark']] },
+  { key: 'reduce_motion', legend: 'Motion', options: [['system', 'Follow the system'], ['on', 'Always reduce']] },
 ];
 
 function preferences(v) {
   const { ctx } = v;
   const store = ctx.prefs;
-  v.hint = 'Changes apply at once and are saved as you make them.';
+  v.about = [['Where they are kept', 'With your account when the server stores them, so they follow you to any browser; in this browser otherwise. Changes apply at once.'], ['On paper', 'Printing always uses the light palette.']];
   const status = h('p', { class: ['pref-status'], role: 'status', 'aria-live': 'polite' });
   const sourceLine = h('span', null);
   const example = h('span', { class: 'num' });
   const paintSource = () => {
     sourceLine.textContent = store.source() === 'server'
-      ? `${PREF_SOURCES.server}: they follow you to any browser you sign in from.`
+      ? `${PREF_SOURCES.server}.`
       : `${PREF_SOURCES.browser}${v.meMissing ? ': this server does not store preferences yet.' : '.'}`;
     example.textContent = formatDateTime(new Date().toISOString());
   };
@@ -152,7 +149,7 @@ function preferences(v) {
   }));
   paintSource();
   return panel({
-    title: 'Display and time', primary: true,
+    title: 'Display and time',
     meta: sourceLine,
     body: h('div', { class: 'pref-list' }, rows, status),
   });
@@ -207,7 +204,7 @@ export async function revokeSessionFlow(ctx, s, { revoke, after, who = 'your acc
 async function sessions(v) {
   const { ctx } = v;
   if (v.meMissing) return olderServerState();
-  v.hint = 'Revoke a session you do not recognise. Revoking this browser’s session signs you out.';
+  v.about = [['Sessions', 'One ends when it expires, when it is idle too long, or when it is revoked. Revoke any you do not recognise; revoking this browser’s signs you out.']];
   const holder = h('div');
   const load = async () => {
     let res;
@@ -219,6 +216,7 @@ async function sessions(v) {
       return;
     }
     const items = Array.isArray(res?.items) ? res.items : [];
+    v.title ||= items.length === 1 ? 'One active sign-in, this one' : `${items.length} active sign-ins`;
     const others = items.filter((s) => !s.current && isSessionHandle(s.handle));
     const revokeOthers = others.length ? h('button', { class: ['btn', 'btn--danger'], type: 'button' }, 'Sign out all other sessions') : null;
     revokeOthers?.addEventListener('click', async () => {
@@ -238,12 +236,11 @@ async function sessions(v) {
       await load();
     });
     mount(holder, panel({
-      title: 'Your sessions', primary: true, flush: true,
-      meta: `${items.length} signed-in ${items.length === 1 ? 'session' : 'sessions'}. A session ends when it expires, when it is idle too long, or when it is revoked.`,
+      title: 'Your sessions', flush: true,
       actions: revokeOthers,
       body: items.length ? sessionsTable(items, {
         onRevoke: (s) => revokeSessionFlow(ctx, s, { revoke: (handle) => ctx.api.revokeMySession(handle), after: load }),
-      }) : empty('No sessions listed', 'The server lists none for your account, which can happen right after a restart.'),
+      }) : empty('No sessions listed', ''),
     }));
   };
   await load();
@@ -294,14 +291,14 @@ export function createKeyForm({ create, onMinted, owner = '', limits = null }) {
   const labelField = formField({
     label: 'Label',
     control: h('input', { class: 'input', type: 'text', name: 'label', maxlength: 64, autocomplete: 'off', spellcheck: 'false', placeholder: 'for example siem-pull on splunk-hf-01' }),
-    hint: 'Name the script or host that will use the key, so you know what breaks if you revoke it. Never put a secret here.',
+    hint: 'The script or host that will use it. Never put a secret here.',
   });
-  const expiry = choices({ legend: 'Expires after', name: 'expiry', options: lifetimes.presets.map((d) => [String(d), expiryLabel(d)]), value: String(lifetimes.def), hint: 'A key stops working at the end of its lifetime. Shorter is safer; create a new one before it ends.' });
+  const expiry = choices({ legend: 'Expires after', name: 'expiry', options: lifetimes.presets.map((d) => [String(d), expiryLabel(d)]), value: String(lifetimes.def) });
   const submit = h('button', { class: ['btn', 'btn--primary'], type: 'submit' }, icon('plus', { size: 'sm' }), 'Create key');
   const form = h('form', { class: 'form', novalidate: true },
     summary.el,
     h('div', { class: 'form__row' }, labelField.el, expiry.el),
-    h('div', { class: 'form__actions' }, submit, h('span', { class: 'field__hint' }, owner ? `The key acts as ${owner}, with its role and tenants.` : 'The key acts as you, with your role and tenants.')));
+    h('div', { class: 'form__actions' }, submit, h('span', { class: 'field__hint' }, owner ? `The key acts as ${owner}, with its role.` : 'The key acts as you, with your role.')));
   wireForm(form, {
     submit, busyLabel: 'Creating…', summary,
     checks: [{ field: labelField, label: 'Label', validate: () => validateKeyLabel(labelField.control.value) }],
@@ -318,7 +315,7 @@ export function createKeyForm({ create, onMinted, owner = '', limits = null }) {
 async function keys(v) {
   const { ctx, me } = v;
   if (v.meMissing) return olderServerState();
-  v.hint = 'Create a key for a script or integration; it acts as you. Revoke keys you no longer use.';
+  v.about = [['API keys', 'For a script or integration that calls the console API as you. A key stops working at the end of its lifetime; shorter is safer. Name what uses it, so you know what breaks if you revoke it.']];
   if (me && !me.capabilities?.manage_own_keys) {
     return panel({ body: empty('Your account cannot create API keys', me.source === 'oidc'
       ? 'Single sign-on identities are owned by the identity provider, so this server does not let them mint keys. Ask an admin for a managed service account instead.'
@@ -343,9 +340,9 @@ async function keys(v) {
     }
     const items = Array.isArray(res?.items) ? res.items : [];
     mount(listSlot, panel({
-      title: 'Your keys', flush: true, meta: keysLine(items),
+      title: 'Your API keys', flush: true, meta: keysLine(items),
       body: items.length ? keysTable(items, { onRevoke: (k) => revokeKeyFlow(k, { revoke: (id) => ctx.api.revokeMyKey(id), after: load }) })
-        : empty('No API keys yet', 'Create one above when a script or integration needs to call the console API as you.', null, { icon: 'key' }),
+        : empty('No API keys yet', '', null, { icon: 'key' }),
     }));
   };
   const form = createKeyForm({
@@ -361,7 +358,7 @@ async function keys(v) {
   await load();
   return h('div', { class: 'stack-lg' },
     revealSlot,
-    panel({ title: 'Create an API key', primary: true, actions: helpTip(glossaryEntry('apikey')), body: form }),
+    panel({ title: 'Create an API key', actions: helpTip(glossaryEntry('apikey')), body: form }),
     listSlot);
 }
 
@@ -382,7 +379,7 @@ const browserStore = () => {
 // back on screen.
 async function notifications(v) {
   const { ctx } = v;
-  v.hint = 'Changes apply at once. Notices stay in this console; nothing is sent anywhere.';
+  v.about = [['Notifications', 'They stay in this console; nothing is sent anywhere. While this tab is visible, a critical one may show one quiet notice, at most once a minute; everything else only changes the count on the bell.']];
   let current;
   try {
     current = parseNotifyPrefs(await ctx.api.notificationPrefs({ signal: ctx.signal }));
@@ -434,7 +431,7 @@ async function notifications(v) {
   const sev = choices({
     legend: 'Minimum severity', name: 'ntf-min-severity', value: current.min_severity, compact: true,
     options: PREF_SEVERITIES.map((x) => [x, x[0].toUpperCase() + x.slice(1)]),
-    hint: 'Notices below this severity are neither listed nor counted. Assignments, campaigns and posture are medium, findings high or critical. Your account’s notices ignore it.',
+    hint: 'Lower ones are neither listed nor counted. Your account’s own notices ignore this.',
     onChange: (x) => {
       const prev = current.min_severity;
       save({ min_severity: x }, () => sev.set(prev), `Minimum severity: ${x}.`);
@@ -452,17 +449,16 @@ async function notifications(v) {
 
   return h('div', { class: 'stack-lg' },
     panel({
-      title: 'What reaches your inbox', primary: true,
-      meta: 'Saved to your account',
+      title: 'What reaches your inbox',
       body: [h('ul', { class: 'ntoggles' }, rows), h('div', { class: 'ntoggles__sev' }, sev.el), status],
     }),
     panel({
       title: 'On screen',
-      meta: 'Stored in this browser only',
+      meta: 'This browser only',
       body: [
         h('div', { class: 'ntoggle' },
           h('label', { class: 'ntoggle__label', for: toastId }, toastBox, icon('bell', { size: 'sm' }), h('span', { class: 'ntoggle__name' }, 'One notice for critical items')),
-          h('p', { class: 'ntoggle__why', id: `${toastId}-why` }, 'While this tab is visible, a critical notification may show one quiet notice, at most once a minute. Everything else only changes the count on the bell.')),
+          h('p', { class: 'ntoggle__why', id: `${toastId}-why` }, 'At most one a minute, while this tab is visible.')),
         toastStatus,
       ],
     }));

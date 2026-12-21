@@ -35,6 +35,29 @@ export const ADMIN_SECTIONS = Object.freeze([
   { id: 'system', label: 'System', icon: 'node', hint: 'Version, uptime, component health' },
 ]);
 
+// The pages in the navigation. A page shows one or more sections, and every
+// section keeps its own address: #/settings/keys opens "Sign-ins and keys"
+// at API keys. The first section is the page's own address.
+export const PAGES = Object.freeze([
+  { id: 'profile', group: 'You', label: 'Profile', hint: 'Who you are here and what your role allows', sections: ['profile'] },
+  { id: 'preferences', group: 'You', label: 'Preferences', hint: 'Time zone, theme, row density and notifications', sections: ['preferences', 'notifications'] },
+  { id: 'sessions', group: 'You', label: 'Sign-ins and keys', hint: 'Where you are signed in, and your API keys', sections: ['sessions', 'keys'] },
+  { id: 'accounts', group: 'People', label: 'Accounts', hint: 'Who has access, and everyone signed in now', sections: ['accounts', 'active-sessions'] },
+  { id: 'roles', group: 'People', label: 'Roles', hint: 'What each role allows', sections: ['roles'] },
+  { id: 'security', group: 'People', label: 'Sign-in rules', hint: 'Lifetimes, tokens, listener and single sign-on', sections: ['security', 'sso'] },
+  { id: 'console', group: 'Server', label: 'Console', hint: 'Organisation name, sign-in banner, default window', sections: ['console'] },
+  { id: 'data', group: 'Server', label: 'Evidence and detection', hint: 'What is kept, detected, forwarded and exported', sections: ['data', 'detection', 'fleet', 'exports'] },
+  { id: 'history', group: 'Server', label: 'Records', hint: 'Who changed which setting, and the audit file', sections: ['history', 'audit-export'] },
+  { id: 'system', group: 'Server', label: 'System', hint: 'Version and the health of each part', sections: ['system'] },
+]);
+export const pageOf = (section) => PAGES.find((p) => p.sections.includes(section)) || PAGES[0];
+// The pages a principal sees, each with the sections it may open. A page
+// whose first section is closed to them opens at the first that is not.
+export function visiblePages(vis) {
+  const open = new Set([...vis.account, ...vis.admin].map((s) => s.id));
+  return PAGES.map((p) => ({ ...p, sections: p.sections.filter((s) => open.has(s)) })).filter((p) => p.sections.length);
+}
+
 export const SECTION_IDS = Object.freeze([...ACCOUNT_SECTIONS, ...ADMIN_SECTIONS].map((s) => s.id));
 export const isSectionId = (v) => SECTION_IDS.includes(v);
 export const isAdminSection = (v) => ADMIN_SECTIONS.some((s) => s.id === v);

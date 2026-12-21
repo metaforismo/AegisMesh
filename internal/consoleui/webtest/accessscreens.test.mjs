@@ -95,7 +95,8 @@ const submit = async (form) => { form.dispatch('submit', { preventDefault() {} }
 test('roles list: built-in and custom roles with holders, risk summary, create for role managers only', async () => {
   const root = await render(ctx('#/settings/roles'));
   const t = root.textContent;
-  for (const s of ['Viewer', 'Admin', 'Ticket bridge', 'Built in', 'Custom', '2 managed1 configured1 single sign-on', 'Risk summary', 'Held by nobody', 'High risk']) assert.ok(t.includes(s), s);
+  for (const s of ['Viewer', 'Admin', 'Ticket bridge', 'Built in', 'Custom', '2 managed1 configured1 single sign-on', 'High risk']) assert.ok(t.includes(s), s);
+  assert.match(byText(root, 'h1', /./)[0].textContent, /^\d+ roles, \d+ custom$/);
   assert.equal(byText(root, 'a', /Create role/).length, 1);
   const auditor = await render(ctx('#/settings/roles', { me: AUDITOR }));
   assert.equal(byText(auditor, 'a', /Create role/).length, 0, 'reading roles does not offer creating them');
@@ -164,7 +165,7 @@ test('settings: editable rows show the override and its file value; change valid
   const c = ctx('#/settings/security');
   const root = await render(c);
   const t = root.textContent;
-  assert.match(t, /Overrides the config file value 8 hours\./);
+  assert.match(t, /Overrides file value 8 hours\./);
   assert.match(t, /Console/, 'the console source mark');
   assert.match(t, /900 to 86,400 seconds/);
   assert.match(t, /Applies at once/);
@@ -205,12 +206,12 @@ test('settings: a server refusal stays in the form; no permission shows the reas
   assert.match(root.textContent, /Accepted and revoked on Posture/);
   const reader = await render(ctx('#/settings/console', { me: AUDITOR }));
   assert.equal(byText(reader, 'button', /^Change/).length, 0);
-  assert.match(reader.textContent, /marked Editable for people with “Change console settings and accept posture risk”, which your role does not include/);
+  assert.match(reader.textContent, /can be changed here by people with “Change console settings and accept posture risk”, which your role does not include/);
 });
 
 test('settings: editing off explains how to turn it on, with no disabled form', async () => {
   const root = await render(ctx('#/settings/security', { api: { adminSettings: SETTINGS('off') } }));
-  assert.match(root.textContent, /Console editing is off/);
+  assert.match(root.textContent, /console editing is off/);
   assert.match(root.textContent, /settings_editing: console/);
   assert.match(root.textContent, /the config file itself is never written|the file itself is never written/);
   assert.equal(byText(root, 'button', /^Change/).length, 0);
@@ -240,8 +241,9 @@ test('change history: from → to in words, reason, who, filter by key; an older
   assert.match(t, /Night shift\./);
   assert.match(t, /<b>not markup<\/b>/, 'reasons are text');
   assert.match(t, /2 changes, newest first/);
+  assert.match(t, /2 setting changes made here/);
   const filtered = await render(ctx('#/settings/history?key=console.default_window', { api: { settingsHistory: history } }));
-  assert.match(filtered.textContent, /1 change\./);
+  assert.match(filtered.textContent, /1 change, newest first/);
   assert.doesNotMatch(filtered.textContent, /Night shift/);
   const older = await render(ctx('#/settings/history', { api: { settingsHistory: missing() } }));
   assert.match(older.textContent, /does not record setting changes yet/);
