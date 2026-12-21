@@ -166,7 +166,7 @@ const PRESSABLE = [
   '.choice', '.fw-link', '.rule-link', '.source-chip', '.token-link', '.menu__item', '.palette__item', '.notify-item',
   '.area-link', '.nav-link', '.tabbar__link', '.look', '.change-row', '.vrow__link', '.story__event',
   'a.tcell', 'button.flow__step', 'label.perm__row', '.table tbody tr:has([data-row-link])',
-  '.settings-nav__link', '.guide__toc a', '.ccard:has([data-row-link])',
+  '.settings-nav__link', '.guide__toc a', '.ccard:has([data-row-link])', '.rrow__sum',
 ];
 test('every pressable thing has an :active state', () => {
   const selectors = ALL.flatMap((r) => splitTop(r.selector));

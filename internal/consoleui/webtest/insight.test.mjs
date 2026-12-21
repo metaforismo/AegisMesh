@@ -219,12 +219,14 @@ test('posture screen: header disclaims a guarantee, attention first, filter, old
   await posture.render(root, ctx({ posture: async () => POSTURE }));
   const t = text(root);
   assert.match(t, /configuration review, not a security guarantee/);
-  assert.ok(t.indexOf('No honeytokens configured') < t.indexOf('Loopback'), 'attention before areas');
+  assert.ok(t.indexOf('No honeytokens configured') < t.indexOf('Loopback'), 'what to fix comes before the rest');
+  assert.match(all(root, (el) => el.tagName === 'h1')[0].textContent, /^\d+ things? to fix/);
+  assert.equal(all(root, hasClass('pfix')).length, POSTURE.checks.filter((c) => c.status === 'attention').length);
   const links = all(root, (el) => el.tagName === 'a' && String(el.getAttribute('href')).startsWith('https://'));
   assert.deepEqual(links.map((a) => a.getAttribute('href')), ['https://github.com/metaforismo/AegisMesh/blob/master/docs/ai-threat-detection.md#honeytokens', 'https://github.com/metaforismo/AegisMesh/blob/master/docs/configuration.md#sensors']);
   const only = document.createElement('div');
   await posture.render(only, ctx({ posture: async () => POSTURE }, { query: { show: 'attention' } }));
-  assert.equal(all(only, hasClass('parea')).length, 0);
+  assert.equal(all(only, hasClass('pquiet')).length, 0);
   assert.match(text(only), /2 other checks hidden/);
   const old = document.createElement('div');
   await posture.render(old, ctx({ posture: async () => { throw new ApiError(404, 'not_found'); } }));

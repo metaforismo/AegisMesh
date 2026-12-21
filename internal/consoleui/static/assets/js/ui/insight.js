@@ -6,10 +6,9 @@ import { h, svg, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
 import { formatCount } from '../lib/format.js';
 import { formatDurationMs } from '../lib/story.js';
-import { actorProfile, actorMeta, LEANS, automationMix, campaignScore, plural, statusMeta } from '../lib/insight.js';
+import { actorProfile, actorMeta, LEANS, automationMix, campaignScore, plural } from '../lib/insight.js';
 import { evidence, timeEl } from './components.js';
 import { stageTag } from './story.js';
-import { icon } from './icons.js';
 
 // ---- Actor profile ---------------------------------------------------------------
 
@@ -198,13 +197,4 @@ export function scoreShownText(lanes, laneTotal, steps, stepTotal) {
   if (lanes < laneTotal) parts.push(`${formatCount(lanes)} of ${formatCount(laneTotal)} sessions`);
   if (steps < stepTotal) parts.push(`${formatCount(steps)} of ${formatCount(stepTotal)} steps`);
   return parts.length ? `Showing ${parts.join(' and ')}.` : '';
-}
-
-// ---- Posture ---------------------------------------------------------------------------
-
-export function statusChip(status) {
-  const m = statusMeta(status?.key ?? status);
-  return h('span', { class: ['pstatus', `pstatus--${m.mark}`] },
-    h('span', { class: 'pstatus__mark', 'aria-hidden': 'true' }, m.mark === 'ok' ? icon('check', { size: 'xs' }) : m.mark === 'attention' ? '!' : m.mark === 'accepted' ? '–' : 'i'),
-    m.label);
 }

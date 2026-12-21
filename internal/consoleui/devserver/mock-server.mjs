@@ -1838,7 +1838,9 @@ async function serveStatic(req, res, url) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
   const host = req.headers.host || '';
-  if (host !== `${HOST}:${PORT}` && host !== `localhost:${PORT}`) return fail(res, 'invalid_argument', 'host mismatch'); // 421 in production
+  // Any name under .localhost too: it resolves here and has its own cookies,
+  // so several mocks can be signed in to at once.
+  if (host !== `${HOST}:${PORT}` && !new RegExp(`^([a-z0-9-]+\\.)?localhost:${PORT}$`).test(host || '')) return fail(res, 'invalid_argument', 'host mismatch'); // 421 in production
   try {
     if (url.pathname.startsWith('/api/v1/')) return await api(req, res, url);
     if (url.pathname.startsWith('/__site/') && req.method === 'GET') return await serveSite(res, url);

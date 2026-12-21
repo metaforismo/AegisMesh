@@ -73,20 +73,28 @@ export function decoySummary(decoys) {
   };
 }
 
-// The per-decoy figures worth printing: rules for HTTP/TCP, tools and fake
-// files for MCP. A zero is printed where the surface could have them.
-export function decoyFigures(d) {
+// What a decoy pretends to be, in one sentence, from the catalog's own
+// families and counts: "Answers like Ollama, with 9 fixed replies".
+const AI_NAMES = { ollama: 'Ollama', openai_compatible: 'an OpenAI-compatible API', litellm: 'LiteLLM', vllm: 'vLLM' };
+const joinWords = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+export function pretence(d) {
   const n = normalizeDecoy(d);
-  const out = [];
-  if (n.kind === 'http' || n.kind === 'tcp' || n.rules) out.push({ key: 'rules', label: plural(n.rules, 'static rule', 'static rules'), value: n.rules });
-  if (n.kind === 'mcp' || n.tools) out.push({ key: 'tools', label: plural(n.tools, 'tool', 'tools'), value: n.tools });
-  if (n.families.some((f) => f.id === 'mcp_environment') || n.fakeFiles) out.push({ key: 'files', label: plural(n.fakeFiles, 'fake file', 'fake files'), value: n.fakeFiles });
-  return out.filter((f) => f.value !== null);
+  const has = (id) => n.families.some((f) => f.id === id);
+  const ai = n.families.filter((f) => Object.hasOwn(AI_NAMES, f.id)).map((f) => AI_NAMES[f.id]);
+  const some = (v, one, many) => (v ? `${count(v)} ${plural(v, one, many)}` : '');
+  const withs = joinWords([some(n.tools, 'tool', 'tools'), some(n.fakeFiles, 'fake file', 'fake files'), some(n.rules, 'fixed reply', 'fixed replies')].filter(Boolean));
+  const base = ai.length ? `Answers like ${joinWords(ai)}`
+    : has('mcp_environment') ? 'An MCP workspace'
+      : n.kind === 'mcp' || has('mcp') || has('mcp_http') ? 'An MCP server'
+        : { http: 'A web server', ssh: 'An SSH server', tcp: 'A TCP service' }[n.kind] || 'A service';
+  return withs ? `${base}${ai.length ? ', with' : ' with'} ${withs}` : base;
 }
-
-// Share of the busiest decoy's events, 0..1, for a decorative mark beside
-// the printed count.
-export const activityShare = (events, busiest) => (busiest > 0 && isCount(events) ? Math.min(1, events / busiest) : 0);
+// Which picture stands for it (ui/icons.js).
+export function decoyFace(d) {
+  const n = normalizeDecoy(d);
+  if (n.families.some((f) => f.shape === 'ai')) return 'face-ai';
+  return { http: 'face-web', mcp: 'face-mcp', ssh: 'face-ssh' }[n.kind] || 'face-tcp';
+}
 
 // One sentence on what the catalog's activity counts cover.
 export function catalogBoundsNote(bounds, windowText = 'this window') {
