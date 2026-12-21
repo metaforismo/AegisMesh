@@ -8,14 +8,14 @@
 
 import { h, svg, mount } from '../lib/dom.js';
 import { href, isSessionId, isEventId } from '../lib/route.js';
-import { CLASSIFICATIONS, classificationMeta } from '../lib/taxonomy.js';
+import { CLASSIFICATIONS, classificationMeta, surfacesOf } from '../lib/taxonomy.js';
 import { formatClock, formatCount, formatDateTime, formatDurationMs, formatRelative, zoneLabel, timeZone, truncate } from '../lib/format.js';
 import {
   trackDash, railPath, markPath, seedOf, glyphLayout, fieldLanes, fieldRange, fieldLayout, trackOrder, laneRipples, volumeLayout, timeTicks,
-  sessionLayout, roundedPath, campaignLayout, trackWeight, trackTone, trackTexture,
+  sessionLayout, roundedPath, campaignLayout, trackWeight, trackTone, trackTexture, fieldTally, strokeOf, scanFloor,
 } from '../lib/track.js';
 import { bucketRange } from '../lib/chart.js';
-import { readingOf, surfaceName, visitFacts, visitLabel } from '../lib/visit.js';
+import { readingOf, surfaceName, visitFacts, visitLabel, tallyText } from '../lib/visit.js';
 import { evidence, glyph, sevChip, table, timeEl, anchorPopover } from './components.js';
 import { icon } from './icons.js';
 
@@ -44,6 +44,12 @@ const shortClock = (t) => formatClock(isoOf(t)).slice(0, 5);
 
 function mark(cls, x, y, r, className = '') {
   return svg('path', { class: ['tmark', `tmark--${CLASSIFICATIONS.includes(cls) ? cls : 'interaction'}`, className], d: markPath(cls, x, y, r) });
+}
+
+// A visit in a lane of the field: an upright stroke centred on (x, y).
+function strokeAt(x, y, tone, scale = 1) {
+  const [w, hh] = strokeOf(tone, scale);
+  return svg('path', { class: ['tstroke', `tstroke--${tone}`], d: `M${x - w / 2} ${y - hh / 2}h${w}v${hh}h${-w}z` });
 }
 
 function line(d, { tone, texture, weight, className = '' }) {
@@ -79,12 +85,13 @@ const pageWidth = () => {
 export function trackGlyph(s, { width = 72, height = 20 } = {}) {
   const g = glyphLayout(s, { width, height });
   const opts = { tone: g.tone, texture: g.texture, weight: g.weight };
-  const point = g.x2 - g.x1 < 6;
+  const upright = (x) => line(`M${x} ${g.ys[0]}V${g.ys[g.ys.length - 1]}`, { ...opts, weight: 1, texture: 'plain', className: 'tline--stem' });
   return svg('svg', { class: 'tglyph', viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true', focusable: 'false' },
     g.lanes.map((l) => svg('line', { class: 'tglyph__lane', x1: 0, x2: width, y1: l.y, y2: l.y })),
-    g.ys.length > 1 ? line(`M${g.x1} ${g.ys[0]}V${g.ys[g.ys.length - 1]}`, { ...opts, weight: 1, texture: 'plain', className: 'tline--stem' }) : null,
-    point ? null : g.ys.map((y) => line(railPath(g.x1, g.x2, y, { texture: g.texture, seed: seedOf(s?.id), amp: 1 }), opts)),
-    g.ys.map((y) => mark(g.mark, g.x2, y, 2.5)));
+    g.ys.length > 1 ? upright(g.x1) : null,
+    g.ys.length > 1 && g.mark ? upright(g.x2) : null,
+    g.ys.map((y) => line(railPath(g.x1, g.x2, y, { texture: g.texture, seed: seedOf(s?.id), amp: 1 }), opts)),
+    g.mark ? mark(g.mark.cls, g.mark.x, g.mark.y, 3) : null);
 }
 
 // Opening a visit from a row or from the field keeps it in sight: the
@@ -103,31 +110,52 @@ export function carryGlyph(root) {
 
 // ---- How to read it --------------------------------------------------------------------
 
+// The field draws visits; the story and a campaign draw steps. Each has its
+// own key, because a mark means a whole visit in one and an event in the other.
 let keySeq = 0;
-export function trackKey() {
+export function trackKey(scale = 'steps') {
   const id = `track-key-${++keySeq}`;
   const sample = (texture, weight, tone) => svg('svg', { class: 'tkey__line', viewBox: '0 0 44 12', 'aria-hidden': 'true', focusable: 'false' }, line(railPath(2, 42, 6, { texture, seed: 41 }), { texture, weight, tone }));
-  const row = (sampleEl, term, text) => h('li', null, h('span', { class: 'tkey__sample' }, sampleEl), h('span', null, h('strong', null, term), text ? h('span', { class: 'tkey__text' }, text) : null));
-  const btn = h('button', { class: ['btn', 'btn--quiet', 'btn--sm'], type: 'button', popovertarget: id }, icon('help', { size: 'sm' }), 'How to read this');
-  const pop = h('div', { class: ['menu', 'tkey'], id, popover: 'auto', tabindex: '-1', 'aria-label': 'How to read the drawing' },
-    h('p', { class: 'tkey__lead' }, 'Each line is one visit, on the decoys it touched, from its first event to its last. A thin upright joins the decoys one visit touched; the list does not say in which order.'),
-    h('p', { class: 'tkey__head' }, 'What the line looks like: how the visit reads'),
+  const stroke = (severity) => svg('svg', { class: 'tkey__stroke', viewBox: '0 0 12 18', 'aria-hidden': 'true', focusable: 'false' }, strokeAt(6, 9, trackTone(severity)));
+  const row = (sampleEl, text) => h('li', null, h('span', { class: 'tkey__sample' }, sampleEl), h('span', null, text));
+  const head = (text) => h('p', { class: 'tkey__head' }, text);
+  const readings = h('ul', { class: 'tkey__list' },
+    row(sample('plain', 1.5, 'quiet'), 'No clear reading'),
+    row(sample('auto', 1.5, 'quiet'), 'Reads as automated'),
+    row(sample('agent', 1.5, 'quiet'), 'Reads as a possible AI agent'),
+    row(sample('person', 1.5, 'quiet'), 'Reads as a person'));
+  const body = scale === 'field' ? [
+    h('p', { class: 'tkey__lead' }, 'Each visit is a stroke on every decoy it touched. When many come at once the strokes stack up. Point at one to see the upright that joins its decoys; named visits always show theirs.'),
+    head('How tall and heavy: the highest severity'),
+    h('ul', { class: 'tkey__list tkey__list--pairs' },
+      row(stroke('critical'), 'Critical'),
+      row(stroke('high'), 'High'),
+      row(stroke('medium'), 'Medium'),
+      row(stroke(''), 'Low, info or none')),
+    head('The tail, when a visit lasted long enough: how it reads'),
+    readings,
+    head('Around the visits'),
     h('ul', { class: 'tkey__list' },
-      row(sample('plain', 1.5, 'quiet'), 'No clear reading'),
-      row(sample('auto', 1.5, 'quiet'), 'Reads as automated'),
-      row(sample('agent', 1.5, 'quiet'), 'Reads as a possible AI agent'),
-      row(sample('person', 1.5, 'quiet'), 'Reads as a person')),
-    h('p', { class: 'tkey__head' }, 'How heavy it is: the highest severity'),
+      row(glyph('canary_invocation'), 'Touched a canary at some point'),
+      row(h('span', { class: 'tkey__band' }), 'Every event the decoy recorded, drawn visits or not')),
+  ] : [
+    h('p', { class: 'tkey__lead' }, 'Each mark is one recorded step, on the decoy it reached, from left to right in time. The line joins the steps of one visit.'),
+    head('What the line looks like: how the visit reads'),
+    readings,
+    head('How heavy it is: the highest severity'),
     h('ul', { class: 'tkey__list' },
       row(sample('plain', trackWeight(''), 'quiet'), 'None, info or low'),
       row(sample('plain', trackWeight('medium'), 'medium'), 'Medium'),
       row(sample('plain', trackWeight('high'), 'high'), 'High'),
       row(sample('plain', trackWeight('critical'), 'critical'), 'Critical')),
-    h('p', { class: 'tkey__head' }, 'The mark at the end: the most telling thing it did'),
+    head('The marks'),
     h('ul', { class: 'tkey__list' },
-      row(glyph('interaction'), 'Only used a decoy'),
+      row(glyph('interaction'), 'Used a decoy'),
       row(glyph('canary_invocation'), 'Touched a canary'),
-      row(glyph('correlation_signal'), 'Linked across decoys by a rule')),
+      row(glyph('correlation_signal'), 'A rule linked several steps; not a step itself')),
+  ];
+  const btn = h('button', { class: ['btn', 'btn--quiet', 'btn--sm'], type: 'button', popovertarget: id }, icon('help', { size: 'sm' }), 'How to read this');
+  const pop = h('div', { class: ['menu', 'tkey'], id, popover: 'auto', tabindex: '-1', 'aria-label': 'How to read the drawing' }, body,
     h('p', { class: 'tkey__note' }, 'A reading describes pace and rules. It is not a verdict about who is behind a visit. ', h('a', { href: '#/guide?t=automation' }, 'More in the guide')));
   anchorPopover(pop, btn, { align: 'right' });
   return [btn, pop];
@@ -135,6 +163,8 @@ export function trackKey() {
 
 // ---- The field ---------------------------------------------------------------------------
 
+// How near a visit the pointer must be to pick it.
+const REACH_PX = 14;
 const LABEL_CHARS = 22;
 const labelWidth = (s) => Math.min(LABEL_CHARS, Array.from(String(s?.source ?? '')).length) * 7.3 + 12;
 
@@ -149,13 +179,16 @@ function visitCard(s) {
 
 // `lanes`: the overview's by_sensor. `buckets`: the overview's buckets.
 // `more`: the server holds visits that were not listed. onRange({ since,
-// until }) opens the events of one bucket. `tools`: extra controls for the
+// until }) opens the events of one bucket. `limit`: how many visits the
+// caller will list at most once every page is in. `scanned`: how many of the
+// newest events the visits were rebuilt from, when that was not all of them. `tools`: extra controls for the
 // row above the drawing.
-export function fieldView({ sessions, total, lanes: bySensor, buckets, start, end, loading = false, scanLimited = false, onRange, tools = null }) {
+export function fieldView({ sessions, total, limit = Infinity, scanned = 0, lanes: bySensor, buckets, start, end, loading = false, scanLimited = false, onRange, tools = null }) {
   const listed = [...sessions];
   let grandTotal = Number(total) || listed.length;
   const narrow = () => (globalThis.innerWidth || 1200) < 720;
-  let range = fieldRange(listed, start, end);
+  const openRange = () => fieldRange(listed, start, end, { coming: Math.min(grandTotal, limit), floor: scanFloor(buckets, scanned, start) });
+  let range = openRange();
   let layout = null;
   let drawn = false;
   let asTable = false;
@@ -171,7 +204,7 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
   const tableBtn = h('button', { class: ['btn', 'btn--quiet', 'btn--sm'], type: 'button', 'aria-pressed': 'false' }, icon('rows-dense', { size: 'sm' }), 'Table');
   const tableSlot = h('div', { class: 'field__table', hidden: true });
   const el = h('section', { class: 'fieldmap', 'aria-label': 'The field: visits across your decoys over time' },
-    h('div', { class: 'field__bar' }, note, h('div', { class: 'field__tools' }, whole, trackKey(), tableBtn, tools)),
+    h('div', { class: 'field__bar' }, note, h('div', { class: 'field__tools' }, whole, trackKey('field'), tableBtn, tools)),
     plot, tableSlot);
 
   // ---- Notes beside the numbers ----
@@ -183,8 +216,10 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
     }
     const inView = layout ? layout.considered - layout.outside : 0;
     const known = Math.min(...listed.map((s) => Date.parse(s.first_seen)).filter(Number.isFinite));
-    const parts = [range.zoomed && whole.dataset.by === 'hand' ? `${formatCount(shown)} of ${formatCount(inView)} visits in these hours drawn.` : shown === grandTotal ? `All ${formatCount(grandTotal)} visits drawn.` : `${formatCount(shown)} of ${formatCount(grandTotal)} visits drawn, most telling first.`];
-    if (scanLimited && known > start + 60e3) parts.push(`Before ${shortClock(known)} only counts are known.`);
+    const parts = [range.zoomed && whole.dataset.by === 'hand'
+      ? `${formatCount(shown)} of ${formatCount(inView)} visits in these hours drawn.`
+      : tallyText(fieldTally(layout, listed), { total: grandTotal })];
+    if (scanLimited && known > start + (end - start) * 0.02) parts.push(`Before ${shortClock(known)} only counts are known.`);
     note.textContent = parts.join(' ');
   };
 
@@ -205,33 +240,70 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
   const hideCard = () => card.classList.remove('is-shown');
 
   const anchors = [];
+  let hotIndex = -1;
+  const setHot = (i) => {
+    if (i === hotIndex) return;
+    anchors[hotIndex]?.classList.remove('is-hot');
+    hotIndex = i;
+    tracks.classList.toggle('is-active', i >= 0);
+    tags.classList.toggle('is-dim', i >= 0);
+    if (i < 0) { hideCard(); return; }
+    anchors[i].classList.add('is-hot');
+    showCard(layout.tracks[i]);
+  };
+  const grab = svg('a', { class: 'field__grab', tabindex: '-1', 'aria-hidden': 'true' });
+  const nearest = (e) => {
+    const r = tracks.getBoundingClientRect();
+    const mx = (e.clientX - r.left) * ((lastWidth || r.width) / (r.width || 1));
+    const my = (e.clientY - r.top) * ((lastWidth || r.width) / (r.width || 1));
+    let best = -1;
+    let cost = REACH_PX;
+    layout?.tracks.forEach((t, i) => t.rails.forEach((q) => {
+      const d = Math.hypot(Math.max(t.x1 - mx, 0, mx - t.x2), Math.max(0, Math.abs(my - q.y) - (mx > t.x1 + 4 ? 0 : q.h / 2)));
+      if (d < cost) { cost = d; best = i; }
+    }));
+    return { i: best, mx, my };
+  };
+  const follow = (e) => {
+    const { i, mx, my } = nearest(e);
+    const id = layout?.tracks[i]?.session.id;
+    if (isSessionId(id)) grab.setAttribute('href', href('sessions', id)); else grab.removeAttribute('href');
+    const c = grab.firstChild;
+    c?.setAttribute('cx', i < 0 ? -99 : mx);
+    c?.setAttribute('cy', i < 0 ? -99 : my);
+    setHot(i);
+  };
+  // While the volume strip is under the pointer it has the card to itself.
+  const onStrip = (e) => Boolean(e.target.closest?.('.vol'));
+  tracks.addEventListener('pointermove', (e) => { if (onStrip(e)) { if (hotIndex >= 0) setHot(-1); } else follow(e); });
+  tracks.addEventListener('pointerleave', () => setHot(-1));
+  // A tap shows the visit; a second tap opens it.
+  tracks.addEventListener('click', (e) => { if (!onStrip(e) && !e.target.closest?.('a')) follow(e); });
+
   const paintTracks = (list, offset) => {
     list.forEach((t, k) => {
       const i = offset + k;
       const s = t.session;
-      const seed = seedOf(s.id);
-      const ys = t.rails.map((r) => r.y);
       const opts = { tone: t.tone, texture: t.texture, weight: t.weight };
       const body = [
-        ys.map((y) => svg('path', { class: 'thit', d: `M${t.x1 - 4} ${y}H${t.x2 + 6}` })),
-        ys.length > 1 ? line(`M${t.x1} ${Math.min(...ys)}V${Math.max(...ys)}`, { ...opts, tone: 'quiet', weight: 1, texture: 'plain', className: 'tline--stem' }) : null,
-        t.point ? null : ys.map((y) => line(railPath(t.x1, t.x2, y, { texture: t.texture, seed }), opts)),
-        ys.map((y) => mark(t.mark, t.x2, y, t.head)),
+        t.rails.map((r) => svg('path', { class: 'thit', d: `M${t.x1} ${r.y - r.h / 2}V${r.y + r.h / 2}M${t.x1} ${r.y}H${t.x2}` })),
+        line(`M${t.x1} ${t.upright.y1}V${t.upright.y2}`, { ...opts, weight: 1, texture: 'plain', className: 'tline--upright' }),
+        t.long ? t.rails.map((r) => line(railPath(t.x1, t.x2, r.y, { texture: t.texture, seed: seedOf(s.id) }), opts)) : null,
+        t.rails.map((r) => strokeAt(t.x1, r.y, t.tone, layout.scale)),
+        t.mark ? mark(t.mark.cls, t.mark.x, t.mark.y, 3.25) : null,
       ];
+      const cls = ['ttrack', t.label ? 'is-named' : ''];
       const a = isSessionId(s.id)
-        ? svg('a', { class: 'ttrack', href: href('sessions', s.id), tabindex: '-1', 'aria-label': visitLabel(s, { from: formatDateTime(s.first_seen), to: formatDateTime(s.last_seen) }) }, body)
-        : svg('g', { class: 'ttrack' }, body);
-      const on = () => { tracks.classList.add('is-active'); tags.classList.add('is-dim'); a.classList.add('is-hot'); showCard(t); };
-      const off = () => { tracks.classList.remove('is-active'); tags.classList.remove('is-dim'); a.classList.remove('is-hot'); hideCard(); };
-      a.addEventListener('pointerenter', on);
-      a.addEventListener('pointerleave', off);
-      a.addEventListener('focus', on);
-      a.addEventListener('blur', off);
+        ? svg('a', { class: cls, href: href('sessions', s.id), tabindex: '-1', 'aria-label': visitLabel(s, { from: formatDateTime(s.first_seen), to: formatDateTime(s.last_seen) }) }, body)
+        : svg('g', { class: cls }, body);
+      a.addEventListener('focus', () => setHot(i));
+      a.addEventListener('blur', () => setHot(-1));
       a.addEventListener('keydown', (e) => step(e, i));
       anchors[i] = a;
       tracks.appendChild(a);
       if (t.label) tags.appendChild(at(h('span', { class: ['field__tag', `field__tag--${t.tone}`] }, evidence(truncate(s.source, LABEL_CHARS))), { x: t.label.x, y: t.label.y }));
     });
+    tracks.appendChild(grab);
     const order = trackOrder(layout.tracks);
     anchors.forEach((a, i) => a?.setAttribute('tabindex', i === order[order.length - 1] ? '0' : '-1'));
   };
@@ -379,12 +451,13 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
     const gutter = phone ? 0 : 132;
     // The lanes take what the first screen can give them.
     const vh = globalThis.innerHeight || 900;
-    const roomy = phone ? 74 : Math.max(46, Math.min(118, (vh - 440) / Math.max(1, lanes.length) - 3));
+    const roomy = phone ? 78 : Math.max(46, Math.min(118, (vh - 466) / Math.max(1, lanes.length) - 3));
     const laneHeight = Math.round(roomy);
-    const few = listed.length <= 12;
+    const few = listed.length <= 20;
     layout = fieldLayout({
-      sessions: listed, lanes, start: range.start, end: range.end, width, laneHeight, gutter,
-      rowHeight: few ? 11 : 6, foot: phone ? 11 : 12, maxTracks: phone ? 48 : 140, labels: phone ? 3 : few ? 12 : 9, labelWidth,
+      sessions: listed, lanes, start: range.start, end: range.end, width, laneHeight, gutter, inset: phone ? 20 : 0,
+      // Strokes give way a little where there is less room for them.
+      scale: phone ? 0.75 : few ? 1.25 : 1, labels: phone ? 3 : few ? 20 : 9, labelWidth, nameRows: few && !phone ? 2 : 1, nameQuiet: few,
     });
     const L = layout;
     const right = L.plot.x + L.plot.w + 10;
@@ -402,6 +475,9 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
     names.replaceChildren();
     tags.replaceChildren();
     anchors.length = 0;
+    hotIndex = -1;
+    tracks.classList.remove('is-active');
+    tags.classList.remove('is-dim');
     hideCard();
 
     for (const l of L.lanes) base.appendChild(svg('rect', { class: 'field__lane', x: L.plot.x, y: l.y, width: right - L.plot.x, height: l.h, rx: 3 }));
@@ -414,9 +490,9 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
       }
       base.appendChild(svg('text', { class: 'field__tick', x: right, y, 'text-anchor': 'end' }, range.end === end || y > axisY ? 'now' : tickLabel({ t: range.end, step: 0 })));
     };
-    for (const t of ticks) base.appendChild(svg('line', { class: 'field__grid', x1: L.x(t.t), x2: L.x(t.t), y1: 0, y2: L.height }));
+    for (const t of ticks) base.appendChild(svg('line', { class: 'field__grid', x1: L.x(t.t), x2: L.x(t.t), y1: L.top, y2: L.height }));
     const size = buckets.length > 1 ? Date.parse(buckets[1].start) - Date.parse(buckets[0].start) : end - start;
-    laneRipples(L.lanes, { start: range.start, end: range.end, x: L.x, size, height: phone ? 9 : 10 }).forEach((bars) => bars.forEach((b) => base.appendChild(svg('rect', { class: 'field__ripple', x: b.x, y: b.y, width: b.w, height: b.h }))));
+    laneRipples(L.lanes, { start: range.start, end: range.end, x: L.x, size }).forEach((bars) => { if (bars.length) base.appendChild(svg('path', { class: 'field__ripple', d: bars.map((b) => `M${b.x} ${b.y}h${b.w}v${b.h}h${-b.w}z`).join('') })); });
 
     // Lane names are links to that decoy's or surface's events.
     L.lanes.forEach((l) => {
@@ -425,6 +501,11 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
         h(l.by === 'decoy' ? 'code' : 'span', { class: 'field__name-id' }, l.by === 'decoy' ? l.key : surfaceName(l.kind)),
         h('span', { class: 'field__name-sub' }, `${l.by === 'decoy' ? `${surfaceName(l.kind)}, ` : ''}${formatCount(l.events)}${phone ? '' : l.events === 1 ? ' event' : ' events'}`)), { y: l.y, h: l.h }));
     });
+    // Pointing anywhere near a visit is enough: strokes are small. The link
+    // under the pointer is one real link that follows the nearest visit.
+    mount(grab);
+    grab.removeAttribute('href');
+    grab.appendChild(svg('circle', { r: REACH_PX, cx: -99, cy: -99 }));
     names.appendChild(at(h('span', { class: 'field__name field__name--axis' }, h('span', { class: 'field__name-sub' }, 'All events')), { y: volY, h: volH }));
     if (!phone) base.appendChild(svg('text', { class: 'field__tick', x: 0, y: volY + volH + 15 }, `Times in ${zoneLabel(new Date(end))}`));
 
@@ -442,8 +523,8 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
     paintTracks(L.tracks, 0);
     whole.hidden = !range.zoomed;
     whole.textContent = 'Show the whole window';
-    // The one signature moment: tracks draw left to right, once.
-    tracks.classList.toggle('is-drawing', !drawn && L.tracks.length > 0);
+    // The one signature moment: visits and names ink in left to right, once.
+    for (const layer of [tracks, tags]) layer.classList.toggle('is-drawing', !drawn && L.tracks.length > 0);
     if (L.tracks.length) drawn = true;
     paintNote();
   }
@@ -456,7 +537,7 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
         { label: 'Visit', lead: true, className: 'nowrap', sort: (s) => s.source, cell: (s) => h('a', { class: 'visit-link', href: isSessionId(s.id) ? href('sessions', s.id) : '#/sessions', 'data-row-link': '' }, trackGlyph(s), evidence(s.source, { max: 24 })) },
         { label: 'Severity', sort: (s) => trackWeight(s.max_severity), sortFirst: 'desc', cell: (s) => sevChip(s.max_severity) },
         { label: 'Reading', cell: (s) => readingOf(s).short },
-        { label: 'Surfaces', cell: (s) => (s.sensor_kinds || []).map(surfaceName).join(', ') },
+        { label: 'Surfaces', cell: (s) => surfacesOf(s).map(surfaceName).join(', ') },
         { label: 'Events', num: true, sort: (s) => s.event_count, cell: (s) => formatCount(s.event_count) },
         { label: 'First seen', className: 'nowrap', sort: (s) => Date.parse(s.first_seen), sortFirst: 'desc', cell: (s) => timeEl(s.first_seen) },
         { label: 'Last seen', className: 'nowrap', sort: (s) => Date.parse(s.last_seen), sortFirst: 'desc', cell: (s) => timeEl(s.last_seen) },
@@ -484,15 +565,16 @@ export function fieldView({ sessions, total, lanes: bySensor, buckets, start, en
     el,
     // More visits arrived: they take free rows and nothing already drawn
     // moves, unless the lanes were still waiting for a first visit.
-    add(more, { total: nextTotal, scanLimited: limited } = {}) {
+    add(more, { total: nextTotal, scanLimited: limited, scanned: nextScanned } = {}) {
       loading = false;
       if (limited !== undefined) scanLimited = limited;
+      if (nextScanned) scanned = nextScanned;
       if (Number.isFinite(nextTotal)) grandTotal = nextTotal;
       const known = new Set(listed.map((s) => s.id));
       const fresh = more.filter((s) => !known.has(s.id));
       const first = !listed.length;
       listed.push(...fresh);
-      if (first) { range = fieldRange(listed, start, end); draw(lastWidth); return; }
+      if (first) { range = openRange(); draw(lastWidth); return; }
       const offset = layout.tracks.length;
       paintTracks(layout.add(fresh), offset);
       paintNote();

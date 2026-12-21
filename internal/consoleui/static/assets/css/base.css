@@ -3,8 +3,10 @@
 /* B612 (third_party/b612/LICENSE), a Latin subset in two weights. The
    fallback is a local sans scaled to B612's width and line, so text does not
    move when the font arrives. */
-@font-face { font-family: "B612"; src: url("../fonts/b612-regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "B612"; src: url("../fonts/b612-bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+/* B612 draws its parentheses almost as square brackets; at text sizes
+   "(.env)" reads as "[.env]". The range leaves U+0028-0029 to the next face. */
+@font-face { font-family: "B612"; src: url("../fonts/b612-regular.woff2") format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0020-0027, U+002A-2265; }
+@font-face { font-family: "B612"; src: url("../fonts/b612-bold.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0020-0027, U+002A-2265; }
 @font-face { font-family: "B612 fallback"; src: local("Arial"), local("Liberation Sans"), local("Arimo"); font-weight: 400; size-adjust: 110.1%; ascent-override: 87.6%; descent-override: 22.7%; line-gap-override: 0%; unicode-range: U+0020-024F, U+2010-2026; }
 @font-face { font-family: "B612 fallback"; src: local("Arial Bold"), local("Liberation Sans Bold"), local("Arimo Bold"); font-weight: 700; size-adjust: 102.3%; ascent-override: 94.3%; descent-override: 24.4%; line-gap-override: 0%; unicode-range: U+0020-024F, U+2010-2026; }
 

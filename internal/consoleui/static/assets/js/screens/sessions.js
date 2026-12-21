@@ -49,7 +49,7 @@ export function visitPane(d, ctx) {
       fallbackIds: [...new Set((d.timeline || []).filter((e) => e.node_id === 'local').map((e) => e.event_id))].slice(0, 200),
     }));
   }
-  const steps = keyStepList(d.timeline, { onHot: track.hot });
+  const steps = keyStepList(d.timeline, { onHot: track.hot, source: d.source });
   return h('div', { class: 'pane__in' },
     h('div', { class: 'pane__head' },
       h('div', { class: 'pane__title' }, h('h2', { id: 'pane-title', tabindex: '-1' }, evidence(d.source, { max: 60 })), sevChip(d.max_severity)),

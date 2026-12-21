@@ -50,6 +50,12 @@ test('facts and readings: hedged, plural-safe, from listed fields only', () => {
   assert.equal(V.visitFacts(visit()), '24 events on HTTP and SSH over 3.2 h');
   assert.equal(V.visitFacts(visit({ event_count: 1, duration_ms: 0, sensor_kinds: ['mcp'] })), '1 event on MCP');
   assert.equal(V.visitBrief(visit()), '24 events, 2 surfaces, 3.2 h');
+  // The correlation engine is listed as a kind and is not a surface.
+  const signalled = visit({ sensor_kinds: ['correlation', 'http', 'ssh'], sensors: ['correlate', 'a', 'b'] });
+  assert.equal(V.visitFacts(signalled), V.visitFacts(visit()));
+  assert.equal(V.visitBrief(signalled), V.visitBrief(visit()));
+  assert.equal(V.surfacesText(['correlation', 'http']), 'HTTP');
+  assert.equal(V.surfacesText(['correlation']), 'no decoy surface');
   for (const a of ['likely_automated', 'possibly_ai_agent', 'likely_human']) assert.match(V.readingOf({ actor: { assessment: a } }).phrase, /^Reads as /);
   assert.equal(V.readingOf({}).phrase, 'No clear reading');
   const label = V.visitLabel(visit({ max_severity: 'critical' }));
@@ -64,8 +70,57 @@ test('worth a look: why, most telling first; planted material before anything el
   // A rule below the visit's own severity is not offered as the reason for it.
   assert.deepEqual(V.visitReasons(visit({ max_severity: 'critical', rule_ids: ['PT-002'] }), { titles }), ['Critical finding']);
   assert.deepEqual(V.visitReasons(visit()), ['24 events on HTTP and SSH over 3.2 h']);
-  const look = V.worthALook([visit({ id: '1' }), visit({ id: '2', max_severity: 'high' }), visit({ id: '3', source: 'x', max_severity: 'critical' })]);
-  assert.deepEqual(look.map((l) => [l.session.id, l.more]), [['3', 0], ['2', 1]], 'one row per source');
+});
+
+test('worth a look: visits that share a reason are one group, and groups differ', () => {
+  const rules = (o, n, source = `198.51.100.${n}`) => visit({ id: String(n), source, ...o });
+  const replay = { max_severity: 'critical', rule_ids: ['COR-008', 'HT-001'], classification_counts: { canary_invocation: 1 } };
+  const list = [
+    ...[1, 2, 3, 4, 5, 6].map((n) => rules({ ...replay, sensor_kinds: n === 6 ? ['http', 'mcp', 'correlation'] : ['http'] }, n)),
+    rules(replay, 7, '198.51.100.1'), // the same visitor again
+    rules({ max_severity: 'high', rule_ids: ['AGT-001'] }, 8), rules({ ...replay, rule_ids: ['COR-008', 'AGT-001'] }, 9),
+    rules({ max_severity: 'high', rule_ids: ['CMD-003'] }, 10),
+    rules({ actor: { assessment: 'likely_human' } }, 11),
+    rules({ classification_counts: { canary_invocation: 1 } }, 12),
+    rules({}, 13),
+  ];
+  const got = V.lookGroups(list, { titles: { 'CMD-003': { title: 'shell command in tool arguments', severity: 'high' } } });
+  assert.deepEqual(got.map((g) => g.text), [
+    '7 visitors used a planted credential on another decoy', // six and the one that also followed an instruction
+    '2 visitors followed an instruction planted in a decoy',
+    '1 visitor matched the rule “shell command in tool arguments”',
+    '1 visitor left irregular pauses, which can mean a person',
+    '8 visitors touched a canary',
+  ]);
+  assert.equal(got[0].visits.length, 3);
+  assert.ok(got[0].visits.some((s) => s.id === '6'), 'a different shape is shown before more of the same');
+  assert.equal(got[1].visits[0].id, '8', 'someone the group above did not count comes first');
+  const shown = got.flatMap((g) => g.visits.map((s) => s.source));
+  assert.equal(new Set(shown).size, shown.length, 'a visitor is shown once');
+  // The same six visitors twice over are not two groups.
+  assert.equal(V.lookGroups(list.slice(0, 6)).length, 1);
+  assert.deepEqual(V.lookGroups([visit()]), []);
+  assert.deepEqual(V.lookGroups(null), []);
+  assert.doesNotMatch(got.map((g) => g.text).join(), /attack|incident|\bbot\b/i);
+});
+
+test('field note: how many of which severity found room, or only the total when not all are listed', () => {
+  const t = [{ key: 'critical', drawn: 78, of: 78 }, { key: 'high', drawn: 91, of: 156 }, { key: 'other', drawn: 138, of: 214 }];
+  assert.equal(V.tallyText(t, { total: 448 }), '307 of 448 visits drawn: all 78 critical, 91 of 156 high and 138 of 214 others.');
+  assert.equal(V.tallyText([{ key: 'other', drawn: 3, of: 3 }], { total: 3 }), 'All 3 visits drawn.');
+  assert.equal(V.tallyText([{ key: 'high', drawn: 200, of: 200 }], { total: 1325 }), '200 of 1,325 visits drawn, from the newest 200.');
+});
+
+test('the title compares only with a window the index still holds', () => {
+  const ov = { ...OV, generated_at: '2026-12-21T22:00:00Z' };
+  const at = (index) => V.fieldAnswer({ ...ov, index: { events: 9, ...index } }, '24h').title;
+  assert.match(at({ history: 'complete', oldest: '2026-12-21T01:00:00Z' }), /the day before$/);
+  assert.match(at({ history: 'truncated', oldest: '2026-12-19T21:00:00Z' }), /the day before$/);
+  // Half of the day before was already dropped: now would look busier.
+  assert.doesNotMatch(at({ history: 'truncated', oldest: '2026-12-20T06:00:00Z' }), /before/);
+  assert.doesNotMatch(at({ history: 'truncated' }), /before/);
+  const rows = V.whatChanged({ ov: { ...ov, index: { history: 'truncated', oldest: '2026-12-20T06:00:00Z' } }, window: '24h' });
+  assert.ok(rows.length && rows.every((r) => !r.note));
 });
 
 test('what changed: from the digest and campaigns, else from the overview; zeros are left out', () => {
@@ -79,10 +134,12 @@ test('what changed: from the digest and campaigns, else from the overview; zeros
 
 test('story title: decoys touched, not the correlation engine; "at least" when the list was cut', () => {
   const t = (sensor, classification = 'interaction') => ({ sensor, classification });
-  const d = { source: 'evil‮txt', event_count: 9, duration_ms: 8500, sensors: ['correlator', 'a', 'b'], timeline: [t('a'), t('b'), t('correlator', 'correlation_signal')] };
+  const d = { source: 'evil‮txt', event_count: 9, duration_ms: 8500, sensors: ['a', 'b', 'correlate'], sensor_kinds: ['correlation', 'http'], timeline: [t('a'), t('b'), t('correlate', 'correlation_signal')] };
   assert.equal(joined(V.storyAnswer(d).slice(1)), ' touched 2 decoys in 8.5 s');
   assert.equal(V.storyAnswer(d)[0].t, 'ev');
   assert.ok(bidiRuns(V.storyAnswer(d)[0].v).some((r) => r.control === 'RLO'), 'the source is passed on untouched for the evidence renderer');
   assert.match(joined(V.storyAnswer({ ...d, sensors_truncated: true }).slice(1)), /touched at least 2 decoys/);
+  assert.match(joined(V.storyAnswer({ ...d, timeline_truncated: true }).slice(1)), / touched 2 decoys/, 'nor when only the list of sensors is left');
+  assert.match(joined(V.storyAnswer({ source: 's', sensors: ['correlate', 'a'], sensor_kinds: ['http'], timeline: [] }).slice(1)), / touched 2 decoys/, 'a decoy may carry the name');
   assert.equal(joined(V.storyAnswer({ source: 's', event_count: 1, duration_ms: 0, sensors: [], timeline: [] }).slice(1)), ' left 1 event');
 });
