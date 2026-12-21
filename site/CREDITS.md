@@ -9,7 +9,7 @@ host.
 
 | Path | What it is | Licence |
 |---|---|---|
-| `assets/fonts/b612-regular.woff2`, `assets/fonts/b612-bold.woff2` | B612, the typeface shared with the console (`assets/css/base.css` declares it). Copyright (c) 2012, AIRBUS; <https://github.com/polarsys/b612>. Subset with fontTools. B612 is a trademark of The Eclipse Foundation | Eclipse Distribution License v1.0 (BSD-3-Clause text), copied in `internal/consoleui/third_party/b612/LICENSE`; review in `docs/license-policy.md` |
+| `assets/fonts/b612-regular.woff2`, `assets/fonts/b612-bold.woff2` | B612, the typeface shared with the console (`assets/css/base.css` declares it). Copyright (c) 2012, AIRBUS; <https://github.com/polarsys/b612>. Subset with fontTools. The name in `assets/brand/aegismesh-lockup*.svg` is drawn from the bold's outlines. B612 is a trademark of The Eclipse Foundation | Eclipse Distribution License v1.0 (BSD-3-Clause text), copied in `internal/consoleui/third_party/b612/LICENSE`; review in `docs/license-policy.md` |
 
 Until 2026-11-30 the page vendored four MIT stylesheets from the
 tasteskill design kit (v2.5.1, `assets/landing/kit/`); the rebuild removed them.
