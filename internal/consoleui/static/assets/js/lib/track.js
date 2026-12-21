@@ -4,15 +4,19 @@
 // track, step by step) and the glyph (a track small enough for a table row).
 //
 // Vertical position is the decoy or surface; horizontal is time. Severity
-// sets the weight of the line, the automation reading sets its texture, and
-// the mark at the end has the shape of the most telling thing the visit did.
+// sets the weight of the line and, once a visit has any length, the
+// automation reading sets its texture. Against a day most visits have none:
+// a median visit lasts half a minute, a third of a pixel. Those are drawn as
+// a short upright STROKE in every lane they touched, stacked around the
+// lane's middle like a reading on a seismograph: a burst grows tall, and
+// severity sets how tall and heavy each stroke is.
 //
 // Pure: numbers in, numbers out. The rule every function keeps is that
 // nothing is drawn that the API did not say. A session list gives surfaces,
 // first and last seen, severity and a reading, but not the steps, so a
 // listed visit is a span over its lanes with no marks inside it.
 
-import { severityRank } from './taxonomy.js';
+import { severityRank, isDecoyKind, surfacesOf, decoysOf } from './taxonomy.js';
 
 // Lanes keep one order everywhere, so a shape means the same thing on every
 // screen.
@@ -58,14 +62,16 @@ export function trackDash(texture, weight = 1.5) {
   return '';
 }
 
-// The mark a listed visit ends with: the most telling class it contains.
-// It says "this visit included one", not "it happened here".
+// The one mark a listed visit can carry: it touched a canary. It says "this
+// visit included one", not "it happened here". Correlation is no mark: the
+// signals are the console's conclusions, and nearly every visit has some.
 export function trackHead(s) {
-  const c = s?.classification_counts || {};
-  if (Number(c.canary_invocation) > 0) return 'canary_invocation';
-  if (Number(c.correlation_signal) > 0) return 'correlation_signal';
-  return 'interaction';
+  return Number(s?.classification_counts?.canary_invocation) > 0 ? 'canary_invocation' : '';
 }
+
+// Width and height of a visit's stroke in the field.
+const STROKES = { quiet: [2, 6], medium: [2.5, 8], high: [3, 11], critical: [4, 17] };
+export const strokeOf = (tone, scale = 1) => (STROKES[tone] || STROKES.quiet).map((n) => r1(n * scale));
 
 // The shape of a mark centred on (x, y) with radius r, as path data. The
 // same three shapes as the .glyph component: circle, diamond, triangle.
@@ -111,7 +117,6 @@ export function visitRank(s) {
     + (has(s, 'HT-001') || has(s, 'COR-008') ? 14 : 0)
     + (has(s, 'AGT-001') ? 9 : 0)
     + (Number(c.canary_invocation) > 0 ? 6 : 0)
-    + (Number(c.correlation_signal) > 0 ? 3 : 0)
     + (s?.campaign_id ? 3 : 0)
     + (trackTexture(s) === 'agent' ? 5 : trackTexture(s) === 'auto' ? 2 : 0)
     + Math.min(4, Math.log2(1 + (Number(s?.event_count) || 0)) / 2);
@@ -133,9 +138,9 @@ const surfaceOrder = (k) => {
 
 // One lane per decoy while they can all be read, otherwise one per surface.
 // `bySensor` is the overview's by_sensor (exact counts for the window);
-// entries without a kind (the correlation engine) are not decoys.
+// the correlation engine is listed there too and is not a decoy.
 export function fieldLanes(bySensor, sessions, { max = 8 } = {}) {
-  const sensors = arr(bySensor).filter((s) => s && typeof s.sensor_id === 'string' && s.kind);
+  const sensors = arr(bySensor).filter((s) => s && typeof s.sensor_id === 'string' && isDecoyKind(s.kind));
   const seen = new Set(sensors.map((s) => s.sensor_id));
   const perDecoy = sensors.length > 0 && sensors.length <= max;
   if (perDecoy) {
@@ -144,9 +149,9 @@ export function fieldLanes(bySensor, sessions, { max = 8 } = {}) {
       .sort((a, b) => surfaceOrder(a.kind) - surfaceOrder(b.kind) || b.events - a.events || (a.key < b.key ? -1 : 1));
     // Every listed visit must land somewhere: a decoy the overview did not
     // list sends the field back to surfaces.
-    if (arr(sessions).every((v) => arr(v?.sensors).some((id) => seen.has(id)))) return lanes;
+    if (arr(sessions).every((v) => !surfacesOf(v).length || decoysOf(v).some((id) => seen.has(id)))) return lanes;
   }
-  const kinds = new Set([...sensors.map((s) => s.kind), ...arr(sessions).flatMap((v) => arr(v?.sensor_kinds))].filter(Boolean));
+  const kinds = new Set([...sensors.map((s) => s.kind), ...arr(sessions).flatMap(surfacesOf)]);
   return [...kinds].sort((a, b) => surfaceOrder(a) - surfaceOrder(b) || (a < b ? -1 : 1)).map((kind) => {
     const mine = sensors.filter((s) => s.kind === kind);
     return { key: kind, kind, by: 'surface', events: mine.reduce((n, s) => n + (Number(s.events) || 0), 0), decoys: mine.length, buckets: sumBuckets(mine) };
@@ -162,52 +167,124 @@ function sumBuckets(rows) {
 }
 
 const laneIndexes = (s, lanes) => {
-  const keys = new Set(lanes[0]?.by === 'decoy' ? arr(s?.sensors) : arr(s?.sensor_kinds));
+  const keys = new Set(lanes[0]?.by === 'decoy' ? decoysOf(s) : surfacesOf(s));
   return lanes.map((l, i) => (keys.has(l.key) ? i : -1)).filter((i) => i >= 0);
 };
 
 // ---- The field -------------------------------------------------------------------
 
+// Rows above the lanes: names, then the marks under them.
+const NAME_ROW = 20;
+const MARK_ROW = 12;
+
 // Part of the window the lanes show. Sessions are rebuilt from the newest
 // events only, so on a busy console every known visit can sit in the last
 // hour or two of the day; drawing them against the whole day would crush
 // them into a corner. Then the lanes open on the known part and the volume
-// strip under them keeps the whole window.
-export function fieldRange(sessions, start, end, { min = 0.5 } = {}) {
+// strip under them keeps the whole window. `coming` is how many visits will
+// be listed once every page is in: the first page alone reaches back less
+// far, and the lanes should not open narrow only to be too narrow later.
+// `floor` is the earliest time any of them can start (see scanFloor).
+export function fieldRange(sessions, start, end, { min = 0.5, coming = 0, floor = start } = {}) {
   const firsts = arr(sessions).map((s) => ms(s?.first_seen)).filter(Number.isFinite);
   if (!firsts.length || !(end > start)) return { start, end, zoomed: false };
   const from = Math.max(start, Math.min(...firsts));
-  if (end - from >= (end - start) * min || end - from < 60e3) return { start, end, zoomed: false };
-  const pad = (end - from) * 0.04;
-  return { start: Math.max(start, from - pad), end, zoomed: true };
+  const reach = Math.max(end - from, Math.min(end - floor, (end - from) * Math.max(1, coming / firsts.length)));
+  if (reach >= (end - start) * min || end - from < 60e3) return { start, end, zoomed: false };
+  // An estimate of what is still to come gets a wider margin.
+  return { start: Math.max(start, end - reach * (reach > end - from ? 1.12 : 1.04)), end, zoomed: true };
 }
 
-// Pack visits into the lanes. Most telling first; a visit that finds no free
-// row in every lane it needs is left out and counted, never overdrawn, so
-// the field stays legible with five visits and with thousands.
+// From this width on a visit's stroke has a tail as long as the visit.
+const SPAN_PX = 9;
+
+// Visits are rebuilt from the newest `scanned` events. Counting the buckets
+// back from now says how far that reaches.
+export function scanFloor(buckets, scanned, start) {
+  if (!(scanned > 0)) return start;
+  let left = scanned;
+  for (const b of [...arr(buckets)].reverse()) {
+    left -= total(b);
+    if (left <= 0) return Math.max(start, ms(b.start) || start);
+  }
+  return start;
+}
+
+// Place visits in the lanes, most telling first and nearest the middle.
+// Nothing is moved in time and nothing is overdrawn: a visit that finds no
+// free place in every lane it touched is left out and counted.
+//
+// A visit is a stroke in each lane it touched; one with length also has a
+// tail, from its first event to its last. What joins the lanes of one
+// visit is its UPRIGHT. Hundreds of them would read as a barcode, so at rest
+// only named visits show theirs, rising above the lanes to the name; the UI
+// shows the others when a visit is pointed at.
 export function fieldLayout({
-  sessions, lanes, start, end, width, laneHeight = 72, laneGap = 3, gutter = 0, padRight = 10, top = 0,
-  rowHeight = 7, foot = 12, maxTracks = 120, labels = 0, labelWidth = () => 0,
+  sessions, lanes, start, end, width, laneHeight = 72, laneGap = 3, gutter = 0, padRight = 10, inset = 0,
+  scale = 1, maxTracks = 700, labels = 0, labelWidth = () => 0, nameRows = 1, nameQuiet = false,
 }) {
   const plot = { x: gutter, w: Math.max(1, width - gutter - padRight) };
   const span = Math.max(1, end - start);
   const x = (t) => plot.x + clamp((t - start) / span, 0, 1) * plot.w;
-  const rows = Math.max(1, Math.floor((laneHeight - foot - 6) / rowHeight));
-  const rowOrder = Array.from({ length: rows }, (_, i) => i)
-    .sort((a, b) => Math.abs(a - (rows - 1) / 2) - Math.abs(b - (rows - 1) / 2) || a - b);
+  const top = nameRows * NAME_ROW + MARK_ROW;
+  // `inset` keeps strokes out from under a name written inside the lane.
+  const tall = laneHeight - inset;
   const laneY = (i) => top + i * (laneHeight + laneGap);
-  const used = arr(lanes).map(() => Array.from({ length: rows }, () => []));
-  const free = (li, row, a, b) => row >= 0 && row < rows && used[li][row].every(([p, q]) => b <= p || a >= q);
-  const lead = (laneHeight - foot - rows * rowHeight) / 2;
-  const rowY = (li, row) => r1(laneY(li) + lead + (row + 0.5) * rowHeight);
+  const midY = (i) => laneY(i) + inset + tall / 2;
+  // Boxes already taken, per lane, found again by column.
+  const COL = 8;
+  const taken = arr(lanes).map(() => new Map());
+  const columns = (a, b) => Array.from({ length: Math.floor(b / COL) - Math.floor(a / COL) + 1 }, (_, i) => Math.floor(a / COL) + i);
+  const take = (li, box) => { 
+    for (const c of columns(box.a, box.b)) {
+      if (!taken[li].has(c)) taken[li].set(c, []);
+      taken[li].get(c).push(box);
+    }
+  };
+  // The free place nearest the middle of a lane, as an offset from it.
+  const place = (li, shape) => {
+    const near = shape.map(({ a, b }) => {
+      const out = [];
+      for (const c of columns(a, b)) for (const q of taken[li].get(c) || []) if (q.a < b && q.b > a) out.push(q);
+      return out;
+    });
+    const room = tall / 2 - 2 - shape[0].h / 2;
+    for (let d = 0; d <= room; d += 1.5) {
+      for (const off of d ? [-d, d] : [0]) if (shape.every(({ h }, i) => near[i].every((q) => off + h / 2 + 1 <= q.lo || off - h / 2 - 1 >= q.hi))) return off;
+    }
+    return null;
+  };
+  const named = [];
 
   const out = {
-    lanes: arr(lanes).map((l, i) => ({ ...l, y: laneY(i), h: laneHeight })),
-    height: top + arr(lanes).length * (laneHeight + laneGap) - (arr(lanes).length ? laneGap : 0),
-    plot, tracks: [], considered: 0, skipped: 0, outside: 0, x,
+    lanes: arr(lanes).map((l, i) => ({ ...l, y: laneY(i), h: laneHeight, mid: r1(midY(i)), tall })),
+    top, height: top + arr(lanes).length * (laneHeight + laneGap) - (arr(lanes).length ? laneGap : 0),
+    plot, scale, tracks: [], considered: 0, skipped: 0, outside: 0, x,
   };
   // One label per source: naming the same visitor twice says nothing new.
   const labelled = new Set();
+
+  // A name stands beside the top of its upright, on either side.
+  const nameAt = (s, x0) => {
+    if (labelled.size >= labels || labelled.has(s.source)) return null;
+    // A name says "start here", unless there is room to name everyone.
+    if (!nameQuiet && severityRank(s.max_severity) < severityRank('high')) return null;
+    const w = labelWidth(s);
+    if (!(w > 0)) return null;
+    for (let row = nameRows - 1; row >= 0; row--) {
+      for (const lo of [x0 - 1, x0 + 1 - w]) {
+        if (lo < plot.x - 1 || lo + w > plot.x + plot.w + padRight) continue;
+        // Clear of names on this row, of uprights that pass it on their way
+        // to a higher one, and of the names its own upright passes.
+        const fits = named.every((o) => (o.row === row ? lo + w + 4 <= o.lo || lo - 4 >= o.hi : o.row < row ? o.x0 < lo - 3 || o.x0 > lo + w + 3 : x0 < o.lo - 3 || x0 > o.hi + 3));
+        if (!fits) continue;
+        named.push({ row, lo, hi: lo + w, x0 });
+        labelled.add(s.source);
+        return { x: r1(lo), y: r1(row * NAME_ROW + NAME_ROW / 2), w };
+      }
+    }
+    return null;
+  };
 
   out.add = (list) => {
     const added = [];
@@ -219,34 +296,25 @@ export function fieldLayout({
       out.considered++;
       if (b < start || a > end) { out.outside++; continue; }
       if (out.tracks.length >= maxTracks) { out.skipped++; continue; }
-      const weight = trackWeight(s.max_severity);
-      const head = weight >= 2.75 ? 4 : 3.25;
-      const x1 = x(a);
-      const x2 = Math.max(x1, x(b));
-      const from = x1 - 4;
-      const to = x2 + head + 4;
-      // A named visit takes a row where its name fits beside it; when no row
-      // has the room it is drawn without one.
-      const w = labelled.size < labels && !labelled.has(s.source) ? labelWidth(s) : 0;
-      const top0 = at[0];
-      const sides = w > 0 ? [[x2 + head + 5, x2 + head + 5 + w], [x1 - 6 - w, x1 - 6]].filter(([lo, hi]) => lo >= plot.x && hi <= plot.x + plot.w + padRight) : [];
-      const sideAt = (row) => sides.find(([lo, hi]) => [row - 1, row, row + 1].every((r) => r < 0 || r >= rows || free(top0, r, lo, hi)));
-      const named = sides.length ? rowOrder.find((row) => free(top0, row, from, to) && sideAt(row)) ?? -1 : -1;
-      const pick = at.map((li, k) => (k === 0 && named >= 0 ? named : rowOrder.find((row) => free(li, row, from, to)) ?? -1));
-      if (pick.includes(-1)) { out.skipped++; continue; }
-      const side = named >= 0 ? sideAt(named) : null;
-      at.forEach((li, k) => used[li][pick[k]].push([from, to]));
-      const rails = at.map((li, k) => ({ lane: li, y: rowY(li, pick[k]) }));
+      const tone = trackTone(s.max_severity);
+      const long = x(b) - x(a) >= SPAN_PX;
+      const [sw, sh] = strokeOf(tone, scale);
+      const weight = Math.min(2.5, trackWeight(s.max_severity)) * scale;
+      const x1 = long ? x(a) : (x(a) + x(b)) / 2;
+      const x2 = long ? x(b) : x1;
+      const shape = [{ a: x1 - sw / 2 - 0.5, b: x1 + sw / 2 + 0.5, h: sh }];
+      if (long) shape.push({ a: x1, b: x2 + 3, h: weight + 2 });
+      const offs = at.map((li) => place(li, shape));
+      if (offs.includes(null)) { out.skipped++; continue; }
+      at.forEach((li, k) => shape.forEach(({ a: from, b: to, h }) => take(li, { a: from, b: to, lo: offs[k] - h / 2, hi: offs[k] + h / 2 })));
+      const rails = at.map((li, k) => ({ lane: li, y: r1(midY(li) + offs[k]), h: r1(sh) }));
+      const label = nameAt(s, x1);
+      const cls = trackHead(s);
       const track = {
-        session: s, x1: r1(x1), x2: r1(x2), rails, weight, head,
-        tone: trackTone(s.max_severity), texture: trackTexture(s), mark: trackHead(s),
-        point: x2 - x1 < 5, clipped: a < start, label: null,
+        session: s, long, x1: r1(x1), x2: r1(x2), rails, weight: r1(weight), tone, texture: trackTexture(s),
+        upright: { y1: label ? label.y : r1(top - MARK_ROW / 2), y2: rails[rails.length - 1].y },
+        mark: cls ? { cls, x: r1(x1), y: r1(top - MARK_ROW / 2) } : null, clipped: a < start, label,
       };
-      if (side) {
-        for (const r of [named - 1, named, named + 1]) if (r >= 0 && r < rows) used[top0][r].push(side);
-        track.label = { x: r1(side[0]), y: rails[0].y, w };
-        labelled.add(s.source);
-      }
       out.tracks.push(track);
       added.push(track);
     }
@@ -256,14 +324,27 @@ export function fieldLayout({
   return out;
 }
 
+// What the field shows and what it leaves out, by severity: with more visits
+// than room the severe ones come first, and the note says how many of each
+// are missing.
+export function fieldTally(layout, listed) {
+  const shown = new Set(arr(layout?.tracks).map((t) => t.session.id));
+  const groups = [['critical', (t) => t === 'critical'], ['high', (t) => t === 'high'], ['other', (t) => t !== 'critical' && t !== 'high']];
+  return groups.map(([key, is]) => {
+    const all = arr(listed).filter((s) => is(trackTone(s.max_severity)));
+    return { key, drawn: all.filter((s) => shown.has(s.id)).length, of: all.length };
+  }).filter((g) => g.of > 0);
+}
+
 // Reading order for the keyboard: oldest visit first, then top lane first.
 export function trackOrder(tracks) {
   return arr(tracks).map((t, i) => i).sort((a, b) => tracks[a].x2 - tracks[b].x2 || tracks[a].rails[0].y - tracks[b].rails[0].y || a - b);
 }
 
-// Quiet volume at the foot of a lane: the exact number of events per bucket
-// on that decoy, on a square-root scale shared by every lane.
-export function laneRipples(lanes, { start, end, x, size, height = 10 }) {
+// How busy each decoy was, behind the visits: the exact number of events per
+// bucket, as a band around the lane's middle, on a square-root scale shared
+// by every lane so one lane can be compared with the next.
+export function laneRipples(lanes, { start, end, x, size, fill = 0.94 }) {
   const top = Math.max(1, ...lanes.flatMap((l) => l.buckets.map(total)));
   return lanes.map((l) => l.buckets.map((b) => {
     const t = ms(b.start);
@@ -271,8 +352,8 @@ export function laneRipples(lanes, { start, end, x, size, height = 10 }) {
     if (!n || t + size <= start || t >= end) return null;
     const x1 = x(Math.max(t, start));
     const x2 = x(Math.min(t + size, end));
-    const h = Math.max(1.5, Math.sqrt(n / top) * height);
-    return { x: r1(x1), w: r1(Math.max(1, x2 - x1 - 1)), y: r1(l.y + l.h - h), h: r1(h), n };
+    const h = Math.max(1.5, Math.sqrt(n / top) * l.tall * fill);
+    return { x: r1(x1), w: r1(Math.max(1, x2 - x1)), y: r1(l.mid - h / 2), h: r1(h), n };
   }).filter(Boolean));
 }
 
@@ -492,16 +573,17 @@ export function campaignLayout({ sessions, steps }, { width, gutter = 0, padRigh
 // ---- Glyph ------------------------------------------------------------------------
 
 // A visit at the size of a word. Always four lanes in the same order, so a
-// shape is comparable from row to row; the length is the duration on a log
-// scale from one second to six hours.
+// shape is comparable from row to row. The rails run the full width: which
+// decoys and how it reads is what a glyph can show at this size, and the
+// duration is in the words beside it. The canary mark sits on the closing
+// upright, not on a lane: the list does not say which decoy it was on.
 export function glyphLayout(s, { width = 72, height = 20 } = {}) {
-  const kinds = new Set(arr(s?.sensor_kinds));
+  const kinds = new Set(surfacesOf(s));
   const lanes = SURFACES.map((kind, i) => ({ kind, y: r1(2.5 + (i * (height - 5)) / (SURFACES.length - 1)), on: kinds.has(kind) }));
-  const dur = Math.max(0, Number(s?.duration_ms) || 0);
-  const f = dur < 1000 ? 0 : clamp(Math.log10(dur / 1000) / Math.log10(21600), 0.06, 1);
-  const x1 = 4;
-  const x2 = r1(x1 + f * (width - 12));
-  const weight = Math.min(2, trackWeight(s?.max_severity));
   const ys = lanes.filter((l) => l.on).map((l) => l.y);
-  return { width, height, lanes, x1, x2, ys, weight, tone: trackTone(s?.max_severity), texture: trackTexture(s), mark: trackHead(s) };
+  const cls = trackHead(s);
+  const x1 = 1.5;
+  const x2 = cls ? width - 5 : width - 1.5;
+  const mark = cls && ys.length ? { cls, x: x2, y: r1((ys[0] + ys[ys.length - 1]) / 2) } : null;
+  return { width, height, lanes, x1, x2, ys, weight: Math.min(2.5, trackWeight(s?.max_severity)), tone: trackTone(s?.max_severity), texture: trackTexture(s), mark };
 }

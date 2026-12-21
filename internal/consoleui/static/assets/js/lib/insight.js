@@ -10,6 +10,7 @@
 // posture review is a configuration review, never a security guarantee.
 
 import { formatCount } from './format.js';
+import { surfacesOf } from './taxonomy.js';
 
 // ---- Shared helpers -----------------------------------------------------------
 
@@ -169,7 +170,7 @@ export function normalizeCampaign(c) {
     eventCount: num(o.event_count),
     firstSeen: typeof o.first_seen === 'string' ? o.first_seen : '',
     lastSeen: typeof o.last_seen === 'string' ? o.last_seen : '',
-    sensorKinds: arr(o.sensor_kinds).map(String),
+    sensorKinds: surfacesOf(o),
     ruleIds: arr(o.rule_ids).filter((r) => typeof r === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(r)),
     maxSeverity: typeof o.max_severity === 'string' ? o.max_severity : '',
     stages: arr(o.stages).map(String),

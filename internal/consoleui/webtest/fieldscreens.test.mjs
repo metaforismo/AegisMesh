@@ -84,7 +84,7 @@ test('field: the title is the answer, the drawing carries the visits, received t
   assert.equal(all(root, (n) => has('ttrack')(n) && n.getAttribute('tabindex') === '0').length, 1, 'one tab stop for the visits');
   assert.equal(all(root, (n) => has('vol__hit')(n) && n.getAttribute('tabindex') === '0').length, 1, 'one tab stop for the volume strip');
   assert.match(one(root, has('field__note')).textContent, /^All 3 visits drawn\./);
-  assert.match(one(root, has('look')).textContent, /Sent a planted credential back/);
+  assert.match(one(root, has('look-group')).textContent, /^1 visitor sent a planted credential back/);
   assert.match(root.textContent, /10sources not seen the day before/);
   assertEvidence(root, 'onerror');
   assert.ok(all(root, has('evidence__ctl')).some((n) => n.textContent === 'RLO'), 'direction controls are drawn, not applied');
@@ -111,7 +111,7 @@ test('field: a sample says how many of how many, and from when visits are known'
   }));
   await settle();
   const note = one(root, has('field__note')).textContent;
-  assert.match(note, /^\d+ of 1,325 visits drawn, most telling first\. Before 09:00 only counts are known\.$/);
+  assert.match(note, /^\d+ of 1,325 visits drawn, from the newest \d+\. Before 09:00 only counts are known\.$/);
   assert.equal(calls, 3, 'two more pages at most');
 });
 
@@ -181,7 +181,7 @@ test('sessions: the server’s total in the title, the listed count beside the r
 });
 
 const step = (i, o = {}) => ({ event_id: sid(1000 + i), node_id: 'local', time: iso(NOW + i * 700), gap_ms: i ? 700 : null, sensor: i % 2 ? 'web' : 'ssh-decoy', kind: i % 2 ? 'http' : 'ssh', classification: 'interaction', rule_ids: [], summary: `step ${i}`, ...o });
-const DETAIL = { ...visit(7), source: EVIL, sensors: ['correlator', 'ssh-decoy', 'web'], duration_ms: 2800, timeline: [step(0), step(1, { summary: EVIL, rule_ids: ['PI-001'] }), step(2), step(3, { sensor: 'correlator', kind: '', classification: 'correlation_signal', rule_ids: ['COR-005'] })], phases: [{ stage: 'discovery', first_seen: iso(NOW), last_seen: iso(NOW + 2100), event_ids: [0, 1, 2, 3].map((i) => sid(1000 + i)) }], bounds: {} };
+const DETAIL = { ...visit(7), source: EVIL, sensors: ['correlate', 'ssh-decoy', 'web'], sensor_kinds: ['correlation', 'http', 'ssh'], duration_ms: 2800, timeline: [step(0), step(1, { summary: EVIL, rule_ids: ['PI-001'] }), step(2), step(3, { sensor: 'correlate', kind: 'correlation', classification: 'correlation_signal', rule_ids: ['COR-005'] })], phases: [{ stage: 'discovery', first_seen: iso(NOW), last_seen: iso(NOW + 2100), event_ids: [0, 1, 2, 3].map((i) => sid(1000 + i)) }], bounds: {} };
 
 test('sessions: the pane opens the chosen visit, and says so when it is gone', async () => {
   const root = doc.createElement('div');
@@ -219,6 +219,39 @@ test('story: title, drawing and list say the same steps; the reading is hedged o
   assert.equal(all(root, (n) => has('visit__step')(n) && n.getAttribute('tabindex') === '0').length, 1);
   assert.equal(all(root, (n) => n.childNodes.some((c) => c.nodeType === 3 && /not a verdict/.test(c.data))).filter((n) => !/tkey/.test(classes(n).join())).length, 1);
   assert.doesNotMatch(root.textContent, /\bis (a bot|automated|an attacker)\b/i);
+});
+
+test('rule-written text is plain, whatever a visitor wrote is evidence, in the story, the pane and the field', async () => {
+  // The source key may hold anything; a rule can quote it.
+  const quoted = `COR-002 · ${EVIL} probed /etc/passwd twice`;
+  const timeline = [
+    step(0, { summary: 'COR-006 · one source touched multiple AI API families', rule_ids: ['PI-001'] }), // a visitor who writes like a rule
+    step(1, { sensor: 'correlate', kind: 'correlation', classification: 'correlation_signal', summary: 'COR-006 · one source touched multiple AI API families' }),
+    step(2, { sensor: 'correlate', kind: 'correlation', classification: 'correlation_signal', summary: quoted }),
+  ];
+  const detail = { ...DETAIL, timeline, phases: [] };
+  const check = (root, where) => {
+    const rows = all(root, has('step')).filter((n) => /COR-00/.test(n.textContent));
+    assert.equal(rows.length, 3, where);
+    assert.equal(all(rows[0], has('evidence'))[0].textContent, timeline[0].summary, `${where}: only the classification makes it a rule's`);
+    assert.equal(all(rows[0], has('rule-text')).length, 0);
+    assert.equal(all(rows[1], has('evidence')).length, 0, `${where}: no label on the console's own words`);
+    assert.equal(one(rows[1], has('rule-text')).textContent, timeline[1].summary);
+    assert.deepEqual(all(rows[2], has('evidence')).map((n) => n.textContent), [EVIL.replace('\u202e', 'RLO'), '/etc/passwd'], `${where}: what came from outside keeps its label`);
+    assertEvidence(rows[2], 'onerror');
+  };
+  const page = doc.createElement('div');
+  await story.render(page, ctx({ attackSession: async () => detail }, { params: { id: detail.id } }));
+  check(page, 'story');
+  const list = doc.createElement('div');
+  const res = await sessionsScreen.render(list, ctx({ sessions: async () => ({ sessions: [visit(7)], total_matched: 1 }), attackSession: async () => detail }));
+  res.mounted();
+  await settle();
+  check(one(list, has('pane')), 'pane');
+  res.cleanup();
+  const overview = doc.createElement('div');
+  await field.render(overview, ctx({ overview: async () => ({ ...OV, recent_signals: [{ ...OV.recent_signals[0], summary: timeline[1].summary }] }), sessions: missing }));
+  assert.equal(one(one(overview, has('looks')), has('rule-text')).textContent, timeline[1].summary);
 });
 
 test('story: a cut timeline says how much is drawn; an older server keeps its automation reading', async () => {

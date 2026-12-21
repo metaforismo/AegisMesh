@@ -134,6 +134,9 @@ const rand = () => {
 const pick = (arr) => arr[Math.floor(rand() * arr.length)];
 const hex = (n) => Array.from({ length: n }, () => Math.floor(rand() * 16).toString(16)).join('');
 
+// The real correlation engine writes its signals as this sensor, so it shows
+// up in by_sensor and in a session's sensors and sensor_kinds.
+const ENGINE = { id: 'correlate', kind: 'correlation', listen: '' };
 const SENSORS = [
   { id: 'web', kind: 'http', listen: '127.0.0.1:8080', state: 'running', process_isolation: false },
   { id: 'mcp-tools', kind: 'mcp', listen: '127.0.0.1:8090', state: 'running', process_isolation: true },
@@ -218,11 +221,11 @@ function storyEvents() {
   const sensorOf = (id) => [...SENSORS, ...AI_SENSORS].find((x) => x.id === id);
   const sevOf = (rules) => rules.map((r) => AI_RULES.find((x) => x.id === r)?.severity || DETECTION_RULES.find((x) => x.id === r)?.severity || '').reduce((m, v) => (['', 'info', 'low', 'medium', 'high', 'critical'].indexOf(v) > ['', 'info', 'low', 'medium', 'high', 'critical'].indexOf(m) ? v : m), '');
   const add = (label, t, sensorId, summary, rules = [], classification = 'interaction', source, tokens) => {
-    const sn = sensorOf(sensorId) || { id: 'correlator', kind: '', listen: '' };
+    const sn = sensorOf(sensorId) || ENGINE;
     const signal = classification === 'correlation_signal';
     out.push({
       id: createHash('sha256').update(`story:${label}`).digest('hex').slice(0, 32), time: new Date(t).toISOString(), seq: 0,
-      sensor: signal ? { id: 'correlator', kind: '', listen: '' } : { id: sn.id, kind: sn.kind, listen: sn.listen },
+      sensor: signal ? ENGINE : { id: sn.id, kind: sn.kind, listen: sn.listen },
       classification, source, summary, severity: signal ? '' : sevOf(rules), rule_ids: rules, action: rules.length ? 'observe' : '', _integrity: true, _story: true,
       ...(tokens ? { _tokens: tokens } : {}),
     });
@@ -415,7 +418,7 @@ function buildTenant(name, local) {
         classification: 'correlation_signal', source: base.source, sensor: SENSORS[0],
         summary: `${rule.title}: ${base.source}`, rule_ids: [rule.id], severity: pick(['medium', 'high']),
       });
-      sig.sensor = { id: 'correlator', kind: '', listen: '' };
+      sig.sensor = ENGINE;
       sig._cites = [base.id, events[21 + i * 37].id];
       events.push(sig);
     }

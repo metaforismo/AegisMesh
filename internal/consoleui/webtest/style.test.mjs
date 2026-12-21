@@ -33,6 +33,19 @@ test('type: families only through tokens, one sans family, nothing under 12px', 
   assert.doesNotMatch(CSS['tokens.css'], /serif"|ui-serif|Georgia/);
 });
 
+test('type: B612 leaves its parentheses to the next face, and the subset covers the rest', () => {
+  const faces = CSS['base.css'].split('@font-face').slice(1).map((f) => f.slice(0, f.indexOf('}')));
+  const b612 = faces.filter((f) => /font-family: "B612";/.test(f));
+  assert.equal(b612.length, 2);
+  for (const f of b612) {
+    const ranges = /unicode-range: ([^;]+);/.exec(f)[1].split(',').map((r) => r.trim().slice(2).split('-').map((x) => parseInt(x, 16)));
+    const has = (c) => ranges.some(([a, b = a]) => c >= a && c <= b);
+    for (const c of '()') assert.ok(!has(c.codePointAt(0)), 'they read as square brackets at text sizes');
+    for (const c of 'Az09 \'*[]é–’…→≤') assert.ok(has(c.codePointAt(0)), c);
+  }
+  assert.ok(faces.some((f) => /"B612 fallback"/.test(f) && /U\+0020-024F/.test(f)), 'the scaled fallback has them');
+});
+
 test('the evidence label’s background means "someone outside wrote this" and nothing else', () => {
   const uses = decls.filter((d) => /--color-evidence-bg/.test(d.value) && !d.prop.startsWith('--')).map((d) => d.rule.selector);
   assert.ok(uses.length >= 1);

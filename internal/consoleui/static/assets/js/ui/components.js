@@ -3,7 +3,7 @@
 
 import { h, svg, mount } from '../lib/dom.js';
 import { classificationMeta, isSeverity, severityLabel, capitalize } from '../lib/taxonomy.js';
-import { formatDateTime, formatRelative, truncate, bidiRuns, formatCount as formatCountInt } from '../lib/format.js';
+import { formatDateTime, formatRelative, truncate, bidiRuns, summaryRuns, formatCount as formatCountInt } from '../lib/format.js';
 import { describeError } from '../lib/api.js';
 import { sortRows, nextSort, ariaSort } from '../lib/tablesort.js';
 import { icon } from './icons.js';
@@ -75,6 +75,16 @@ export function evidenceRuns(text) {
   return bidiRuns(text).map((r) => (r.control
     ? h('span', { class: 'evidence__ctl', title: `${r.code}: a text-direction control in the received bytes, shown and not applied` }, r.control)
     : r.text));
+}
+
+// An event's summary: evidence, unless the event is a correlation signal,
+// whose text one of the console's own rules wrote (lib/format.js, summaryRuns).
+// Use it wherever an event is shown by its summary.
+export function eventSummary(ev, { max = 0 } = {}) {
+  const full = String(ev?.summary ?? '');
+  if (ev?.classification !== 'correlation_signal' || !full) return evidence(full || '(no summary)', { max });
+  return h('span', { class: 'rule-text', title: max > 0 && Array.from(full).length > max ? full : null },
+    summaryRuns(ev, max).map((r) => (r.t === 'ev' ? evidence(r.v) : r.v)));
 }
 
 // Relative times carry the absolute UTC time: in the peek on hover, and as

@@ -30,3 +30,24 @@ test('every copy of the mark matches ui/icons.js', async () => {
     assert.doesNotMatch(s, /M12 1\.75 3\.75 4\.9|M12 2\.5 4 5\.5v6\.2/, `${f} still has the old shield`);
   }
 });
+
+test('brand files: drake on light, light drake on dark, one colour without a fill of its own', async () => {
+  const DRAKE = '#0a6249';
+  const LIGHT_DRAKE = '#6fd3ae';
+  const colours = (s) => [...new Set((s.match(/#[0-9a-f]{3,8}\b/gi) || []).map((c) => c.toLowerCase()))].sort();
+  for (const f of ['internal/consoleui/static/assets/icon.svg', 'site/assets/icon.svg']) {
+    const s = await read(f);
+    assert.match(s, new RegExp(`g\\{color:${DRAKE}\\}@media \\(prefers-color-scheme:dark\\)\\{g\\{color:${LIGHT_DRAKE}\\}\\}`), f);
+    assert.deepEqual(colours(s), [DRAKE, LIGHT_DRAKE], f);
+  }
+  const brand = (n) => read(`site/assets/brand/aegismesh-${n}.svg`);
+  assert.deepEqual(colours(await brand('mark')), [DRAKE]);
+  assert.deepEqual(colours(await brand('mark-dark')), [LIGHT_DRAKE]);
+  // The name is in the ink of its ground, from the console's own tokens.
+  const inks = [...(await read('internal/consoleui/static/assets/css/tokens.css')).matchAll(/--color-ink: (#[0-9a-f]{6});/g)].map((m) => m[1]);
+  assert.deepEqual(colours(await brand('lockup')), [DRAKE, inks[0]].sort());
+  assert.deepEqual(colours(await brand('lockup-dark')), [LIGHT_DRAKE, inks[1]].sort());
+  for (const n of ['mark-mono', 'lockup-mono']) assert.deepEqual(colours(await brand(n)), [], n);
+  // Outlined, so the name looks the same where B612 is not installed.
+  for (const n of ['lockup', 'lockup-dark', 'lockup-mono']) assert.doesNotMatch(await brand(n), /<text|font-family/, n);
+});

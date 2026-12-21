@@ -9,8 +9,9 @@ import { eventKey } from '../lib/origin.js';
 import { storyItems, stageMeta, formatDurationMs, assessmentOf, evidenceMeta } from '../lib/story.js';
 import { actorProfile } from '../lib/insight.js';
 import { readingOf } from '../lib/visit.js';
+import { decoysOf } from '../lib/taxonomy.js';
 import { pauseMs } from '../lib/track.js';
-import { evidence, glyph, chip, empty } from './components.js';
+import { eventSummary, glyph, chip, empty } from './components.js';
 import { ruleChips } from '../screens/shared.js';
 
 export const keyOfEntry = (e) => eventKey({ id: e.event_id, node: e.node_id && e.node_id !== 'local' ? { id: e.node_id } : undefined });
@@ -52,14 +53,14 @@ export function keySteps(timeline, max = 7) {
   return { steps: from.slice(0, max), rest: from.length - Math.min(max, from.length), telling: telling.length > 0 };
 }
 
-export function keyStepList(timeline, { onHot, max } = {}) {
+export function keyStepList(timeline, { onHot, max, source } = {}) {
   const k = keySteps(timeline, max);
   if (!k.steps.length) return null;
   return h('ol', { class: 'steps steps--key' }, k.steps.map(({ ev, i }) => {
     const li = h('li', { class: 'step', 'data-step': String(i) },
       h('span', { class: 'step__n' }, String(i + 1)),
       h('span', { class: 'step__mark', 'aria-hidden': 'true' }, glyph(ev.classification)),
-      h('div', { class: 'step__body' }, evidence(ev.summary || '(no summary)', { max: 120 }), (ev.rule_ids || []).length ? ruleChips(ev.rule_ids, undefined, { max: 3 }) : null),
+      h('div', { class: 'step__body' }, eventSummary({ ...ev, source }, { max: 120 }), (ev.rule_ids || []).length ? ruleChips(ev.rule_ids, undefined, { max: 3 }) : null),
       h('time', { class: 'step__when', datetime: ev.time, title: formatDateTime(ev.time) }, formatClock(ev.time)));
     if (onHot) {
       li.addEventListener('pointerenter', () => onHot(i, true));
@@ -85,7 +86,7 @@ export function stepList(d, { rowHref, onHot }) {
     const ev = it.ev;
     const key = keyOfEntry(ev);
     const signal = ev.classification === 'correlation_signal';
-    const summary = evidence(ev.summary || '(no summary)', { max: 160 });
+    const summary = eventSummary({ ...ev, source: d.source }, { max: 160 });
     const li = h('li', { class: ['step', 'story__event', signal ? 'step--signal' : ''], 'data-key': key },
       h('span', { class: 'step__n' }, String(it.index + 1)),
       h('span', { class: 'step__mark', 'aria-hidden': 'true' }, glyph(ev.classification)),
@@ -106,4 +107,4 @@ export function stepList(d, { rowHref, onHot }) {
   }));
 }
 
-export const surfaceChips = (d) => (Array.isArray(d?.sensors) ? d.sensors : []).filter((s) => s !== 'correlator').map((s) => chip(s, { mono: true }));
+export const surfaceChips = (d) => decoysOf(d).map((s) => chip(s, { mono: true }));
