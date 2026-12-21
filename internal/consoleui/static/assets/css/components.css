@@ -627,9 +627,30 @@ a.visit__step { cursor: pointer; }
 .visit__step:focus { outline: none; }
 .visit__step.is-hot .visit__hit { fill: color-mix(in srgb, var(--color-accent) 18%, transparent); rx: 4px; }
 .visit__step:focus-visible .visit__hit { fill: color-mix(in srgb, var(--color-focus) 22%, transparent); stroke: var(--color-focus); stroke-width: 2; rx: 4px; }
+/* A campaign's route: solid stops were taken by every visit, rings by some. */
+.rstop { fill: var(--class-interaction); stroke: var(--color-well); stroke-width: 1; }
+.rstop--some { fill: var(--color-well); stroke: var(--class-interaction); stroke-width: 1.75; }
+.rglyph { display: block; max-width: 100%; height: auto; }
+.rdot { display: block; width: 9px; height: 9px; border-radius: 50%; background: var(--class-interaction); }
+.rdot--some { border: 1.75px solid var(--class-interaction); background: none; }
+.route__over { position: absolute; inset: 0; pointer-events: none; }
+.route__over > * { position: absolute; white-space: nowrap; }
+.route__over .evidence { display: inline-block; max-width: 100%; overflow: hidden; font-size: var(--text-xs); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.route__label { text-align: center; pointer-events: auto; }
+.route__src { display: block; line-height: 1.25rem; }
+.route__lane-name { fill: var(--color-ink); font-size: 13px; font-weight: var(--weight-semibold); }
+.route__took { fill: var(--color-ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.route__col { fill: transparent; }
+.route__col.is-hot { fill: color-mix(in srgb, var(--color-accent) 14%, transparent); }
+.route__hit { fill: transparent; }
+.route__skip { fill: var(--color-canvas); stroke: var(--color-border-strong); stroke-width: 1; }
+.route__row { text-decoration: none; }
+a.route__row { cursor: pointer; }
+.route__row:focus { outline: none; }
+.route__row:focus-visible .route__hit { fill: color-mix(in srgb, var(--color-focus) 12%, transparent); stroke: var(--color-focus); stroke-width: 2; }
+@media (hover: hover) and (pointer: fine) { a.route__row:hover .route__hit { fill: color-mix(in srgb, var(--color-ink) 7%, transparent); } }
 .route__strand { fill: none; stroke: var(--chart-axis); stroke-width: 1; }
 .route__who { align-items: flex-start; width: 11.5rem; }
-.route .btn { margin-top: var(--space-3); }
 
 /* ---- Press and touch --------------------------------------------------------------------------- */
 .segmented button, .th-sort, .fchip__remove, .help-tip, .cell-filter, .choice__label, .fw-link, .rule-link, .source-chip, .token-link {
