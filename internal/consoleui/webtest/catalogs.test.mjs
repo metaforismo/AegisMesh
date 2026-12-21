@@ -11,7 +11,7 @@ globalThis.document = createFakeDocument();
 const C = await import('../static/assets/js/lib/catalogs.js');
 const { default: decoys } = await import('../static/assets/js/screens/decoys.js');
 const { default: honeytokens } = await import('../static/assets/js/screens/honeytokens.js');
-const { default: digest } = await import('../static/assets/js/screens/digest.js');
+const { default: digest, digestTitle } = await import('../static/assets/js/screens/digest.js');
 const { roleAtLeast } = await import('../static/assets/js/lib/taxonomy.js');
 
 const HOSTILE = '<img src=x onerror=alert(1)>‮|`x`';
@@ -115,7 +115,7 @@ test('digest lead: neutral comparison, never invents numbers', () => {
   const text = C.digestLeadText(DIGEST);
   assert.match(text, /^In the last 24 hours the decoys recorded 9 events, 7 more than the 24 hours before\./);
   assert.match(text, /2 distinct sources: 1 not seen in the window before and 1 returning\./);
-  assert.match(text, /1 session was consistent with automation \(an observation, not a verdict\)\./);
+  assert.match(text, /1 session reads as automated \(a reading, not a verdict\)\./);
   assert.match(text, /A planted decoy credential came back on 1 event\./);
   assert.match(text, /The most cited rule was MCP-001/);
   assert.match(text, /3 related techniques were cited that the window before did not cite\./);
@@ -197,17 +197,43 @@ test('honeytokens screen: values never shown, sources stay evidence text, empty 
   assert.match(empty.textContent, /Never use a real credential/);
 });
 
-test('digest screen: a written briefing, limits verbatim, figures link to their views', async () => {
+test('digest: a window before that is not held in full is never compared with', () => {
+  assert.equal(C.digestCoverage(DIGEST).comparable, true);
+  const cut = { ...DIGEST, bounds: { ...BOUNDS, scan_truncated: true }, limits: { ...DIGEST.limits, scan_truncated: true } };
+  const c = C.digestCoverage(cut);
+  assert.equal(c.comparable, false);
+  assert.match(c.why, /^Not compared: the day before/);
+  assert.deepEqual(C.digestFigures(cut).map((f) => [f.previous, f.change]), Array(6).fill([null, '—']));
+  const text = C.digestLeadText(cut);
+  assert.match(text, /recorded 9 events\. 2 distinct sources\./);
+  assert.doesNotMatch(text, /before|returning/);
+  const md = C.digestMarkdown(cut);
+  assert.match(md, /Not compared: the day before is no longer held in full\./);
+  assert.doesNotMatch(md, /New sources|AML\.T0055/);
+  // A truncated index that still reaches back over both windows is whole.
+  const old = { ...DIGEST, bounds: { ...BOUNDS, index: { ...BOUNDS.index, history: 'truncated', oldest: '2026-11-10T00:00:00Z' } }, limits: { ...DIGEST.limits, history: 'truncated' } };
+  assert.equal(C.digestCoverage(old).comparable, true);
+  assert.equal(C.digestCoverage({ ...old, window: '7d' }).comparable, false);
+  assert.equal(digestTitle(cut, '24h'), '9 events in the last 24 hours');
+  assert.equal(digestTitle({ ...cut, previous_totals: { events: 0 } }, '24h'), 'At least 9 events in the last 24 hours', 'the scan did not even reach past this window');
+});
+
+test('digest screen: one page with the answer first, limits verbatim, figures link to their views', async () => {
   const root = document.createElement('main');
-  await digest.render(root, ctx({ digest: (w) => Promise.resolve({ ...DIGEST, window: w }) }, { window: '7d' }));
+  await digest.render(root, ctx({ digest: (w) => Promise.resolve({ ...DIGEST, window: w, bounds: { ...BOUNDS, index: { ...BOUNDS.index, history: 'complete' } } }) }, { window: '7d' }));
   const text = root.textContent;
-  assert.match(text, /The last 7 days/);
+  assert.match(find(root, (e) => e.tagName === 'h1')[0].textContent, /^9 events in the last 7 days, about five times the week before$/);
   assert.match(text, /Retained observations, not incidents\./);
-  assert.match(text, /open investigations \(not available\)/);
-  assert.match(text, /Proposed, not executed/);
+  assert.match(text, /open investigations: not available/);
+  assert.match(text, /proposed, not executed/);
+  assert.match(text, /1event sent a planted credential back/);
   assert.equal(find(root, (e) => e.tagName === 'img').length, 0, 'the hostile title stays text');
   const links = find(root, (e) => e.tagName === 'a').map((a) => a.getAttribute('href'));
   assert.ok(links.some((l) => l.startsWith('#/events?rule=MCP-001&since=')));
   assert.ok(links.includes('#/honeytokens?window=7d'));
   assert.ok(find(root, (e) => e.tagName === 'button').some((b) => /Copy as Markdown/.test(b.textContent)));
+  const quiet = document.createElement('main');
+  await digest.render(quiet, ctx({ digest: () => Promise.resolve({ ...DIGEST, totals: { events: 0 } }) }));
+  assert.match(quiet.textContent, /No events in the last 24 hours/);
+  assert.match(quiet.textContent, /Still open/, 'open work does not wait for events');
 });
