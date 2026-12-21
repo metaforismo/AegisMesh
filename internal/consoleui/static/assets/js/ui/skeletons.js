@@ -24,13 +24,14 @@ function rows(n, cols = 5) {
 }
 
 const BUILDERS = {
-  // The brief beside its counts, then the chart (Overview).
-  overview: () => [
+  // Lanes waiting for their visits, then two lists (Field).
+  field: () => [
     head(),
-    h('div', { class: 'lead-row' }, panelShell(lines(4)), panelShell(rows(6, 2))),
-    panelShell(sk('block')),
-    h('div', { class: ['grid', 'grid--2'] }, panelShell(rows(5, 2)), panelShell(rows(5, 2))),
+    h('div', { class: 'skel-lanes' }, Array.from({ length: 5 }, () => h('span', { class: 'skel-lane' }))),
+    h('div', { class: 'split' }, h('div', { class: 'area' }, rows(5, 3)), h('div', { class: 'area' }, rows(5, 2))),
   ],
+  // A list with a pane beside it (Sessions).
+  list: () => [head(), h('div', { class: 'listdetail' }, h('div', { class: 'listdetail__list' }, h('div', { class: 'area' }, rows(9, 3))), h('div', { class: 'pane' }, rows(6, 2)))],
   table: () => [head(), panelShell(rows(2, 4)), panelShell(rows(10, 6))],
   cards: () => [head(), h('div', { class: ['grid', 'grid--cards'] }, Array.from({ length: 4 }, () => panelShell(rows(4, 2))))],
   detail: () => [head(), h('div', { class: ['grid', 'grid--2'] }, panelShell(rows(6, 2)), panelShell(rows(3, 2))), panelShell(rows(5, 4))],
@@ -39,8 +40,8 @@ const BUILDERS = {
   // Counts, then a checklist (Posture).
   posture: () => [head(), h('div', { class: ['grid', 'grid--stats'] }, Array.from({ length: 3 }, () => h('div', { class: 'stat' },
     h('span', { class: 'stat__label' }, sk('text', 'w-50')), h('span', { class: 'stat__value' }, sk('value'))))), panelShell(rows(6, 2))],
-  // A hero, then the timeline beside a side column (session story, campaign).
-  story: () => [head(), panelShell(h('div', { class: 'stack' }, sk('text', 'w-70'), sk('block'))), h('div', { class: ['grid', 'grid--2'] }, panelShell(rows(8, 3)), panelShell(rows(5, 2)))],
+  // The drawing, then the steps beside a side column (session story, campaign).
+  story: () => [head(), h('div', { class: 'skel-lanes' }, Array.from({ length: 4 }, () => h('span', { class: 'skel-lane' }))), h('div', { class: ['grid', 'grid--2'] }, panelShell(rows(8, 3)), panelShell(rows(5, 2)))],
   // Two key/value panels (Node, Fleet node).
   kv: () => [head(), h('div', { class: ['grid', 'grid--2'] }, panelShell(rows(6, 2)), panelShell(rows(6, 2)))],
   // A settings sub-navigation beside one section (Settings).

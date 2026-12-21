@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, access } from 'node:fs/promises';
+import { readFile, readdir, access } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +14,15 @@ test('shared design-system CSS is byte-identical in the console and the site', a
     const b = await readFile(path.join(SITE, 'assets/css', name), 'utf8');
     assert.equal(b, a, `${name} drifted: copy internal/consoleui/static/assets/css/${name} to site/assets/css/`);
   }
+});
+
+test('the site ships the console’s own font files, and no others', async () => {
+  const dir = path.join(SITE, 'assets/fonts');
+  const names = (await readdir(dir)).sort();
+  assert.deepEqual(names, ['b612-bold.woff2', 'b612-regular.woff2']);
+  for (const name of names) assert.ok((await readFile(path.join(dir, name))).equals(await readFile(path.join(CONSOLE_CSS, '../fonts', name))), name);
+  const base = await readFile(path.join(CONSOLE_CSS, 'base.css'), 'utf8');
+  for (const [, ref] of base.matchAll(/url\("([^"]+)"\)/g)) await access(path.join(SITE, 'assets/css', ref));
 });
 
 // Walks a stylesheet into [selector, body, enclosing at-rules] triples. Small on purpose: the

@@ -12,6 +12,8 @@ const rrect = (x, y, w, h, r) =>
 // name → path data (string) or [[d, className], …] for mixed fill/stroke.
 const PATHS = {
   overview: `${rrect(2, 2, 5, 5, 1.2)}${rrect(9, 2, 5, 3, 1)}${rrect(9, 7, 5, 7, 1.2)}${rrect(2, 9, 5, 5, 1.2)}`,
+  // The field: lanes with one visit crossing them.
+  field: `M1.5 3.5h13M1.5 8h13M1.5 12.5h13M5 3.5V8${circle(10.5, 8, 1.5)}${circle(8.5, 3.5, 1.5)}`,
   events: 'M1.5 8.5h2.6l1.9-5 3.6 9 1.9-4h3',
   sources: `${circle(8, 8, 5.5)}${circle(8, 8, 1.6)}M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15`,
   investigations: 'M1.75 4.25a1 1 0 0 1 1-1h3.1l1.5 1.5h5.9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1zM5.5 9.25h5',
@@ -70,6 +72,8 @@ const PATHS = {
   'sign-in': 'M10 2.5h2.5a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10M5.75 5l3 3-3 3M8.75 8H1.75',
   // "What is this?": a question mark in a ring.
   help: `${circle(8, 8, 6.25)}M6.25 6.25a1.8 1.8 0 0 1 3.5.55c0 1.2-1.75 1.45-1.75 2.6M8 11.4v.1`,
+  // About this data: a sheet of notes.
+  note: 'M3.5 2.5h9v8l-3 3h-6zM12.5 10.5h-3v3M6 5.5h4M6 8h2.5',
   // The guide: an open book.
   guide: 'M8 4.25C6.9 3.3 5.1 2.9 2.25 3v9.5c2.85-.1 4.65.3 5.75 1.25 1.1-.95 2.9-1.35 5.75-1.25V3C10.9 2.9 9.1 3.3 8 4.25zM8 4.25v9.5',
   // Saved views: a bookmark ribbon.

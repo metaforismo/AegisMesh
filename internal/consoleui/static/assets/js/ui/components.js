@@ -5,8 +5,6 @@ import { h, svg, mount } from '../lib/dom.js';
 import { classificationMeta, isSeverity, severityLabel, capitalize } from '../lib/taxonomy.js';
 import { formatDateTime, formatRelative, truncate, bidiRuns, formatCount as formatCountInt } from '../lib/format.js';
 import { describeError } from '../lib/api.js';
-import { sparkPath } from '../lib/chart.js';
-import { sparkMarks } from '../lib/viz.js';
 import { sortRows, nextSort, ariaSort } from '../lib/tablesort.js';
 import { icon } from './icons.js';
 import { popoverOrigin, flipOffsets } from '../lib/motion.js';
@@ -102,18 +100,35 @@ export function actionLink(href, label, iconName) {
 
 // ---- Layout ----------------------------------------------------------------
 
-// `crumbs` ([[label, href], …], the current page last and unlinked) replaces
-// the eyebrow on detail pages. `hint` is one line on what the operator can
-// do on this screen. Both are interface text; a crumb label may be a node
-// (an evidence span for a source key).
-export function pageHead({ title, subtitle, actions, eyebrow, crumbs, hint }) {
+// The page's heading. `title` is the screen's answer, not its name, wherever
+// a number can say it. `lead` is one line under it. `crumbs` ([[label, href],
+// …], the current page last and unlinked) sit above it on detail pages; a
+// crumb label may be a node (an evidence span for a source key).
+// `about`: what the reader may want to know about the data, once, on
+// request: a list of paragraphs (strings or nodes) or [heading, text] pairs,
+// opened from "About this data". Limits that change how a number reads stay
+// beside that number instead. `hint` joins the same panel.
+export function pageHead({ title, subtitle, lead, actions, eyebrow, crumbs, hint, about }) {
+  const notes = [...(Array.isArray(about) ? about : []), hint].filter(Boolean);
   return h('header', { class: 'page-head' },
     h('div', { class: 'page-head__text' },
       crumbs ? breadcrumbs(crumbs) : eyebrow ? h('p', { class: 'page-head__eyebrow' }, eyebrow) : null,
       h('h1', { class: 'page-head__title', id: 'page-title', tabindex: '-1' }, title),
-      subtitle ? h('p', { class: 'page-head__sub' }, subtitle) : null,
-      hint ? h('p', { class: 'page-head__hint' }, icon('chevron-right', { size: 'xs' }), h('span', null, hint)) : null),
-    actions ? h('div', { class: 'btn-row page-head__actions' }, actions) : null);
+      lead ? h('p', { class: 'page-head__lead' }, lead) : null,
+      subtitle ? h('p', { class: 'page-head__sub' }, subtitle) : null),
+    actions || notes.length ? h('div', { class: 'btn-row page-head__actions' }, actions || null, notes.length ? aboutData(notes) : null) : null);
+}
+
+let aboutSeq = 0;
+export function aboutData(notes, { label = 'About this data' } = {}) {
+  const id = `about-${++aboutSeq}`;
+  const btn = h('button', { class: ['btn', 'btn--quiet'], type: 'button', popovertarget: id }, icon('note', { size: 'sm' }), label);
+  const pop = h('div', { class: ['menu', 'about'], id, popover: 'auto', tabindex: '-1', role: 'note', 'aria-labelledby': `${id}-t` },
+    h('p', { class: 'about__title', id: `${id}-t` }, label),
+    notes.map((n) => (Array.isArray(n) ? h('div', { class: 'about__item' }, h('p', { class: 'about__head' }, n[0]), h('p', null, n[1])) : h('p', null, n))));
+  anchorPopover(pop, btn, { align: 'right' });
+  pop.addEventListener('click', (e) => { if (e.target.closest?.('a')) pop.hidePopover?.(); });
+  return [btn, pop];
 }
 
 export function breadcrumbs(items) {
@@ -141,52 +156,16 @@ export function panel({ title, meta, actions, body, flush = false, foot, id, hea
 
 const TREND_ICON = { up: 'trend-up', down: 'trend-down', flat: 'trend-flat' };
 
-// Stat tile. `spark` is an optional sparkline node; `delta` comes from
-// formatDelta and is always neutral ink: the arrow states direction only.
-export function stat({ label, value, delta, icon: lead, spark, title, note }) {
+// A labelled figure. `delta` comes from formatDelta and is always neutral
+// ink: the arrow states direction only.
+export function stat({ label, value, delta, icon: lead, title, note }) {
   return h('div', { class: 'stat', title: title || null },
     h('span', { class: 'stat__label' }, lead || null, label),
     h('span', { class: 'stat__value' }, value),
-    spark ? h('span', { class: 'stat__spark' }, spark) : null,
     delta ? h('span', { class: 'stat__delta' },
       h('strong', null, icon(TREND_ICON[delta.direction] || 'trend-flat', { size: 'xs' }), delta.text),
       ` ${delta.detail}`) : null,
     !delta && note ? h('span', { class: 'stat__delta' }, note) : null);
-}
-
-// A divided list of counts: label left, figure right, its change under it on
-// the same right edge. The first row may lead (a larger figure). `delta`
-// comes from formatDelta; changes stay neutral ink and carry their sign in
-// the text, and `baseline` (visually hidden) names what they are against.
-export function tally(items, { baseline = '' } = {}) {
-  return h('dl', { class: 'tally' }, items.filter(Boolean).map((it) =>
-    h('div', { class: ['tally__row', it.lead ? 'tally__row--lead' : ''] },
-      h('dt', { class: 'tally__label' }, it.icon || null, h('span', null, it.label)),
-      h('dd', { class: 'tally__value' },
-        h('span', { class: 'tally__num' }, it.value),
-        it.delta
-          ? h('span', { class: 'tally__delta' }, it.delta.text, baseline && it.delta.detail === 'vs previous window'
-            ? h('span', { class: 'visually-hidden' }, ` ${baseline}`)
-            : it.delta.detail === 'vs previous window' ? null : ` · ${it.delta.detail}`)
-          : it.note ? h('span', { class: 'tally__delta' }, it.note) : null))));
-}
-
-// Decorative trend line beside a printed number (aria-hidden: the number
-// and the chart's table view carry the data). `series` picks a class color.
-export function sparkline(values, { series = '', width = 88, height = 28, label } = {}) {
-  const p = sparkPath(values, { width, height, pad: 2.5 });
-  const el = svg('svg', {
-    class: ['spark', series ? `spark--${series}` : ''], viewBox: `0 0 ${width} ${height}`,
-    'aria-hidden': label ? null : 'true', role: label ? 'img' : null, 'aria-label': label || null, focusable: 'false',
-    preserveAspectRatio: 'none',
-  });
-  if (!p.line) return el;
-  el.appendChild(svg('g', { class: 'spark__draw' },
-    svg('path', { class: 'spark__area', d: p.area }),
-    svg('path', { class: 'spark__line', d: p.line }),
-    sparkMarks(values, { width, height, pad: 2.5 }).filter((m) => m.kind !== 'end').map((m) => svg('circle', { class: ['spark__mark', `spark__mark--${m.kind}`], cx: m.x, cy: m.y, r: 1.6 })),
-    p.last ? svg('circle', { class: 'spark__dot', cx: p.last.x, cy: p.last.y, r: 2 }) : null));
-  return el;
 }
 
 export function kv(pairs) {
@@ -298,61 +277,22 @@ export function loading(label = 'Loading') {
     h('span', { class: 'btn-row' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), `${label}…`));
 }
 
-// A small lattice with one decoy node and a probe line that stops short of
-// it: the empty states' illustration, in the product's own motif.
-export function emptyArt() {
-  const grid = [];
-  for (let i = 0; i <= 5; i++) {
-    grid.push(svg('line', { class: 'empty-art__grid', x1: i * 24, x2: i * 24, y1: 0, y2: 72 }));
-    if (i <= 3) grid.push(svg('line', { class: 'empty-art__grid', x1: 0, x2: 120, y1: i * 24, y2: i * 24 }));
-  }
-  return svg('svg', { class: 'empty-art', viewBox: '0 0 120 72', 'aria-hidden': 'true', focusable: 'false' },
-    grid,
-    svg('path', { class: 'empty-art__probe', d: 'M12 60 C 36 60, 48 36, 66 30' }),
-    svg('circle', { class: 'empty-art__node', cx: 12, cy: 60, r: 3.5 }),
-    svg('circle', { class: 'empty-art__node', cx: 96, cy: 12, r: 3 }),
-    svg('circle', { class: 'empty-art__node', cx: 108, cy: 60, r: 3 }),
-    svg('rect', { class: 'empty-art__decoy', x: 66, y: 18, width: 24, height: 24, rx: 4 }));
-}
-
-// Variants for the catalog screens, in the same lattice: a decoy with its
-// listening ring (no probe yet), a returning key path that ends at a marker,
-// and a briefing sheet resting on the grid.
-export function emptyArtVariant(kind) {
-  if (kind !== 'decoys' && kind !== 'tokens' && kind !== 'digest') return emptyArt();
-  const grid = [];
-  for (let i = 0; i <= 5; i++) {
-    grid.push(svg('line', { class: 'empty-art__grid', x1: i * 24, x2: i * 24, y1: 0, y2: 72 }));
-    if (i <= 3) grid.push(svg('line', { class: 'empty-art__grid', x1: 0, x2: 120, y1: i * 24, y2: i * 24 }));
-  }
-  const parts = {
-    decoys: [
-      svg('circle', { class: 'empty-art__ring', cx: 60, cy: 36, r: 22 }),
-      svg('path', { class: 'empty-art__decoy', d: 'M60 22 74 36 60 50 46 36z' }),
-      svg('circle', { class: 'empty-art__node', cx: 60, cy: 36, r: 2.5 }),
-      svg('circle', { class: 'empty-art__node', cx: 12, cy: 12, r: 3 }),
-      svg('circle', { class: 'empty-art__node', cx: 108, cy: 60, r: 3 }),
-    ],
-    tokens: [
-      svg('path', { class: 'empty-art__probe', d: 'M14 58 C 40 58, 44 20, 72 20 S 100 40, 100 52' }),
-      svg('circle', { class: 'empty-art__node', cx: 14, cy: 58, r: 3.5 }),
-      svg('circle', { class: 'empty-art__ring', cx: 100, cy: 52, r: 7 }),
-      svg('path', { class: 'empty-art__decoy', d: 'M94 52h12M100 46v12' }),
-      svg('rect', { class: 'empty-art__decoy', x: 62, y: 12, width: 18, height: 14, rx: 3 }),
-    ],
-    digest: [
-      svg('rect', { class: 'empty-art__decoy', x: 40, y: 8, width: 40, height: 56, rx: 4 }),
-      svg('path', { class: 'empty-art__probe', d: 'M48 20h24M48 30h24M48 40h24M48 50h14' }),
-      svg('circle', { class: 'empty-art__node', cx: 12, cy: 60, r: 3 }),
-      svg('circle', { class: 'empty-art__node', cx: 108, cy: 12, r: 3 }),
-    ],
-  }[kind];
-  return svg('svg', { class: ['empty-art', `empty-art--${kind}`], viewBox: '0 0 120 72', 'aria-hidden': 'true', focusable: 'false' }, grid, parts);
+// The empty states' picture is the product's own drawing with nobody in it:
+// the lanes, and the faint outline of the visit that has not come.
+// `variant` names a catalog screen and changes what waits on the lanes.
+export function emptyArt(variant = '') {
+  const lanes = [8, 26, 44, 62].map((y) => svg('rect', { class: 'empty-art__lane', x: 0, y: y - 7, width: 168, height: 14, rx: 2 }));
+  const wait = {
+    decoys: [svg('path', { class: 'empty-art__decoy', d: 'M84 18 92 26 84 34 76 26z' }), svg('circle', { class: 'empty-art__decoy', cx: 84, cy: 62, r: 5 })],
+    tokens: [svg('path', { class: 'empty-art__visit', d: 'M20 26H84M84 26V62H140' }), svg('path', { class: 'empty-art__decoy', d: 'M140 55 147 62 140 69 133 62z' })],
+    digest: [svg('path', { class: 'empty-art__visit', d: 'M12 8H120M12 26H96M12 44H132M12 62H60' })],
+  }[variant] || [svg('path', { class: 'empty-art__visit', d: 'M28 8H118M28 8V44M28 44H92' }), svg('circle', { class: 'empty-art__end', cx: 118, cy: 8, r: 3.5 }), svg('circle', { class: 'empty-art__end', cx: 92, cy: 44, r: 3.5 })];
+  return svg('svg', { class: 'empty-art', viewBox: '0 0 168 70', 'aria-hidden': 'true', focusable: 'false' }, lanes, wait);
 }
 
 export function empty(title, detail, action, { icon: name = 'inbox', art = false } = {}) {
   return h('div', { class: 'state' },
-    art ? (typeof art === 'string' ? emptyArtVariant(art) : emptyArt()) : h('span', { class: 'state__icon', 'aria-hidden': 'true' }, icon(name)),
+    art ? emptyArt(typeof art === 'string' ? art : '') : h('span', { class: 'state__icon', 'aria-hidden': 'true' }, icon(name)),
     h('p', { class: 'state__title' }, title),
     detail ? h('p', null, detail) : null,
     action || null);
@@ -794,19 +734,26 @@ export function openDialog({ title, build, submitLabel = 'Save', onSubmit, dange
 // through CSSOM; allowed by style-src 'self'). Left-aligned to the control,
 // kept inside the viewport.
 export function anchorPopover(pop, button, { align = 'left' } = {}) {
-  pop.addEventListener('beforetoggle', (e) => {
-    if (e.newState !== 'open') return;
+  const place = (known) => {
     const r = button.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
-    const width = Math.min(pop.offsetWidth || 320, vw - 16);
+    const width = Math.min(known || 320, vw - 16);
     const left = Math.round(Math.max(8, Math.min(align === 'right' ? r.right - width : r.left, vw - width - 8)));
     pop.style.left = `${left}px`;
     pop.style.top = `${Math.round(r.bottom + 6)}px`;
     // Grows out of the control (components.css, .menu), wherever the
     // viewport clamp put the box.
     pop.style.transformOrigin = popoverOrigin({ anchor: 'left', edge: left, center: (r.left + r.right) / 2, width });
+  };
+  pop.addEventListener('beforetoggle', (e) => {
+    // Closed, the box has no size yet: its declared width is the estimate.
+    if (e.newState === 'open') place(Number.parseFloat(globalThis.getComputedStyle?.(pop).width) || pop.offsetWidth);
   });
-  pop.addEventListener('toggle', (e) => button.setAttribute('aria-expanded', String(e.newState === 'open')));
+  pop.addEventListener('toggle', (e) => {
+    const open = e.newState === 'open';
+    if (open && pop.offsetWidth) place(pop.offsetWidth);
+    button.setAttribute('aria-expanded', String(open));
+  });
   button.setAttribute('aria-expanded', 'false');
   return pop;
 }
