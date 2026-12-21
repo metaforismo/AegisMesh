@@ -109,7 +109,7 @@ if (!TENANTS.length || TENANTS.length > 32 || TENANTS.some((t) => !/^[a-z0-9][a-
 const LOCAL_TENANT = TENANTS[0];
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const SESSION_TTL = 3600;
 
 // --scale large: ~50k events, hundreds of sources, dozens of sensors, many
@@ -1785,7 +1785,7 @@ async function serveStatic(req, res, url) {
   try {
     const raw = await readFile(file);
     if (!entry || !entry.raw.equals(raw)) {
-      const gz = raw.length > 256 ? gzipSync(raw, { level: 9 }) : null;
+      const gz = raw.length > 256 && path.extname(file) !== '.woff2' ? gzipSync(raw, { level: 9 }) : null;
       entry = { raw, gz: gz && gz.length < raw.length ? gz : null };
       entry.etagRaw = etagOf(raw);
       entry.etagGz = entry.gz ? etagOf(entry.gz) : '';

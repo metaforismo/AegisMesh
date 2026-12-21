@@ -149,7 +149,7 @@ effective settings. A short allowlist of console settings (session and key lifet
 name, sign-in banner, default window) can be changed in place with a reason when the config file
 allows it, with a change history; everything else stays file-driven. These need a server that
 provides the account endpoints; an older server says so. The UI is plain
-HTML, CSS and ES modules embedded in the binary: no build step, no third-party code, evidence rendered
+HTML, CSS and ES modules embedded in the binary: no build step, no third-party code (the B612 typeface is the one third-party file), evidence rendered
 as text only.
 
 **Limits:** it cannot control sensors or change policy, configuration or evidence. It is single-node
