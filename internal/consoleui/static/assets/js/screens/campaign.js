@@ -14,6 +14,7 @@ import { glossaryEntry } from '../lib/glossary.js';
 import { pageHead, panel, kv, sevChip, evidence, timeEl, empty, helpTip, table, copyable, link, chip } from '../ui/components.js';
 import { stageTag, kindChips } from '../ui/story.js';
 import { mixView, campaignScoreView, actorChip, sourceChips } from '../ui/insight.js';
+import { campaignTrackView } from '../ui/track.js';
 import { icon } from '../ui/icons.js';
 import { openInvestigationFrom } from '../ui/open-investigation.js';
 
@@ -73,6 +74,7 @@ export default {
     ctx.setTitle?.(title);
     const span = spanText(c.firstSeen, c.lastSeen);
     const score = campaignScoreView(c, { sessionHref });
+    const route = campaignTrackView({ steps: c.steps, sessions: c.sessions }, { sessionHref });
     const exact = c.sessions.some((s) => Array.isArray(s.step_marks));
     const print = h('button', { class: 'btn', type: 'button' }, icon('print', { size: 'sm' }), 'Print');
     print.addEventListener('click', () => globalThis.print?.());
@@ -118,7 +120,9 @@ export default {
         primary: true,
         title: titled('The playbook, source by source', 'campaign'),
         meta: c.stepsTruncated ? `The first ${c.steps.length} shared steps. Steps are normalised from what was sent, so they are shown as evidence.` : 'Steps are normalised from what was sent (request templates, tool names, command classes), so they are shown as evidence.',
-        body: score ? [legend(exact), score] : empty('No steps were reported', 'The server sent no step list or no sessions for this campaign.', null, { icon: 'campaign' }),
+        body: score ? (route
+          ? [route, h('p', { class: 'note' }, 'Every visit starts at its own first step. Numbers are the shared steps; a strand joins the same step from visit to visit.'), h('details', { class: 'fold' }, h('summary', null, 'Every step as a table'), legend(exact), score)]
+          : [legend(exact), score]) : empty('No steps were reported', 'The server sent no step list or no sessions for this campaign.', null, { icon: 'campaign' }),
       }),
       h('div', { class: 'grid grid--2' },
         panel({

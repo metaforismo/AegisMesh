@@ -36,38 +36,35 @@ export function strengthMeter(meta) {
 
 function signalRow(s) {
   return h('li', { class: ['signal', s.present ? 'signal--present' : 'signal--absent'] },
-    h('span', { class: 'signal__box', 'aria-hidden': 'true' }, s.present ? icon('check', { size: 'xs' }) : null),
-    h('div', { class: 'signal__main' },
-      h('p', { class: 'signal__title' },
-        h('span', { class: 'visually-hidden' }, s.present ? 'Observed: ' : 'Not observed: '),
-        s.label),
-      s.meta.looked ? h('p', { class: 'signal__looked' }, s.meta.looked) : null,
-      s.detail ? h('p', { class: 'signal__detail' }, h('span', { class: 'caps' }, s.present ? 'Measured' : 'Checked'), ' ', s.detail) : null),
-    h('div', { class: 'signal__side' },
-      s.present ? strengthMeter(s.strength) : h('span', { class: 'signal__absent' }, 'Not observed'),
-      s.present ? h('span', { class: ['signal__lean', `signal__lean--${s.meta.leans}`] }, LEANS[s.meta.leans] || LEANS.context) : null));
+    h('p', { class: 'signal__title' },
+      h('span', { class: 'visually-hidden' }, s.present ? 'Observed: ' : 'Not observed: '),
+      s.label),
+    s.detail ? h('p', { class: 'signal__detail' }, s.detail) : null,
+    s.present ? h('p', { class: 'signal__side' }, strengthMeter(s.strength), h('span', null, LEANS[s.meta.leans] || LEANS.context)) : null);
 }
 
-// The profile: the reading in the briefing voice, the server's hedged
-// sentence, then the checklist of what was looked for. Present signals
-// first (strongest first), then the ones not observed.
-// `lead: false` leaves the reading and sentence out where the page already
-// shows them (the session hero); the tally stays.
+// The profile: the reading, the server's hedged sentence, then what was
+// found, strongest first. What was looked for and not found is counted and
+// folded: it matters when the reading is doubted, not before.
+// `lead: false` leaves the reading and the sentence to the page around it.
 export function actorProfileView(actor, { lead = true } = {}) {
   const p = actorProfile(actor);
   if (!p) return null;
   return h('div', { class: 'profile' },
-    h('div', { class: 'profile__lead' },
-      lead ? h('p', { class: 'profile__reading' }, actorChip(actor)) : null,
-      lead && p.summary ? h('p', { class: 'profile__summary' }, p.summary) : null,
-      h('p', { class: 'profile__tally' }, `${p.tally}. `, p.lean ? h('span', { class: 'muted' }, p.lean) : null)),
-    p.present.length ? h('section', { class: 'profile__group', 'aria-label': 'Signals observed' },
-      h('h3', { class: 'caps profile__head' }, `Observed · ${p.present.length}`),
-      h('ul', { class: 'signals' }, p.present.map(signalRow))) : null,
-    p.absent.length ? h('section', { class: 'profile__group', 'aria-label': 'Signals looked for and not observed' },
-      h('h3', { class: 'caps profile__head' }, `Looked for, not observed · ${p.absent.length}`),
-      h('ul', { class: ['signals', 'signals--absent'] }, p.absent.map(signalRow))) : null,
-    h('p', { class: 'figures__note' }, 'A reading of the listed signals, not a score. It does not identify who or what is behind the session, and a throttled script can look like a person.'));
+    lead ? h('p', { class: 'profile__reading' }, actorChip(actor)) : null,
+    lead && p.summary ? h('p', { class: 'profile__summary' }, p.summary) : null,
+    h('p', { class: 'profile__tally' }, `${p.tally}. A reading, not a score or an identity.`),
+    p.present.length ? h('ul', { class: 'signals', 'aria-label': 'Signals observed' }, p.present.map(signalRow)) : null,
+    p.absent.length ? h('details', { class: 'fold' },
+      h('summary', null, `${p.absent.length} looked for and not observed`),
+      h('ul', { class: ['signals', 'signals--absent'] }, p.absent.map(signalRow))) : null);
+}
+
+// What each signal looks for, for a screen's "About this data" panel.
+export function signalNotes(actor) {
+  const p = actorProfile(actor);
+  if (!p) return [];
+  return [...p.present, ...p.absent].filter((s) => s.meta.looked).map((s) => [s.label, s.meta.looked]);
 }
 
 // ---- Campaigns -----------------------------------------------------------------------

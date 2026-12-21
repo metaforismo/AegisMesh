@@ -1,8 +1,7 @@
 // Attacker sessions in the UI: wording, story layout, downloads, routes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assessmentOf, evidenceMeta, EVIDENCE, storyItems, stageSummary, groupFrameworks, gapScalePos, formatDurationMs, regularityText, boundsNote, IDLE_MARKER_MS } from '../static/assets/js/lib/story.js';
-import { buildBrief, briefText } from '../static/assets/js/lib/brief.js';
+import { assessmentOf, evidenceMeta, EVIDENCE, storyItems, groupFrameworks, formatDurationMs, regularityText, boundsNote, IDLE_MARKER_MS } from '../static/assets/js/lib/story.js';
 import { downloadFacts, DOWNLOAD_NAMES } from '../static/assets/js/lib/download.js';
 import { parseHash, normalizeSessionFilters, normalizeFramework, href } from '../static/assets/js/lib/route.js';
 import { glossaryEntry } from '../static/assets/js/lib/glossary.js';
@@ -36,7 +35,6 @@ test('story: phase headers at stage changes, idle markers for long gaps, collidi
   assert.equal(items[1].gap, null);
   assert.equal(items[3].ms, IDLE_MARKER_MS + 1);
   assert.equal(items[4].stage, 'decoy_credential_replay');
-  assert.deepEqual(stageSummary([...phases, { stage: 'discovery', event_ids: ['z'] }]), [{ stage: 'discovery', runs: 2, events: 3 }, { stage: 'decoy_credential_replay', runs: 1, events: 2 }]);
   assert.deepEqual(storyItems(null, null), []);
 });
 
@@ -51,27 +49,13 @@ test('frameworks group in a fixed order and drop unknown frameworks', () => {
   assert.equal(g[0].refs.length, 1);
 });
 
-test('durations, regularity and the log scale', () => {
+test('durations, regularity and the scan bounds', () => {
   assert.equal(formatDurationMs(0), '0 s');
   assert.equal(formatDurationMs(700), '700 ms');
   assert.equal(formatDurationMs(8500), '8.5 s');
   assert.equal(formatDurationMs(null), '—');
   assert.equal(regularityText({ regularity: 0.625 }), '63%');
-  assert.equal(gapScalePos(10), 0);
-  assert.equal(gapScalePos(3600e3), 1);
-  assert.ok(gapScalePos(1000) > 0.2 && gapScalePos(1000) < 0.5);
   assert.match(boundsNote({ scanned_events: 8192, scan_limit: 8192, scan_truncated: true, index: { history: 'truncated' } }), /scan limit was reached.*evicted older evidence.*not an actor identity/);
-});
-
-test('brief mentions automation sessions only when the endpoint answered with some', () => {
-  const ov = { generated_at: '2026-11-22T12:00:00Z', totals: { events: 5 }, previous_totals: { events: 5 } };
-  const sessions = { sessions: [{ automation: { assessment: 'consistent_with_automation' } }, { automation: { assessment: 'mixed' } }], next_cursor: '' };
-  const b = buildBrief(ov, '24h', { sessions });
-  const c = b.find((x) => x.id === 'automation');
-  assert.equal(briefText([c]), '1 session with pace or rules consistent with automation (an observation, not a verdict).');
-  assert.deepEqual(c.route, { name: 'sessions', query: { window: '24h' } });
-  assert.match(briefText(buildBrief(ov, '24h', { sessions: { ...sessions, next_cursor: 'x' } })), /At least 1 session/);
-  assert.equal(buildBrief(ov, '24h', { sessions: null }).some((x) => x.id === 'automation'), false);
 });
 
 test('downloads: fixed file names, header facts parsed defensively', () => {

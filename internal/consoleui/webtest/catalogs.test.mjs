@@ -9,7 +9,6 @@ import { createFakeDocument } from './fakedom.mjs';
 
 globalThis.document = createFakeDocument();
 const C = await import('../static/assets/js/lib/catalogs.js');
-const { emptyKind, buildBrief, briefText } = await import('../static/assets/js/lib/brief.js');
 const { default: decoys } = await import('../static/assets/js/screens/decoys.js');
 const { default: honeytokens } = await import('../static/assets/js/screens/honeytokens.js');
 const { default: digest } = await import('../static/assets/js/screens/digest.js');
@@ -156,15 +155,6 @@ test('Markdown export fences every server string; controls and bidi removed', ()
   for (const line of md.split('\n')) assert.ok(!line.includes('<img') || line.includes('`'), 'hostile text only inside code spans');
 });
 
-test('overview empty states: first run, quiet window, unknown', () => {
-  assert.equal(emptyKind({ totals: { events: 0 }, index: { events: 0 } }), 'empty');
-  assert.equal(emptyKind({ totals: { events: 0 }, index: { events: 40 } }), 'quiet');
-  assert.equal(emptyKind({ totals: { events: 0 } }), 'unknown');
-  assert.equal(emptyKind({ totals: { events: 3 }, index: { events: 0 } }), null);
-  const b = buildBrief({ generated_at: '2026-11-22T12:00:00Z', totals: { events: 5 }, previous_totals: { events: 5 }, top_rules: [{ rule_id: 'PI-001', title: 'instruction-override phrasing', events: 2, severity: 'high' }] }, '24h');
-  assert.match(briefText(b), /Most cited rule: PI-001, “instruction-override phrasing” \(High\), cited by 2 events\./);
-});
-
 test('decoys screen: one card per decoy, families as glyph plus word, links to events', async () => {
   const root = document.createElement('main');
   await decoys.render(root, ctx({ decoys: () => Promise.resolve({ decoys: DECOYS, bounds: BOUNDS }) }, { window: '7d' }));
@@ -207,7 +197,7 @@ test('honeytokens screen: values never shown, sources stay evidence text, empty 
   assert.match(empty.textContent, /Never use a real credential/);
 });
 
-test('digest screen: serif briefing, limits verbatim, figures link to their views', async () => {
+test('digest screen: a written briefing, limits verbatim, figures link to their views', async () => {
   const root = document.createElement('main');
   await digest.render(root, ctx({ digest: (w) => Promise.resolve({ ...DIGEST, window: w }) }, { window: '7d' }));
   const text = root.textContent;

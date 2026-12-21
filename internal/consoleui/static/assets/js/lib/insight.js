@@ -371,10 +371,3 @@ export function postureCounts(res) {
   return { attention: count('attention'), accepted: count('accepted'), ok: count('ok'), info: count('info') };
 }
 
-// The Overview's one quiet line.
-export function postureLine(counts) {
-  if (!counts) return '';
-  const acc = counts.accepted ? `; ${counts.accepted} accepted as a known risk` : '';
-  if (!counts.attention) return `Configuration review: nothing needs attention${acc} (${plural(counts.ok, 'check')} ${counts.ok === 1 ? 'looks' : 'look'} right).`;
-  return `Configuration review: ${plural(counts.attention, 'item')} ${counts.attention === 1 ? 'needs' : 'need'} attention${acc}.`;
-}

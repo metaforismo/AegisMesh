@@ -26,11 +26,9 @@ function lazy(title, loader, extra = {}) {
 }
 
 export const SCREENS = Object.freeze({
-  overview: lazy('Overview', () => import('./overview.js'), {
-    skeleton: 'overview',
-    // The chart is drawn at the viewport's width: redraw after a large resize.
-    redrawOnResize: true,
-    prefetch: (api, r) => { api.overview(normalizeWindow(r.query.window)); api.node(); },
+  overview: lazy('Field', () => import('./overview.js'), {
+    skeleton: 'field',
+    prefetch: (api, r) => { const w = normalizeWindow(r.query.window); api.overview(w); api.node(); api.sessions(w, '', '', 200); },
   }),
   events: lazy('Events', () => import('./events.js'), {
     skeleton: 'table',
@@ -61,12 +59,17 @@ export const SCREENS = Object.freeze({
   fleet_node: lazy('Fleet node', () => import('./fleet-node.js'), { skeleton: 'kv' }),
   // The guide's `t` (the term in focus) scrolls within the open screen.
   guide: lazy('Guide', () => import('./guide.js'), { skeleton: 'guide', viewIgnore: ['t'] }),
+  // The visit in the pane beside the list (`open`) changes in place.
   sessions: lazy('Sessions', () => import('./sessions.js'), {
-    skeleton: 'table',
+    skeleton: 'list',
+    viewIgnore: ['open'],
     prefetch: (api, r) => { const f = normalizeSessionFilters(r.query); api.sessions(f.window, f.source || '', '', 50); },
   }),
   // The story keeps the event side panel's `event` (and `event_node`) in place.
-  attack_session: lazy('Session', () => import('./session.js'), { skeleton: 'story', viewIgnore: ['event', 'event_node'] }),
+  attack_session: lazy('Session', () => import('./session.js'), {
+    skeleton: 'story', viewIgnore: ['event', 'event_node'],
+    prefetch: (api, r) => { api.attackSession(r.params.id); },
+  }),
   techniques: lazy('Techniques', () => import('./techniques.js'), {
     skeleton: 'cards',
     viewIgnore: ['f'],
@@ -113,7 +116,7 @@ export const notFoundScreen = {
   render(root) {
     mount(root,
       pageHead({ title: 'Page not found' }),
-      panel({ body: empty('This address does not match a console page', 'The link may be mistyped, or it points at an id with an invalid format.', link('#/overview', 'Go to the overview'), { icon: 'search' }) }));
+      panel({ body: empty('This address does not match a console page', 'The link may be mistyped, or it points at an id with an invalid format.', link('#/overview', 'Go to the field'), { icon: 'search' }) }));
   },
 };
 

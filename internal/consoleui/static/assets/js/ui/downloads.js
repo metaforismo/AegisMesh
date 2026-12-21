@@ -17,7 +17,9 @@ const FORMATS = [
 ];
 
 // scope: { session } | { investigation } | { source } ; report(): Promise<Response> | null
-export function downloadActions(ctx, { scope, report, what = 'this session' }) {
+// `notes: false` when the screen says what the files are in its own "About
+// this data" panel.
+export function downloadActions(ctx, { scope, report, what = 'this session', notes = true }) {
   // Reports need reports.download; indicator and event files need
   // evidence.export. A role may hold one and not the other.
   const canReport = ctx.can('reports.download');
@@ -58,12 +60,12 @@ export function downloadActions(ctx, { scope, report, what = 'this session' }) {
   return h('div', { class: 'downloads' },
     reportBtn ? h('div', { class: 'downloads__group' }, h('p', { class: 'caps' }, 'Report'), h('div', { class: 'btn-row' }, reportBtn)) : null,
     canExport ? h('div', { class: 'downloads__group' }, h('p', { class: 'caps' }, 'Indicators'), h('div', { class: 'btn-row' }, exportBtns)) : null,
-    canExport ? h('p', { class: 'muted downloads__note' }, 'IP sources only, confidence 15/100: contact with a decoy is an observation, not attribution. The blocklist is proposed, never applied by AegisMesh. Each download is audited.') : null,
+    canExport && notes ? h('p', { class: 'muted downloads__note' }, 'IP sources only, confidence 15/100: contact with a decoy is an observation, not attribution. The blocklist is proposed, never applied by AegisMesh. Each download is audited.') : null,
     !canExport ? h('p', { class: 'muted downloads__note' }, 'Indicator and event files need the export permission, which your role does not include.') : null,
     report && !canReport ? h('p', { class: 'muted downloads__note' }, 'The report needs the report permission, which your role does not include.') : null,
     eventBtns.length ? h('div', { class: 'downloads__group' },
       h('p', { class: 'caps' }, 'Event files for a SIEM'),
       h('div', { class: 'btn-row' }, eventBtns),
-      h('p', { class: ['muted', 'downloads__note'] }, 'File formats only: AegisMesh sends nothing and ships no exporter or collector. OTLP JSON is a file you import, not a delivery. Severity is the catalog’s, not an incident rating.')) : null,
+      !notes ? null : h('p', { class: ['muted', 'downloads__note'] }, 'File formats only: AegisMesh sends nothing and ships no exporter or collector. OTLP JSON is a file you import, not a delivery. Severity is the catalog’s, not an incident rating.')) : null,
     status);
 }
