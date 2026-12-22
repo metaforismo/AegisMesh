@@ -35,15 +35,17 @@ show the same visits; only the dates move.
 | Sixteen sources | The campaign that session belongs to (`/api/v1/campaigns/{id}`): 17 sessions, their `step_marks`, laid out by the console's `campaignLayout` |
 | The week | The 125 seeded sessions of `/api/v1/sessions?window=7d`; the demo's one live loopback session is left out. Height inside a lane only keeps marks apart |
 
-The drawings are inline SVG. If `internal/demoseed` changes its output, they
-and the numbers beside them must be taken again.
+The drawings are inline SVG. `scripts/landing-page/build.mjs` writes the whole
+page from `page.html` (the words) and `visits.json` (these visits), both beside
+it. Edit those, not `site/index.html`. If `internal/demoseed` changes its
+output, the visits must be taken again: the top of the script says how.
 
 ## Captures
 
 | File | Console route | Taken |
 |---|---|---|
-| `session-light.webp`, `session-dark.webp` | that session's story, 1280×800 at 2x | 2026-12-21, demo `--seed small`, `demo-admin` |
-| `session-phone-light.webp`, `session-phone-dark.webp` | the same, 390×800 at 1.87x | 2026-12-21, same run |
+| `session-light.webp`, `session-dark.webp` | that session's story, 1280×800 at 2x | 2026-12-22, demo `--seed small`, `demo-admin` |
+| `session-phone-light.webp`, `session-phone-dark.webp` | the same, 390×800 at 1.87x | 2026-12-22, same run |
 
 ## Not used, and why
 

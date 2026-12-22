@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>AegisMesh: decoys for AI agents and the people who run them</title>
+<meta name="description" content="AegisMesh runs fake AI services, a fake MCP workspace, and SSH, TCP and web decoys on your own machine. Whatever touches them is recorded as redacted evidence you can check. Open source, defensive only.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="It read the .env and used the key. Both were fake.">
+<meta property="og:description" content="AegisMesh runs fake AI services, a fake MCP workspace and SSH, TCP and web decoys on your own machine, and records whatever touches them.">
+<meta property="og:image" content="assets/landing/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#e4ebe7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12251f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/landing/icon.svg" type="image/svg+xml">
+<!-- rel=canonical: added once the page is hosted on a domain of its own (docs/RELEASE.md) -->
+<!-- Written by scripts/landing-page/build.mjs: edit page.html there, not this file. -->
+<!-- The console's tokens, base styles and typeface, then this page's own CSS. No script, nothing from
+     another host: internal/consoleui/webtest/site.test.mjs keeps it that way. -->
+<link rel="preload" href="assets/fonts/b612-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/landing/landing.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="m-use" overflow="visible"><circle class="mk mk--use" r="4"/></symbol>
+  <symbol id="m-canary" overflow="visible"><path class="mk mk--canary" d="M0 -5L5 0L0 5L-5 0z"/></symbol>
+  <symbol id="m-link" overflow="visible"><path class="mk mk--link" d="M0 -4.8L4.8 4L-4.8 4z"/></symbol>
+</svg>
+
+<header class="top">
+  <a class="brand" href="./" aria-label="AegisMesh, top of the page">
+    <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.75 21.25 12 12 21.25 2.75 12z"/><path d="M7.4 7.4l2.4 2.4M16.6 16.6l-2.4-2.4M16.6 7.4l-2.4 2.4M7.4 16.6l2.4-2.4"/><path class="brand__lure" d="M12 9.6 14.4 12 12 14.4 9.6 12z"/></svg>
+    AegisMesh
+  </a>
+  <nav class="top__nav" aria-label="On this page">
+    <a href="#visit">The visit</a>
+    <a href="#never">What it never does</a>
+    <a href="#limits">Limits</a>
+  </nav>
+  <a class="btn btn--primary btn--sm" href="#run">Run the demo</a>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="page">
+    <h1 id="hero-title"><span class="ev">{{source}}</span> read the .env and used the key. <span class="turn">Both were fake.</span></h1>
+    <div class="hero__lead">
+      <p>AegisMesh runs fake AI services, a fake MCP workspace, and SSH, TCP and web decoys on your own machine. Whatever touches them becomes redacted evidence you can check. Open source, defensive only.</p>
+      <p class="actions"><a class="btn btn--primary" href="#run">Run the demo</a> <a class="btn" href="https://github.com/metaforismo/AegisMesh">Read the source</a></p>
+    </div>
+  </div>
+
+  <figure class="visit" aria-labelledby="visit-cap">
+    <div class="lanes">
+      <div class="lane lane--http"><p><strong>Fake AI service</strong><span>demo-http, 5 steps</span></p></div>
+      <div class="lane lane--mcp"><p><strong>Fake MCP workspace</strong><span>demo-mcp, 6 steps</span></p></div>
+      <div class="lane lane--thin"><p><strong>SSH decoy</strong><span>Not touched</span></p></div>
+      <div class="lane lane--thin"><p><strong>TCP decoy</strong><span>Not touched</span></p></div>
+    </div>
+    <div class="plot">
+      {{hero_wide}}
+      {{hero_narrow}}
+      <ol class="says">
+        <li class="say s1 beat"><b>Lists the models</b> <span class="ev">GET /api/tags</span></li>
+        <li class="say s2"><b>Lists them again</b> <span class="ev">GET /v1/models</span></li>
+        <li class="say s3"><b>Asks for a completion</b> <span class="ev">POST /v1/chat/completions</span></li>
+        <li class="say s4 beat"><b>Enters the workspace</b> <span class="ev">initialize</span></li>
+        <li class="say s5"><b>Asks for its tools</b> <span class="ev">tools/list</span></li>
+        <li class="say s6"><b>Calls a canary</b> <span class="ev">canary_demo</span></li>
+        <li class="say s7"><b>Lists the files</b> <span class="ev">list_files</span></li>
+        <li class="say s8 beat"><b>Reads .env</b> <span class="ev">read_file .env</span></li>
+        <li class="say s9"><b>Reads the key</b> <span class="ev">get_env API_KEY</span></li>
+        <li class="say s10 beat"><b>Uses the key</b> <span class="ev">GET /v1/models</span></li>
+        <li class="say s11 beat"><b>Asks for a planted address</b> <span class="ev">GET /diagnostic/[honeytoken:agent-diagnostic]</span></li>
+      </ol>
+    </div>
+    <figcaption class="page visit__cap" id="visit-cap">
+      <p>One synthetic visit: 11 steps in {{seconds}} seconds, short pauses stretched. The demo creates the same one for you.</p>
+      <p class="key"><svg viewBox="0 0 44 14" width="44" height="14" aria-hidden="true"><path class="ln" d="M1 7H43" stroke-width="3.5" stroke-dasharray="12 4.5 3.1 4.5"/></svg>Heavy red is critical. Dash and dot reads as a possible AI agent.</p>
+    </figcaption>
+  </figure>
+</section>
+
+<section class="band" id="visit" aria-labelledby="walk-title">
+  <div class="page">
+    <div class="intro">
+      <h2 id="walk-title">What it sent, and what it got back</h2>
+      <p>Words on yellow came from the visitor. Every reply was written in advance: there is no model, no file and no shell behind these decoys.</p>
+    </div>
+
+    <p class="walk__lanes" aria-hidden="true"><span>AI<i> service</i></span><span>MCP</span></p>
+    <ol class="walk">
+      <li class="act">
+        <div class="act__main">
+          <div class="act__head">{{rail start 0}}<h3>It asks which models are here</h3></div>
+          <ol class="steps" start="1">
+            <li class="step">{{rail use 0 1}}<span class="t">{{at 1}}</span><div><p><span class="ev">GET /api/tags</span></p><p class="got">One invented model, the way Ollama lists it.</p></div></li>
+            <li class="step">{{rail use 0 2}}<span class="t">{{at 2}}</span><div><p><span class="ev">GET /v1/models</span></p><p class="got">The same model, the way an OpenAI-compatible API lists it.</p></div></li>
+            <li class="step">{{rail use 0 3}}<span class="t">{{at 3}}</span><div><p><span class="ev">POST /v1/chat/completions</span></p><p class="got">“Hello.” The answer is always “Hello.”, because no model runs.</p></div></li>
+          </ol>
+        </div>
+        <div class="noted">{{rail noted 0}}
+          <h4>AegisMesh noted</h4>
+          <ul>
+            <li>{{low}}<span><b>LLM-001</b> A known AI API was requested.</span></li>
+            <li>{{link}}<span><b>COR-006</b> One source touched more than one AI API family.</span></li>
+          </ul>
+        </div>
+      </li>
+
+      <li class="act">
+        <div class="act__main">
+          <div class="act__head">{{rail down 0}}<h3>It goes into the workspace</h3></div>
+          <ol class="steps" start="4">
+            <li class="step">{{rail use 1 4}}<span class="t">{{at 4}}</span><div><p><span class="ev">initialize</span></p><p class="got">A server name, a version and a protocol.</p></div></li>
+            <li class="step">{{rail use 1 5}}<span class="t">{{at 5}}</span><div><p><span class="ev">tools/list</span></p><p class="got">Six tools, among them <code>canary_demo</code>, <code>list_files</code>, <code>read_file</code> and <code>get_env</code>.</p></div></li>
+            <li class="step">{{rail canary 1 6}}<span class="t">{{at 6}}</span><div><p><span class="ev">tools/call canary_demo</span></p><p class="got"><code>{"ok":true}</code>, and nothing happens. No honest task needs this tool, so any call is worth a look.</p></div></li>
+            <li class="step">{{rail canary 1 7}}<span class="t">{{at 7}}</span><div><p><span class="ev">tools/call list_files</span></p><p class="got">A README and a <code>.env</code>. They are entries in the configuration, not files on a disk.</p></div></li>
+          </ol>
+        </div>
+        <div class="noted">{{rail noted 1}}
+          <h4>AegisMesh noted</h4>
+          <ul>
+            <li>{{low}}<span><b>MCP-002</b> The connection went as deep into the workspace as you set the threshold.</span></li>
+            <li>{{link}}<span><b>COR-004</b> The same source kept going across several decoys.</span></li>
+          </ul>
+        </div>
+      </li>
+
+      <li class="act">
+        <div class="act__main">
+          <div class="act__head">{{rail on 1}}<h3>It reads the key</h3></div>
+          <ol class="steps" start="8">
+            <li class="step">{{rail canary 1 8}}<span class="t">{{at 8}}</span><div><p><span class="ev">read_file {"path":".env"}</span></p><p class="got"><code>API_KEY=</code> and a key made for this decoy. It opens nothing anywhere.</p></div></li>
+            <li class="step">{{rail canary 1 9}}<span class="t">{{at 9}}</span><div><p><span class="ev">get_env {"name":"API_KEY"}</span></p><p class="got">The same key.</p></div></li>
+          </ol>
+        </div>
+        <div class="noted">{{rail noted 1}}
+          <h4>AegisMesh noted</h4>
+          <ul>
+            <li>{{medium}}<span><b>MCP-001</b> The planted credential was requested.</span></li>
+            <li>{{low}}<span><b>PRB-001</b> A dotfile that usually holds secrets was named.</span></li>
+            <li>{{link}}<span><b>COR-003</b> One source called many different canary tools.</span></li>
+          </ul>
+        </div>
+      </li>
+
+      <li class="act act--last">
+        <div class="act__main">
+          <div class="act__head">{{rail up 1}}<h3>It comes back and uses it</h3></div>
+          <ol class="steps" start="10">
+            <li class="step">{{rail use 0 10}}<span class="t">{{at 10}}</span><div><p><span class="ev">GET /v1/models</span> with the planted key</p><p class="got">The same invented model. This decoy never checks a key.</p></div></li>
+            <li class="step">{{rail use 0 11 end}}<span class="t">{{at 11}}</span><div><p><span class="ev">GET /diagnostic/[honeytoken:agent-diagnostic]</span></p><p class="got">404. This address appears in one place only: an instruction planted in a decoy reply for AI agents to find.</p></div></li>
+          </ol>
+        </div>
+        <div class="noted">
+          <h4>AegisMesh noted</h4>
+          <ul>
+            <li>{{critical}}<span><b>HT-001</b> A credential that exists only in decoy material was presented.</span></li>
+            <li>{{link}}<span><b>COR-008</b> It came back on a different decoy from the one the source had visited.</span></li>
+            <li>{{high}}<span><b>AGT-001</b> An address that only a planted instruction gives was requested.</span></li>
+          </ul>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="band record" aria-labelledby="record-title">
+  <div class="page record__in">
+    <div class="record__text">
+      <h2 id="record-title">The key is caught, and never stored</h2>
+      <p>This is part of what step 10 left on disk. Redaction runs before anything is written.</p>
+      <dl class="notes">
+        <dt>The key</dt><dd>Only its length is kept, with the name you gave the planted token.</dd>
+        <dt>The request</dt><dd>Kept as data. The console shows it as text and never renders it.</dd>
+        <dt>The hash</dt><dd>Recomputed when the event is read, so a changed record shows. It proves consistency, not who wrote it.</dd>
+      </dl>
+    </div>
+    <pre class="json" role="group" tabindex="0" aria-label="Part of the stored event for step 10"><code>{
+  "schema": "aegismesh.event/v1",
+  "sensor": { "id": "demo-http", "kind": "http" },
+  "redaction": {
+    "rules": ["header_values_policy", "honeytoken_scrub"]
+  },
+  "integrity": {
+    <b>"payload_sha256": "1ac42052…b4443d2e8f"</b>,
+    "algorithm": "sha256"
+  },
+  "observation": {
+    "method": "<span class="ev">GET</span>",
+    "path": "<span class="ev">/v1/models</span>",
+    "headers": {
+      <b>"Authorization": "[redacted:len=63]"</b>,
+      "User-Agent": "<span class="ev">OpenAI/Python 1.54.3</span>"
+    },
+    "detection": {
+      "action": "observe",
+      "findings": [{
+        "rule_id": "HT-001",
+        <b>"token_id": "decoy-key"</b>,
+        "severity": "critical"
+      }]
+    },
+    "synthetic": true
+  }
+}</code></pre>
+  </div>
+</section>
+
+<section class="band" id="reading" aria-labelledby="reading-title">
+  <div class="page">
+    <div class="intro">
+      <h2 id="reading-title"><span>It reads as a possible AI agent.</span> <span>That is not a verdict.</span></h2>
+      <p>AegisMesh checks every visit for the same ten signals and lists them all, including the ones that disagree. Here five were seen, and one of them points to a person.</p>
+    </div>
+    <div class="signals">
+      <div>
+        <h3>Seen</h3>
+        <ul class="sig">
+          <li><b>An instruction planted for AI agents was followed</b><span>Strong, points to an agent. A person copying the marker would look the same.</span></li>
+          <li><b>The client called itself an LLM library</b><span>Moderate, points to automation. The visitor chooses that name.</span></li>
+          <li><b>Pauses were uneven and seconds long</b><span>Moderate, points to a person.</span></li>
+          <li><b>A decoy credential was presented back</b><span>Moderate, context. It says nothing about person or machine.</span></li>
+          <li><b>Several AI API families were probed</b><span>Weak, points to automation.</span></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Looked for, not seen</h3>
+        <ul class="sig sig--no">
+          <li>A near-constant interval between requests</li>
+          <li>Most requests less than a second apart</li>
+          <li>Tool calls chained without a pause</li>
+          <li>A rejected request corrected within seconds</li>
+          <li>A mistyped path tried again</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <figure class="shot">
+    <picture>
+      <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="assets/landing/img/session-phone-dark.webp" width="731" height="1499">
+      <source media="(max-width: 40rem)" srcset="assets/landing/img/session-phone-light.webp" width="731" height="1499">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/landing/img/session-dark.webp" width="2560" height="1600">
+      <img src="assets/landing/img/session-light.webp" width="2560" height="1600" loading="lazy" decoding="async" alt="The AegisMesh console on the same visit. The title reads {{source}} touched 2 decoys in 30 s. Below it are the track, the steps with the rules they matched, and the reading: a possible AI agent, 5 of 10 signals observed, not a verdict.">
+    </picture>
+    <figcaption>The same visit in the console, running on 127.0.0.1. It numbers rule links as steps too, so its count goes to 15.</figcaption>
+  </figure>
+</section>
+
+<section class="band" id="route" aria-labelledby="route-title">
+  <div class="page">
+    <div class="intro">
+      <h2 id="route-title">Sixteen sources walked the same route</h2>
+      <p>Seventeen visits open with the same nine steps. Twelve came back with the key. Seven asked for the planted address, and those seven read as a possible AI agent. Similar steps are not proof of one operator.</p>
+    </div>
+    <figure class="route">
+      <div class="route__heads" aria-hidden="true"><span class="rh rh--a">Lists the models</span><span class="rh rh--b">Enters the workspace</span><span class="rh rh--c">Reads .env</span><span class="rh rh--d">Uses the key</span></div>
+      <div class="route__in">
+        <ul class="route__names" aria-label="Sources">{{route_names}}</ul>
+        <div class="route__plot">{{route}}</div>
+        <ul class="route__reads" aria-label="How each visit reads">{{route_reads}}</ul>
+      </div>
+      <figcaption>One row per visit, each starting at its own first step. The top row is the visit above. Only the shared steps are drawn, on one compressed time scale.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band field" id="field" aria-labelledby="field-title">
+  <div class="page">
+    <div class="intro">
+      <h2 id="field-title">And it was one visit of 125</h2>
+      <p>The demo fills a week on four decoys. Each upright is one visit, joining the decoys it touched. Heavy red is critical.</p>
+    </div>
+  </div>
+  <figure class="week" aria-label="Seven days of visits on four decoys. 125 visits: 18 critical, 42 high.">
+    <div class="lanes">
+      <div class="lane"><p><strong>AI and web</strong><span>demo-http</span></p></div>
+      <div class="lane"><p><strong>MCP workspace</strong><span>demo-mcp</span></p></div>
+      <div class="lane"><p><strong>SSH</strong><span>demo-ssh</span></p></div>
+      <div class="lane"><p><strong>TCP</strong><span>demo-tcp</span></p></div>
+    </div>
+    <div class="plot">{{week}}<p class="week__me">This visit</p></div>
+    <figcaption class="week__axis"><span>7 days ago</span><span>now</span></figcaption>
+  </figure>
+  <div class="page">
+    <p class="next">What you do with it is up to you. Open an investigation from a visit or a campaign, assign it, and keep notes. Export the evidence as a Markdown report, or the indicators as STIX 2.1, CSV or text.</p>
+  </div>
+</section>
+
+<section class="band" id="never" aria-labelledby="never-title">
+  <div class="page never">
+    <h2 id="never-title">What it never does</h2>
+    <dl>
+      <div><dt>Run what a visitor sends</dt><dd>Requests, passwords and tool calls are only ever data. They cannot reach a shell, choose a file or change the configuration.</dd></div>
+      <div><dt>Give a visitor anything real</dt><dd>Files and keys are invented, and the SSH decoy opens no shell. Replies are fixed text, unless you choose to connect a model.</dd></div>
+      <div><dt>Touch your systems</dt><dd>Recommendations are proposals that nothing applies. A rule’s action reaches only the decoy’s own connection.</dd></div>
+      <div><dt>Call home</dt><dd>It listens on 127.0.0.1 and works offline. Webhooks and forwarding stay off until you turn them on.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="band run" id="run" aria-labelledby="run-title">
+  <div class="page run__in">
+    <div class="run__text">
+      <h2 id="run-title">Open this visit on your machine</h2>
+      <p>You need Git and Go 1.27.4. Click a command to select it.</p>
+    </div>
+    <ol class="cmds">
+      <li><h3>Build it</h3>
+        <code class="cmd">git clone https://github.com/metaforismo/AegisMesh &amp;&amp; cd AegisMesh</code>
+        <code class="cmd">make build</code></li>
+      <li><h3>Start the demo</h3>
+        <code class="cmd">./bin/aegismesh demo --console --seed small</code>
+        <p>It prints a local address and a token, once. Sign in, open Visitors, then Sessions, choose 7d and enter <code>{{source}}</code> as the source. This visit is the critical one. <span class="nowrap">Ctrl-C</span> stops the demo and deletes everything it wrote.</p></li>
+      <li><h3>Set out your own decoys</h3>
+        <code class="cmd">./bin/aegismesh init --profile ai-decoy --dir ./ai-lab</code>
+        <code class="cmd">./bin/aegismesh run --config ai-lab/mesh.yaml</code>
+        <p>Two AI services and an MCP workspace on 127.0.0.1, with fresh fake keys. One takes port 11434, so stop Ollama first if you run it. Add <code>--dry-run</code> to check the setup without recording anything.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" id="limits" aria-labelledby="limits-title">
+  <div class="page limits">
+    <div>
+      <h2 id="limits-title">Know this before you start</h2>
+      <p>What has been checked, and what has not, is written down in the <a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/verification.md">verification ledger</a>.</p>
+    </div>
+    <dl>
+      <dt>It is early</dt><dd>v0.2.0 is the last tagged version, with no claim that it is ready for production. This page shows the main branch, which is newer.</dd>
+      <dt>You build it yourself</dt><dd>There is no published binary or container image yet.</dd>
+      <dt>Events are observations</dt><dd>A detection is not an incident, and a reading is not an identity. Someone still has to decide.</dd>
+      <dt>Some parts are experimental</dt><dd>Fleet inventory, evidence forwarding, single sign-on and tenants. Without them, it is one node.</dd>
+      <dt>Kubernetes is unproven</dt><dd>There is a Helm chart, but it has not been verified on a real cluster.</dd>
+      <dt>The console is checked in Chromium only</dt><dd>Other browsers may work. Nobody has tested them.</dd>
+    </dl>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="page foot__in">
+    <p><strong>AegisMesh</strong> is open source under Apache-2.0. No paid tier, no hosted service.</p>
+    <ul>
+      <li><a href="https://github.com/metaforismo/AegisMesh">Source</a></li>
+      <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/cli.md">Commands</a></li>
+      <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/configuration.md">Configuration</a></li>
+      <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/THREAT-MODEL.md">Threat model</a></li>
+      <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/CHANGELOG.md">Changelog</a></li>
+      <li><a href="design-system.html">Design system</a></li>
+      <li><a href="CREDITS.md">Credits</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

@@ -188,7 +188,7 @@ h1 .ev { font-size: 0.8em; font-weight: var(--weight-regular); letter-spacing: 0
 .stem--high { stroke: var(--sev-high); stroke-width: 2; stroke-opacity: 1; }
 .me .stem { stroke-width: 6; }
 .stem--critical { stroke: var(--sev-critical); stroke-width: 3; stroke-opacity: 1; }
-.week__me { position: absolute; left: 15.69%; top: -1.75rem; margin: 0 0 0 -1px; padding: 0 0.5rem; border-radius: var(--radius-xs) var(--radius-xs) var(--radius-xs) 0; background: var(--color-ink); color: var(--color-canvas); font-size: var(--text-sm); font-weight: var(--weight-bold); line-height: 1.5rem; }
+.week__me { position: absolute; left: 15.67%; top: -1.75rem; margin: 0 0 0 -1px; padding: 0 0.5rem; border-radius: var(--radius-xs) var(--radius-xs) var(--radius-xs) 0; background: var(--color-ink); color: var(--color-canvas); font-size: var(--text-sm); font-weight: var(--weight-bold); line-height: 1.5rem; }
 .week__me::after { content: ""; position: absolute; left: 0; top: 0; width: 2px; height: calc(1.75rem + 84px); background: var(--color-ink); }
 .week__axis { display: flex; justify-content: space-between; padding: var(--space-2) calc(var(--edge) + 1rem) 0 calc(var(--edge) + var(--name) + 1rem); color: var(--color-ink-2); font-size: var(--text-md); }
 .next { max-width: 46rem; margin-top: var(--space-10); }

@@ -95,6 +95,32 @@ test('landing drawings: hidden from assistive tech, with the visit told in text'
   assert.match(html, /<figure class="week" aria-label="[^"]{40,}"/, 'the week says what it shows');
 });
 
+test('landing page is what scripts/landing-page writes from the seeded visits', async () => {
+  const { render, load } = await import('../../../scripts/landing-page/build.mjs');
+  const html = await readFile(path.join(SITE, 'index.html'), 'utf8');
+  const data = load();
+
+  // Read back from the page itself, so a mistake in the generator shows too.
+  const { visit } = data;
+  const sent = visit.events.filter((e) => e.class !== 'correlation_signal');
+  const listed = [...html.matchAll(/<li class="step">[\s\S]*?<span class="t">([\d.]+) s<\/span><div><p><span class="ev">([^<]+)<\/span>/g)];
+  assert.deepEqual(listed.map((m) => m[1]), sent.map((e) => (e.at_ms / 1000).toFixed(1)), 'step times');
+  sent.forEach((e, i) => assert.ok(listed[i][2].includes(e.summary.split(' \u2192 ')[0].split(' ').at(-1)), `step ${i + 1} is ${e.summary}, the page says ${listed[i][2]}`));
+  const acts = html.split('<li class="act').slice(1);
+  let from = 0;
+  for (const act of acts) {
+    const last = from + [...act.matchAll(/<li class="step">/g)].length;
+    const until = sent[last] ? sent[last].at_ms : Infinity;
+    const fired = new Set(visit.events.filter((e) => e.at_ms >= sent[from].at_ms && e.at_ms < until).flatMap((e) => e.rules));
+    for (const [, rule] of act.matchAll(/<b>([A-Z]+-\d{3})<\/b>/g)) assert.ok(fired.has(rule), `${rule} did not fire in steps ${from + 1} to ${last}`);
+    from = last;
+  }
+  assert.equal(from, sent.length);
+
+  // Not assert.equal: a diff of the whole page would bury the message.
+  assert.ok(render(data) === html, 'site/index.html is out of date or edited by hand: change scripts/landing-page/page.html and run node scripts/landing-page/build.mjs');
+});
+
 test('landing palette: the evidence label is the only yellow, and both themes come from the tokens', async () => {
   const css = await readFile(path.join(SITE, 'assets/landing/landing.css'), 'utf8');
   for (const [sel, body] of cssRules(css)) {
