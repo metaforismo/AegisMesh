@@ -702,6 +702,13 @@ at the centre that they do not touch.
 
 ## Landing page
 
+The page is generated. Edit the words in `scripts/landing-page/page.html`, then run
+`node scripts/landing-page/build.mjs`; never edit `site/index.html` by hand. The drawings
+come from `scripts/landing-page/visits.json`, real visits from `demo --console --seed small`,
+laid out by the console's own `lib/track.js`. If the seed or that layout changes, rebuild the
+page: `site.test.mjs` fails until the page matches. The notes at the top of the script say how
+to take the visits again with `--refresh`.
+
 `site/index.html` is static, not hosted and not embedded in the binary. It
 follows **one synthetic visit** from the seeded demo
 (`aegismesh demo --console --seed small`): the track across the decoys, what
