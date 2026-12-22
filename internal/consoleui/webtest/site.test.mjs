@@ -70,6 +70,7 @@ test('landing CSS: hover only for fine pointers, motion behind reduced-motion qu
   assert.doesNotMatch(css, /url\(\s*["']?(?:https?:)?\/\//i);
   const rules = cssRules(css);
   assert.ok(rules.length > 50, 'stylesheet parsed');
+  assert.ok(rules.some(([sel]) => sel === '.visit__svg'), 'the visit is drawn');
   for (const [sel, body, ats] of rules) {
     if (/:hover\b/.test(sel)) {
       assert.ok(ats.some((a) => /hover:\s*hover/.test(a) && /pointer:\s*fine/.test(a)), `${sel}: hover outside (hover: hover) and (pointer: fine)`);
@@ -85,13 +86,42 @@ test('landing CSS: hover only for fine pointers, motion behind reduced-motion qu
   assert.ok(rules.some(([sel, body]) => /\.btn:active/.test(sel) && /transform/.test(body)), 'buttons have press feedback');
 });
 
+test('landing drawings: hidden from assistive tech, with the visit told in text', async () => {
+  const html = await readFile(path.join(SITE, 'index.html'), 'utf8');
+  const outer = [...html.matchAll(/<svg\b[^>]*>/g)].map((m) => m[0]).filter((s) => !/overflow="visible"/.test(s));
+  for (const s of outer) assert.match(s, /aria-hidden="true"/, `drawing neither hidden nor named: ${s}`);
+  const walk = html.slice(html.indexOf('<ol class="walk">'), html.indexOf('id="record-title"'));
+  assert.equal([...walk.matchAll(/<li class="step">/g)].length, 11, 'every step of the drawn visit is also a list item');
+  assert.match(html, /<figure class="week" aria-label="[^"]{40,}"/, 'the week says what it shows');
+});
+
+test('landing palette: the evidence label is the only yellow, and both themes come from the tokens', async () => {
+  const css = await readFile(path.join(SITE, 'assets/landing/landing.css'), 'utf8');
+  for (const [sel, body] of cssRules(css)) {
+    if (/--color-evidence/.test(body)) assert.equal(sel, '.ev', `${sel} uses the evidence colours`);
+    assert.doesNotMatch(body, /#[0-9a-f]{3,8}\b|\brgb\(|\bhsl\(/i, `${sel}: a colour that is not a token`);
+  }
+  const html = await readFile(path.join(SITE, 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /data-theme=/, 'the page follows the system theme');
+  assert.match(html, /(?:srcset|src)="assets\/landing\/img\/session-dark\.webp"/, 'the capture has a dark version');
+});
+
+test('landing assets: every file is used by the page or credited', async () => {
+  const dir = path.join(SITE, 'assets/landing');
+  const html = await readFile(path.join(SITE, 'index.html'), 'utf8');
+  for (const name of await readdir(dir, { recursive: true })) {
+    if (!/\.\w+$/.test(name)) continue;
+    assert.ok(html.includes(`assets/landing/${name}`), `unused: assets/landing/${name}`);
+  }
+});
+
 test('site pages load no scripts and only local or project assets', async () => {
   for (const page of ['index.html', 'design-system.html']) {
     const html = await readFile(path.join(SITE, page), 'utf8');
     assert.doesNotMatch(html, /<script\b/i, `${page} must not load scripts`);
     assert.doesNotMatch(html, /\sstyle\s*=/i, `${page} must not use inline styles`);
     assert.doesNotMatch(html, /\son[a-z]+\s*=/i, `${page} must not use inline handlers`);
-    for (const [, ref] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    for (const [, ref] of html.matchAll(/(?:href|src|srcset)="([^"]+)"/g)) {
       if (ref.startsWith('#') || ref === './') continue;
       if (/^https?:\/\//.test(ref)) {
         assert.ok(ref.startsWith('https://github.com/metaforismo/AegisMesh'), `${page}: unexpected external link ${ref}`);

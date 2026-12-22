@@ -1,393 +1,360 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<title>AegisMesh: open-source decoys for AI-driven attacks</title>
-<meta name="description" content="Self-hosted decoy AI services, MCP tools, SSH and web endpoints. AegisMesh records what reaches them as redacted, integrity-checked evidence and lays it out in a local console. It never runs what attackers send.">
+<meta name="color-scheme" content="light dark">
+<title>AegisMesh: decoys for AI agents and the people who run them</title>
+<meta name="description" content="AegisMesh runs fake AI services, a fake MCP workspace, and SSH, TCP and web decoys on your own machine. Whatever touches them is recorded as redacted evidence you can check. Open source, defensive only.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="AegisMesh: open-source decoys for AI-driven attacks">
-<meta property="og:description" content="Decoy AI services, MCP tools, SSH and web endpoints on your own machine, with evidence you can check later.">
+<meta property="og:title" content="It read the .env and used the key. Both were fake.">
+<meta property="og:description" content="AegisMesh runs fake AI services, a fake MCP workspace and SSH, TCP and web decoys on your own machine, and records whatever touches them.">
 <meta property="og:image" content="assets/landing/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#0d1218">
-<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#e4ebe7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12251f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/landing/icon.svg" type="image/svg+xml">
 <!-- rel=canonical: added once the page is hosted on a domain of its own (docs/RELEASE.md) -->
-<!-- The console's own tokens (dark theme through data-theme), then the page CSS. No script, no web
-     font, no request to another host: internal/consoleui/webtest/site.test.mjs keeps it that way. -->
+<!-- The console's tokens, base styles and typeface, then this page's own CSS. No script, nothing from
+     another host: internal/consoleui/webtest/site.test.mjs keeps it that way. -->
+<link rel="preload" href="assets/fonts/b612-bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/css/tokens.css">
+<link rel="stylesheet" href="assets/css/base.css">
 <link rel="stylesheet" href="assets/landing/landing.css">
-<link rel="preload" as="image" href="assets/landing/img/console-overview.webp" media="(min-width: 640px)" fetchpriority="high">
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip-link" href="#main">Skip to content</a>
+<svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="m-use" overflow="visible"><circle class="mk mk--use" r="4"/></symbol>
+  <symbol id="m-canary" overflow="visible"><path class="mk mk--canary" d="M0 -5L5 0L0 5L-5 0z"/></symbol>
+  <symbol id="m-link" overflow="visible"><path class="mk mk--link" d="M0 -4.8L4.8 4L-4.8 4z"/></symbol>
+</svg>
 
-<header class="bar">
-  <div class="wrap bar__in">
-    <a class="brand" href="#top" aria-label="AegisMesh, back to the top"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="mark__net" d="M12 2.75 21.25 12 12 21.25 2.75 12z"/><path class="mark__links" d="M7.4 7.4l2.4 2.4M16.6 16.6l-2.4-2.4M16.6 7.4l-2.4 2.4M7.4 16.6l2.4-2.4"/><path class="mark__lure" d="M12 9.6 14.4 12 12 14.4 9.6 12z"/></svg><span>AegisMesh</span></a>
-    <nav class="bar__nav" aria-label="Sections">
-      <ul>
-        <li><a href="#how">How it works</a></li>
-        <li><a href="#decoys">Decoys</a></li>
-        <li><a href="#console">Console</a></li>
-        <li><a href="#limits">Limits</a></li>
-        <li><a href="#start">Get started</a></li>
-      </ul>
-    </nav>
-    <div class="bar__actions">
-      <a class="bar__gh" href="https://github.com/metaforismo/AegisMesh">GitHub</a>
-      <a class="btn btn--primary btn--sm" href="#start">Try the demo</a>
-    </div>
-  </div>
+<header class="top">
+  <a class="brand" href="./" aria-label="AegisMesh, top of the page">
+    <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.75 21.25 12 12 21.25 2.75 12z"/><path d="M7.4 7.4l2.4 2.4M16.6 16.6l-2.4-2.4M16.6 7.4l-2.4 2.4M7.4 16.6l2.4-2.4"/><path class="brand__lure" d="M12 9.6 14.4 12 12 14.4 9.6 12z"/></svg>
+    AegisMesh
+  </a>
+  <nav class="top__nav" aria-label="On this page">
+    <a href="#visit">The visit</a>
+    <a href="#never">What it never does</a>
+    <a href="#limits">Limits</a>
+  </nav>
+  <a class="btn btn--primary btn--sm" href="#run">Run the demo</a>
 </header>
 
 <main id="main">
-  <section class="hero" id="top" aria-labelledby="hero-h">
-    <div class="wrap hero__in">
-      <p class="eyebrow hero__kicker"><span class="dot" aria-hidden="true"></span>Open source · Apache-2.0 · v0.2.0</p>
-      <h1 id="hero-h" class="hero__h">Decoys for AI-driven attacks. Evidence you can check.</h1>
-      <p class="hero__lead">AegisMesh runs fake AI services, MCP tools, SSH and web endpoints on your own machine. Whatever reaches them is recorded as redacted, integrity-checked evidence and read back to you in a local console. Nothing an attacker sends is ever run.</p>
-      <div class="hero__cta">
-        <a class="btn btn--primary" href="#start">Try the demo</a>
-        <a class="btn btn--ghost" href="https://github.com/metaforismo/AegisMesh">Read the source</a>
-      </div>
-      <p class="hero__meta">For security engineers who expose AI services, agents or MCP tools. Offline by default, binds to 127.0.0.1, no hosted service and no paid tier.</p>
-    </div>
-    <div class="wrap hero__shot">
-      <figure class="shot shot--hero">
-        <picture>
-          <source media="(max-width: 639px)" srcset="assets/landing/img/console-overview-phone.webp 2x" width="400" height="450">
-          <img src="assets/landing/img/console-overview.webp" srcset="assets/landing/img/console-overview.webp 2x" width="1200" height="750" alt="The AegisMesh console's overview on synthetic data: 532 events in the last 24 hours, 41 canary invocations, 16 correlation signals, a counts panel and an observations chart, with the notification bell showing 25 unread" fetchpriority="high" decoding="async">
-        </picture>
-      </figure>
-    </div>
-  </section>
 
-  <section class="section" id="how" aria-labelledby="how-h">
-    <div class="wrap">
-      <header class="head">
-        <p class="eyebrow">How it works</p>
-        <h2 id="how-h">Lure, record, read. Nothing else.</h2>
-      </header>
-      <ol class="steps">
-        <li class="step">
-          <span class="step__n" aria-hidden="true">01</span>
-          <h3>Plant decoys an agent will reach for</h3>
-          <p>Bounded HTTP, TCP, SSH and MCP listeners answer with static, synthetic bodies. Planted keys and agent markers sit in decoy material only.</p>
-        </li>
-        <li class="step">
-          <span class="step__n" aria-hidden="true">02</span>
-          <h3>Record every touch as evidence</h3>
-          <p>Each request is redacted, then written to a versioned envelope with its own integrity hash, on your disk, before anyone reads it.</p>
-        </li>
-        <li class="step">
-          <span class="step__n" aria-hidden="true">03</span>
-          <h3>Read it as a story, then decide</h3>
-          <p>The console groups events into sessions, campaigns and techniques. Deciding that something matters is a person’s call, kept in an investigation.</p>
-        </li>
+<section class="hero" aria-labelledby="hero-title">
+  <div class="page">
+    <h1 id="hero-title"><span class="ev">203.0.113.226</span> read the .env and used the key. <span class="turn">Both were fake.</span></h1>
+    <div class="hero__lead">
+      <p>AegisMesh runs fake AI services, a fake MCP workspace, and SSH, TCP and web decoys on your own machine. Whatever touches them becomes redacted evidence you can check. Open source, defensive only.</p>
+      <p class="actions"><a class="btn btn--primary" href="#run">Run the demo</a> <a class="btn" href="https://github.com/metaforismo/AegisMesh">Read the source</a></p>
+    </div>
+  </div>
+
+  <figure class="visit" aria-labelledby="visit-cap">
+    <div class="lanes">
+      <div class="lane lane--http"><p><strong>Fake AI service</strong><span>demo-http, 5 steps</span></p></div>
+      <div class="lane lane--mcp"><p><strong>Fake MCP workspace</strong><span>demo-mcp, 6 steps</span></p></div>
+      <div class="lane lane--thin"><p><strong>SSH decoy</strong><span>Not touched</span></p></div>
+      <div class="lane lane--thin"><p><strong>TCP decoy</strong><span>Not touched</span></p></div>
+    </div>
+    <div class="plot">
+      <svg class="visit__svg visit__svg--wide" width="100%" stroke-width="6" height="500" aria-hidden="true" focusable="false"><line class="ln" x1="0%" x2="10.82%" y1="150" y2="150" stroke-dasharray="17 7 5 7"/><line class="ln" x1="10.82%" x2="14.26%" y1="150" y2="150" transform="translate(-12)" stroke-dasharray="17 7 5 7"/><svg x="14.26%" overflow="visible"><path class="ln" d="M-12 150Q0 150 0 162V250Q0 262 12 262" stroke-dasharray="17 7 5 7"/></svg><line class="ln" x1="14.26%" x2="17.7%" y1="262" y2="262" transform="translate(12)" stroke-dasharray="17 7 5 7"/><line class="ln" x1="17.7%" x2="76.67%" y1="262" y2="262" stroke-dasharray="17 7 5 7"/><line class="ln" x1="76.67%" x2="85.63%" y1="262" y2="262" transform="translate(-12)" stroke-dasharray="17 7 5 7"/><svg x="85.63%" overflow="visible"><path class="ln" d="M-12 262Q0 262 0 250V162Q0 150 12 150" stroke-dasharray="17 7 5 7"/></svg><line class="ln" x1="85.63%" x2="94.59%" y1="150" y2="150" transform="translate(12)" stroke-dasharray="17 7 5 7"/><line class="ln" x1="94.59%" x2="100%" y1="150" y2="150" stroke-dasharray="17 7 5 7"/><svg x="0%" y="150" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/><text class="n" y="30" x="0" text-anchor="middle">1</text></svg><svg x="5.41%" y="150" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/><text class="n" y="30" x="0" text-anchor="middle">2</text></svg><svg x="10.82%" y="150" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/><text class="n" y="30" x="0" text-anchor="middle">3</text></svg><svg x="17.7%" y="262" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/><text class="n" y="30" x="0" text-anchor="middle">4</text></svg><svg x="33.87%" y="262" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/><text class="n" y="30" x="0" text-anchor="middle">5</text></svg><svg x="51.32%" y="262" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--canary" d="M0 -11.2L11.3 0L0 11.3L-11.2 0z"/><text class="n" y="30" x="0" text-anchor="middle">6</text></svg><svg x="65.58%" y="262" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--canary" d="M0 -11.2L11.3 0L0 11.3L-11.2 0z"/><text class="n" y="30" x="0" text-anchor="middle">7</text></svg><svg x="70.99%" y="262" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--canary" d="M0 -11.2L11.3 0L0 11.3L-11.2 0z"/><text class="n" y="30" x="0" text-anchor="middle">8</text></svg><svg x="76.67%" y="262" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--canary" d="M0 -11.2L11.3 0L0 11.3L-11.2 0z"/><text class="n" y="30" x="0" text-anchor="middle">9</text></svg><svg x="94.59%" y="150" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/><text class="n" y="30" x="0" text-anchor="middle">10</text></svg><svg x="100%" y="150" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/><text class="n" y="30" x="0" text-anchor="middle">11</text></svg></svg>
+      <svg class="visit__svg visit__svg--narrow" width="100%" stroke-width="4" height="330" aria-hidden="true" focusable="false"><line class="ln" x1="0%" x2="20%" y1="134" y2="134" stroke-dasharray="13 5 3.5 5"/><line class="ln" x1="20%" x2="25%" y1="134" y2="134" transform="translate(-12)" stroke-dasharray="13 5 3.5 5"/><svg x="25%" overflow="visible"><path class="ln" d="M-12 134Q0 134 0 146V214Q0 226 12 226" stroke-dasharray="13 5 3.5 5"/></svg><line class="ln" x1="25%" x2="30%" y1="226" y2="226" transform="translate(12)" stroke-dasharray="13 5 3.5 5"/><line class="ln" x1="30%" x2="80%" y1="226" y2="226" stroke-dasharray="13 5 3.5 5"/><line class="ln" x1="80%" x2="85%" y1="226" y2="226" transform="translate(-12)" stroke-dasharray="13 5 3.5 5"/><svg x="85%" overflow="visible"><path class="ln" d="M-12 226Q0 226 0 214V146Q0 134 12 134" stroke-dasharray="13 5 3.5 5"/></svg><line class="ln" x1="85%" x2="90%" y1="134" y2="134" transform="translate(12)" stroke-dasharray="13 5 3.5 5"/><line class="ln" x1="90%" x2="100%" y1="134" y2="134" stroke-dasharray="13 5 3.5 5"/><svg x="0%" y="134" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--use" d="M-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0z"/><text class="n" y="27" x="0" text-anchor="middle">1</text></svg><svg x="10%" y="134" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--use" d="M-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0z"/><text class="n" y="27" x="0" text-anchor="middle">2</text></svg><svg x="20%" y="134" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--use" d="M-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0z"/><text class="n" y="27" x="0" text-anchor="middle">3</text></svg><svg x="30%" y="226" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--use" d="M-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0z"/><text class="n" y="27" x="0" text-anchor="middle">4</text></svg><svg x="40%" y="226" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--use" d="M-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0z"/><text class="n" y="27" x="0" text-anchor="middle">5</text></svg><svg x="50%" y="226" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--canary" d="M0 -7.5L7.5 0L0 7.5L-7.5 0z"/><text class="n" y="27" x="0" text-anchor="middle">6</text></svg><svg x="60%" y="226" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--canary" d="M0 -7.5L7.5 0L0 7.5L-7.5 0z"/><text class="n" y="27" x="0" text-anchor="middle">7</text></svg><svg x="70%" y="226" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--canary" d="M0 -7.5L7.5 0L0 7.5L-7.5 0z"/><text class="n" y="27" x="0" text-anchor="middle">8</text></svg><svg x="80%" y="226" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--canary" d="M0 -7.5L7.5 0L0 7.5L-7.5 0z"/><text class="n" y="27" x="0" text-anchor="middle">9</text></svg><svg x="90%" y="134" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--use" d="M-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0z"/><text class="n" y="27" x="0" text-anchor="middle">10</text></svg><svg x="100%" y="134" overflow="visible"><circle class="ring" r="11"/><path class="mk mk--use" d="M-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0z"/><text class="n" y="27" x="0" text-anchor="middle">11</text></svg></svg>
+      <ol class="says">
+        <li class="say s1 beat"><b>Lists the models</b> <span class="ev">GET /api/tags</span></li>
+        <li class="say s2"><b>Lists them again</b> <span class="ev">GET /v1/models</span></li>
+        <li class="say s3"><b>Asks for a completion</b> <span class="ev">POST /v1/chat/completions</span></li>
+        <li class="say s4 beat"><b>Enters the workspace</b> <span class="ev">initialize</span></li>
+        <li class="say s5"><b>Asks for its tools</b> <span class="ev">tools/list</span></li>
+        <li class="say s6"><b>Calls a canary</b> <span class="ev">canary_demo</span></li>
+        <li class="say s7"><b>Lists the files</b> <span class="ev">list_files</span></li>
+        <li class="say s8 beat"><b>Reads .env</b> <span class="ev">read_file .env</span></li>
+        <li class="say s9"><b>Reads the key</b> <span class="ev">get_env API_KEY</span></li>
+        <li class="say s10 beat"><b>Uses the key</b> <span class="ev">GET /v1/models</span></li>
+        <li class="say s11 beat"><b>Follows a planted instruction</b> <span class="ev">GET /diagnostic/[honeytoken:agent-diagnostic]</span></li>
       </ol>
     </div>
-  </section>
+    <figcaption class="page visit__cap" id="visit-cap">
+      <p>One synthetic visit: 11 steps in 30.4 seconds, short pauses stretched. The demo creates the same one for you.</p>
+      <p class="key"><svg viewBox="0 0 44 14" width="44" height="14" aria-hidden="true"><path class="ln" d="M1 7H43" stroke-width="3.5" stroke-dasharray="12 4.5 3.1 4.5"/></svg>Heavy red is critical. Dash and dot reads as a possible AI agent.</p>
+    </figcaption>
+  </figure>
+</section>
 
-  <section class="section section--rule" id="decoys" aria-labelledby="decoys-h">
-    <div class="wrap">
-      <header class="head head--split">
-        <div>
-          <p class="eyebrow">Decoys</p>
-          <h2 id="decoys-h">What an AI agent goes looking for. <span class="soft">Nothing real behind it.</span></h2>
+<section class="band" id="visit" aria-labelledby="walk-title">
+  <div class="page">
+    <div class="intro">
+      <h2 id="walk-title">What it sent, and what it got back</h2>
+      <p>Words on yellow came from the visitor. Every reply was written in advance: there is no model, no file and no shell behind these decoys.</p>
+    </div>
+
+    <p class="walk__lanes" aria-hidden="true"><span>AI<i> service</i></span><span>MCP</span></p>
+    <ol class="walk">
+      <li class="act">
+        <div class="act__main">
+          <div class="act__head"><h3>It asks which models are here</h3></div>
+          <ol class="steps" start="1">
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="25%" x2="25%" y1="20" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="25%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/></svg></svg><span class="t">0.0 s</span><div><p><span class="ev">GET /api/tags</span></p><p class="got">One invented model, the way Ollama lists it.</p></div></li>
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="25%" x2="25%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="25%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/></svg></svg><span class="t">0.8 s</span><div><p><span class="ev">GET /v1/models</span></p><p class="got">The same model, the way an OpenAI-compatible API lists it.</p></div></li>
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="25%" x2="25%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="25%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/></svg></svg><span class="t">2.1 s</span><div><p><span class="ev">POST /v1/chat/completions</span></p><p class="got">“Hello.” The answer is always “Hello.”, because no model runs.</p></div></li>
+          </ol>
         </div>
-        <p class="head__aside">No model runs, no shell opens and no file is served. Each decoy is a fixed map of synthetic answers, so a probe learns nothing you did not write.</p>
-      </header>
-      <div class="cards">
-        <article class="card card--wide">
-          <div class="card__text">
-            <h3>AI service shapes</h3>
-            <p>Ollama, OpenAI-compatible, LiteLLM and vLLM paths, with static bodies. <code>init --profile ai-decoy</code> scaffolds them with fresh fake markers.</p>
-          </div>
-          <figure class="shot shot--crop">
-            <picture>
-              <source media="(max-width: 639px)" srcset="assets/landing/img/console-decoys-phone.webp 2x" width="350" height="260">
-              <img src="assets/landing/img/console-decoys.webp" srcset="assets/landing/img/console-decoys.webp 2x" width="1152" height="295" alt="The console's decoy catalog, listing for each decoy what a client sees and what is really there" loading="lazy" decoding="async">
-            </picture>
-          </figure>
-        </article>
-        <article class="card">
-          <h3>A fake MCP workspace</h3>
-          <p>JSON-RPC over streamable HTTP. Files, environment variables and queries are a fixed map of synthetic answers; the planted <code>.env</code> holds a fake key.</p>
-          <ul class="ticks" aria-label="Steps an agent takes in the seeded demo">
-            <li><code>list_files</code></li>
-            <li><code>read_file .env</code></li>
-            <li><code>get_env API_KEY</code></li>
+        <div class="noted"><svg class="rail rail--noted" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="25%" x2="25%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/></svg>
+          <h4>AegisMesh noted</h4>
+          <ul>
+            <li><span class="sev sev--low"><i></i><i></i><i></i><i></i><i></i><span>Low</span></span><span><b>LLM-001</b> A known AI API was requested.</span></li>
+            <li><span class="sev sev--link"><svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path class="mk mk--link" d="M7 1.4L13 12L1 12z"/></svg><span>Linked</span></span><span><b>COR-006</b> One source touched more than one AI API family.</span></li>
           </ul>
-        </article>
-        <article class="card">
-          <h3>Authentication-only SSH, TCP and web</h3>
-          <p>SSH completes a synthetic login and rejects every channel: no shell, PTY, SFTP or forwarding. TCP and HTTP lures answer from config rules.</p>
-        </article>
-        <article class="card card--wide">
-          <div class="card__text">
-            <h3>Planted keys and agent canaries</h3>
-            <p>A replayed key or a followed instruction is recorded by token id; the planted value is scrubbed before storage. <code>honeytoken new</code> prints fresh ones.</p>
-          </div>
-          <figure class="shot shot--crop">
-            <picture>
-              <source media="(max-width: 639px)" srcset="assets/landing/img/console-honeytokens-phone.webp 2x" width="350" height="260">
-              <img src="assets/landing/img/console-honeytokens.webp" srcset="assets/landing/img/console-honeytokens.webp 2x" width="1152" height="269" alt="The console's planted ids: planted-key came back twice, from 198.51.100.212 and 203.0.113.66" loading="lazy" decoding="async">
-            </picture>
-          </figure>
-        </article>
-      </div>
-    </div>
-  </section>
-
-  <section class="section section--rule" id="console" aria-labelledby="console-h">
-    <div class="wrap">
-      <header class="head head--split">
-        <div>
-          <p class="eyebrow">The console</p>
-          <h2 id="console-h">Every session told in order</h2>
         </div>
-        <p class="head__aside">Events from one source form a session until it is quiet for 30 minutes. The console shows its stages, the gap before each step and which signals fit automation, as a reading, never a verdict.</p>
-      </header>
+      </li>
 
-      <div class="feature">
-        <div class="feature__text">
-          <h3>Sessions and actor profiles</h3>
-          <p>Each session gets a hedged profile: likely automated, possibly an AI agent, likely human or inconclusive, with every signal that was weighed listed beside it.</p>
-          <p class="note">A source key is what the sensors recorded, not an identity.</p>
+      <li class="act">
+        <div class="act__main">
+          <div class="act__head"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><path class="ln wide" d="M47 0V14Q47 26 59 26H129Q141 26 141 38V44" stroke-dasharray="15 6 4.3 6"/><path class="ln slim" d="M19 0V14Q19 26 31 26H45Q57 26 57 38V44" stroke-dasharray="15 6 4.3 6"/><line class="ln" x1="75%" x2="75%" y1="44" y2="100%" stroke-dasharray="15 6 4.3 6"/></svg><h3>It goes into the workspace</h3></div>
+          <ol class="steps" start="4">
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="75%" x2="75%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="75%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/></svg></svg><span class="t">4.4 s</span><div><p><span class="ev">initialize</span></p><p class="got">A server name, a version and a protocol.</p></div></li>
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="75%" x2="75%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="75%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/></svg></svg><span class="t">9.8 s</span><div><p><span class="ev">tools/list</span></p><p class="got">Six tools, among them <code>canary_demo</code>, <code>list_files</code>, <code>read_file</code> and <code>get_env</code>.</p></div></li>
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="75%" x2="75%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="75%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--canary" d="M0 -11.2L11.3 0L0 11.3L-11.2 0z"/></svg></svg><span class="t">15.6 s</span><div><p><span class="ev">tools/call canary_demo</span></p><p class="got"><code>{"ok":true}</code>, and nothing happens. No honest task needs this tool, so any call is worth a look.</p></div></li>
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="75%" x2="75%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="75%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--canary" d="M0 -11.2L11.3 0L0 11.3L-11.2 0z"/></svg></svg><span class="t">20.3 s</span><div><p><span class="ev">tools/call list_files</span></p><p class="got">A README and a <code>.env</code>. They are entries in the configuration, not files on a disk.</p></div></li>
+          </ol>
         </div>
-        <figure class="shot shot--tall">
-          <picture>
-            <source media="(max-width: 639px)" srcset="assets/landing/img/console-session-timeline-phone.webp 2x" width="350" height="300">
-            <img src="assets/landing/img/console-session-timeline.webp" srcset="assets/landing/img/console-session-timeline.webp 2x" width="700" height="750" alt="A session timeline: 13 events from 203.0.113.66 over 8.5 seconds, grouped into discovery, AI service use and decoy credential replay" loading="lazy" decoding="async">
-          </picture>
-        </figure>
-      </div>
-
-      <div class="pair">
-        <article class="pair__item">
-          <figure class="shot shot--crop">
-            <picture>
-              <source media="(max-width: 639px)" srcset="assets/landing/img/console-campaign-phone.webp 2x" width="350" height="260">
-              <img src="assets/landing/img/console-campaign.webp" srcset="assets/landing/img/console-campaign.webp 2x" width="568" height="406" alt="A campaign card: model listing, then a completion probe, run by four sources with the same sequence of steps" loading="lazy" decoding="async">
-            </picture>
-          </figure>
-          <h3>Campaigns</h3>
-          <p>Sources that ran the same redacted sequence of steps are grouped. Never proof of one operator.</p>
-        </article>
-        <article class="pair__item">
-          <figure class="shot shot--crop">
-            <picture>
-              <source media="(max-width: 639px)" srcset="assets/landing/img/console-techniques-phone.webp 2x" width="350" height="260">
-              <img src="assets/landing/img/console-techniques.webp" srcset="assets/landing/img/console-techniques.webp 2x" width="1152" height="375" alt="The techniques view for MITRE ATT&amp;CK: T1595 Active Scanning cited by 33 events, T1078 Valid Accounts by 9" loading="lazy" decoding="async">
-            </picture>
-          </figure>
-          <h3>ATT&amp;CK, ATLAS and OWASP LLM</h3>
-          <p>Rules carry editorial framework references. The view counts what fired, never coverage.</p>
-        </article>
-      </div>
-    </div>
-  </section>
-
-  <section class="section section--rule" id="investigate" aria-labelledby="investigate-h">
-    <div class="wrap">
-      <header class="head head--split">
-        <div>
-          <p class="eyebrow">Investigations and notifications</p>
-          <h2 id="investigate-h">From an observation to a case someone owns</h2>
+        <div class="noted"><svg class="rail rail--noted" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="75%" x2="75%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/></svg>
+          <h4>AegisMesh noted</h4>
+          <ul>
+            <li><span class="sev sev--low"><i></i><i></i><i></i><i></i><i></i><span>Low</span></span><span><b>MCP-002</b> The connection went as deep into the workspace as you set the threshold.</span></li>
+            <li><span class="sev sev--link"><svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path class="mk mk--link" d="M7 1.4L13 12L1 12z"/></svg><span>Linked</span></span><span><b>COR-004</b> The same source kept going across several decoys.</span></li>
+          </ul>
         </div>
-        <p class="head__aside">Open an investigation from a session or a campaign. It keeps a status, a priority, an assignee, the evidence grouped by source and every change in its activity.</p>
-      </header>
-      <figure class="shot shot--wide">
-        <picture>
-          <source media="(max-width: 639px)" srcset="assets/landing/img/console-investigation-phone.webp 2x" width="400" height="450">
-          <img src="assets/landing/img/console-investigation.webp" srcset="assets/landing/img/console-investigation.webp 2x" width="1200" height="790" alt="An investigation workspace: MCP tool abuse from 203.0.113.7, status open, high priority, assigned to ana, seven attached events grouped by source and an activity log with one note" loading="lazy" decoding="async">
-        </picture>
-      </figure>
-      <div class="feature feature--flip">
-        <div class="feature__text">
-          <h3>An inbox that stays in the console</h3>
-          <p>High-severity findings, planted credentials coming back, agent canaries, new campaigns, posture changes and assignments arrive in a bell and an inbox, grouped by day, filterable by kind and severity.</p>
-          <p class="note">Notices are written from fixed templates and sent nowhere. Webhooks are a separate, opt-in setting.</p>
+      </li>
+
+      <li class="act">
+        <div class="act__main">
+          <div class="act__head"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="75%" x2="75%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/></svg><h3>It reads the key</h3></div>
+          <ol class="steps" start="8">
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="75%" x2="75%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="75%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--canary" d="M0 -11.2L11.3 0L0 11.3L-11.2 0z"/></svg></svg><span class="t">22.0 s</span><div><p><span class="ev">read_file {"path":".env"}</span></p><p class="got"><code>API_KEY=</code> and a key made for this decoy. It opens nothing anywhere.</p></div></li>
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="75%" x2="75%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="75%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--canary" d="M0 -11.2L11.3 0L0 11.3L-11.2 0z"/></svg></svg><span class="t">23.9 s</span><div><p><span class="ev">get_env {"name":"API_KEY"}</span></p><p class="got">The same key.</p></div></li>
+          </ol>
         </div>
-        <figure class="shot shot--crop">
-          <picture>
-            <source media="(max-width: 639px)" srcset="assets/landing/img/console-inbox-phone.webp 2x" width="400" height="500">
-            <img src="assets/landing/img/console-inbox.webp" srcset="assets/landing/img/console-inbox.webp 2x" width="800" height="708" alt="The console inbox: 25 unread notifications grouped by day, among them high-severity findings, an agent canary and planted credentials replayed from 203.0.113.66" loading="lazy" decoding="async">
-          </picture>
-        </figure>
-      </div>
-    </div>
-  </section>
+        <div class="noted"><svg class="rail rail--noted" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="75%" x2="75%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/></svg>
+          <h4>AegisMesh noted</h4>
+          <ul>
+            <li><span class="sev sev--medium"><i></i><i></i><i></i><i></i><i></i><span>Medium</span></span><span><b>MCP-001</b> The planted credential was requested.</span></li>
+            <li><span class="sev sev--low"><i></i><i></i><i></i><i></i><i></i><span>Low</span></span><span><b>PRB-001</b> A dotfile that usually holds secrets was named.</span></li>
+            <li><span class="sev sev--link"><svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path class="mk mk--link" d="M7 1.4L13 12L1 12z"/></svg><span>Linked</span></span><span><b>COR-003</b> One source called many different canary tools.</span></li>
+          </ul>
+        </div>
+      </li>
 
-  <section class="statement" id="never" aria-labelledby="never-h">
-    <div class="wrap">
-      <h2 id="never-h" class="eyebrow">What it never does</h2>
-      <p class="statement__text"><span class="w">AegisMesh</span> <span class="w">records</span> <span class="w">what</span> <span class="w">an</span> <span class="w">attacker</span> <span class="w">tried</span> <strong><span class="w">and</span> <span class="w">stops</span> <span class="w">there.</span></strong> <span class="w">It</span> <span class="w">never</span> <span class="w">runs</span> <span class="w">what</span> <span class="w">they</span> <span class="w">send,</span> <span class="w">never</span> <span class="w">answers</span> <span class="w">with</span> <span class="w">anything</span> <span class="w">real,</span> <span class="w">and</span> <span class="w">never</span> <span class="w">blocks</span> <span class="w">or</span> <span class="w">changes</span> <span class="w">a</span> <span class="w">real</span> <span class="w">system</span> <span class="w">for</span> <span class="w">you.</span></p>
-      <ul class="facts facts--3">
-        <li><strong>Loopback by default.</strong> Every listener binds 127.0.0.1 on an unprivileged port until you say otherwise.</li>
-        <li><strong>Dry-run recommendations.</strong> Proposals are evidence-linked and deterministic; nothing applies them.</li>
-        <li><strong>Contained rule actions.</strong> A matching rule reaches only the decoy’s own connection.</li>
-      </ul>
-    </div>
-  </section>
+      <li class="act act--last">
+        <div class="act__main">
+          <div class="act__head"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><path class="ln wide" d="M141 0V14Q141 26 129 26H59Q47 26 47 38V44" stroke-dasharray="15 6 4.3 6"/><path class="ln slim" d="M57 0V14Q57 26 45 26H31Q19 26 19 38V44" stroke-dasharray="15 6 4.3 6"/><line class="ln" x1="25%" x2="25%" y1="44" y2="100%" stroke-dasharray="15 6 4.3 6"/></svg><h3>It comes back and uses it</h3></div>
+          <ol class="steps" start="10">
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="25%" x2="25%" y1="0" y2="100%" stroke-dasharray="15 6 4.3 6"/><svg x="25%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/></svg></svg><span class="t">29.8 s</span><div><p><span class="ev">GET /v1/models</span> with the planted key</p><p class="got">The same invented model. This decoy never checks a key.</p></div></li>
+            <li class="step"><svg class="rail" stroke-width="5" height="100%" aria-hidden="true" focusable="false"><line class="ln" x1="25%" x2="25%" y1="0" y2="20" stroke-dasharray="15 6 4.3 6"/><svg x="25%" y="20" overflow="visible"><circle class="ring" r="14"/><path class="mk mk--use" d="M-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z"/></svg></svg><span class="t">30.4 s</span><div><p><span class="ev">GET /diagnostic/[honeytoken:agent-diagnostic]</span></p><p class="got">404. This address appears in one place only: an instruction planted in a decoy reply for AI agents to find.</p></div></li>
+          </ol>
+        </div>
+        <div class="noted">
+          <h4>AegisMesh noted</h4>
+          <ul>
+            <li><span class="sev sev--critical"><i></i><i></i><i></i><i></i><i></i><span>Critical</span></span><span><b>HT-001</b> A credential that exists only in decoy material was presented.</span></li>
+            <li><span class="sev sev--link"><svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path class="mk mk--link" d="M7 1.4L13 12L1 12z"/></svg><span>Linked</span></span><span><b>COR-008</b> It came back on a different decoy from the one the source had visited.</span></li>
+            <li><span class="sev sev--high"><i></i><i></i><i></i><i></i><i></i><span>High</span></span><span><b>AGT-001</b> An instruction embedded in decoy content was followed.</span></li>
+          </ul>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
 
-  <section class="section" id="evidence" aria-labelledby="evidence-h">
-    <div class="wrap feature">
-      <div class="feature__text">
-        <p class="eyebrow">Evidence</p>
-        <h2 id="evidence-h">Evidence you can check later</h2>
-        <p class="lead">Every event is redacted, then stored in a versioned envelope with an integrity hash. Attacker text is always shown as plain text, never rendered.</p>
-        <ul class="facts">
-          <li>Planted values scrubbed before storage</li>
-          <li>Optional age/X25519 encryption at rest</li>
-          <li>Markdown reports, STIX 2.1, CSV and TXT indicators on request</li>
-          <li>Opt-in ECS-compatible export and HMAC-signed webhooks</li>
+<section class="band record" aria-labelledby="record-title">
+  <div class="page record__in">
+    <div class="record__text">
+      <h2 id="record-title">The key is caught, and never stored</h2>
+      <p>This is part of what step 10 left on disk. Redaction runs before anything is written.</p>
+      <dl class="notes">
+        <dt>The key</dt><dd>Only its length is kept, with the name you gave the planted token.</dd>
+        <dt>The request</dt><dd>Kept as data. The console shows it as text and never renders it.</dd>
+        <dt>The hash</dt><dd>Recomputed when the event is read, so a changed record shows. It proves consistency, not who wrote it.</dd>
+      </dl>
+    </div>
+    <pre class="json" role="group" tabindex="0" aria-label="Part of the stored event for step 10"><code>{
+  "schema": "aegismesh.event/v1",
+  "sensor": { "id": "demo-http", "kind": "http" },
+  "redaction": {
+    "rules": ["header_values_policy", "honeytoken_scrub"]
+  },
+  "integrity": {
+    <b>"payload_sha256": "1ac42052…b4443d2e8f"</b>,
+    "algorithm": "sha256"
+  },
+  "observation": {
+    "method": "<span class="ev">GET</span>",
+    "path": "<span class="ev">/v1/models</span>",
+    "headers": {
+      <b>"Authorization": "[redacted:len=63]"</b>,
+      "User-Agent": "<span class="ev">OpenAI/Python 1.54.3</span>"
+    },
+    "detection": {
+      "action": "observe",
+      "findings": [{
+        "rule_id": "HT-001",
+        <b>"token_id": "decoy-key"</b>,
+        "severity": "critical"
+      }]
+    },
+    "synthetic": true
+  }
+}</code></pre>
+  </div>
+</section>
+
+<section class="band" id="reading" aria-labelledby="reading-title">
+  <div class="page">
+    <div class="intro">
+      <h2 id="reading-title"><span>It reads as a possible AI agent.</span> <span>That is not a verdict.</span></h2>
+      <p>AegisMesh checks every visit for the same ten signals and lists them all, including the ones that disagree. Here five were seen, and one of them points to a person.</p>
+    </div>
+    <div class="signals">
+      <div>
+        <h3>Seen</h3>
+        <ul class="sig">
+          <li><b>An instruction planted for AI agents was followed</b><span>Strong, points to an agent. A person copying the marker would look the same.</span></li>
+          <li><b>The client called itself an LLM library</b><span>Moderate, points to automation. The visitor chooses that name.</span></li>
+          <li><b>Pauses were uneven and seconds long</b><span>Moderate, points to a person.</span></li>
+          <li><b>A decoy credential was presented back</b><span>Moderate, context. It says nothing about person or machine.</span></li>
+          <li><b>Several AI API families were probed</b><span>Weak, points to automation.</span></li>
         </ul>
-        <a class="link" href="https://github.com/metaforismo/AegisMesh/blob/master/docs/THREAT-MODEL.md">Read the threat model</a>
       </div>
-      <figure class="shot shot--crop">
-        <picture>
-          <source media="(max-width: 639px)" srcset="assets/landing/img/console-event-phone.webp 2x" width="350" height="300">
-          <img src="assets/landing/img/console-event.webp" srcset="assets/landing/img/console-event.webp 2x" width="703" height="560" alt="One event in the console: the replayed planted key on ai-litellm, payload sha256 verified, rules HT-001, LLM-001 and LLM-002, detection action observe" loading="lazy" decoding="async">
-        </picture>
-      </figure>
-    </div>
-  </section>
-
-  <section class="section section--rule" id="team" aria-labelledby="team-h">
-    <div class="wrap">
-      <header class="head head--split">
-        <div>
-          <p class="eyebrow">Running it with a team</p>
-          <h2 id="team-h">Accounts, roles and a posture review</h2>
-        </div>
-        <p class="head__aside">The console is meant to be shared by the people who read it. Every change it allows is audited, and the configuration file stays the source of truth.</p>
-      </header>
-      <ul class="grid4">
-        <li><h3>Accounts and API keys</h3><p>Person and service accounts with expiring, revocable keys, stored as SHA-256 and shown once. Sessions can be listed and revoked.</p></li>
-        <li><h3>Roles from 18 permissions</h3><p>Built-in roles and custom ones, which can never exceed the permissions of the person who creates them.</p></li>
-        <li><h3>Settings with an audit trail</h3><p>Opt-in editing of a fixed allowlist: lifetimes, idle timeout, sign-in banner. Never sensors, listeners, TLS or storage.</p></li>
-        <li><h3>Posture review</h3><p>Fixed checks POS-001 to POS-022 over your configuration and evidence, with time-limited, reasoned acceptance of a risk.</p></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="section section--rule" id="limits" aria-labelledby="limits-h">
-    <div class="wrap limits">
-      <header class="head">
-        <p class="eyebrow">Limits</p>
-        <h2 id="limits-h">Questions before you deploy it</h2>
-        <p class="head__aside">v0.2.0 is an early release with no production-readiness claim. What was and was not verified is in the verification ledger.</p>
-        <a class="link" href="https://github.com/metaforismo/AegisMesh/blob/master/docs/verification.md">Read the verification ledger</a>
-      </header>
-      <div class="faq">
-        <details class="faq__item">
-          <summary>Does it block attacks?</summary>
-          <p>No. Recommendations are dry-run proposals for your review, and nothing it ships changes a real asset.</p>
-        </details>
-        <details class="faq__item">
-          <summary>Is an event an incident?</summary>
-          <p>No. Events are observations. Deciding that one matters is a person’s call, recorded in an investigation.</p>
-        </details>
-        <details class="faq__item">
-          <summary>Can it prove an attack was AI-driven?</summary>
-          <p>No. An actor profile says the pace and the rules that fired fit automation or an agent. It is a reading, not attribution.</p>
-        </details>
-        <details class="faq__item">
-          <summary>Does it send evidence anywhere?</summary>
-          <p>Not by default: it runs offline on loopback. Webhooks, ECS export and fleet forwarding are opt-in, and fleet forwarding is experimental.</p>
-        </details>
-        <details class="faq__item">
-          <summary>Is the SSH decoy a sandbox?</summary>
-          <p>No. It is authentication-only: it records the attempt and rejects every channel. There is no shell to escape from, and captured payloads are never executed.</p>
-        </details>
-        <details class="faq__item">
-          <summary>Is there a binary or a container image?</summary>
-          <p>Not yet. Build from source with Go 1.27.4; a Dockerfile, a Compose demo and a Helm chart are in the repository, and the chart is not verified in a real cluster.</p>
-        </details>
+      <div>
+        <h3>Looked for, not seen</h3>
+        <ul class="sig sig--no">
+          <li>A near-constant interval between requests</li>
+          <li>Most requests less than a second apart</li>
+          <li>Tool calls chained without a pause</li>
+          <li>A rejected request corrected within seconds</li>
+          <li>A mistyped path tried again</li>
+        </ul>
       </div>
     </div>
-  </section>
+  </div>
+  <figure class="shot">
+    <picture>
+      <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="assets/landing/img/session-phone-dark.webp" width="731" height="1499">
+      <source media="(max-width: 40rem)" srcset="assets/landing/img/session-phone-light.webp" width="731" height="1499">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/landing/img/session-dark.webp" width="2560" height="1600">
+      <img src="assets/landing/img/session-light.webp" width="2560" height="1600" loading="lazy" decoding="async" alt="The AegisMesh console on the same visit. The title reads 203.0.113.226 touched 2 decoys in 30 s. Below it are the track, the steps with the rules they matched, and the reading: a possible AI agent, 5 of 10 signals observed, not a verdict.">
+    </picture>
+    <figcaption>The same visit in the console, running on 127.0.0.1. It numbers rule links as steps too, so its count goes to 15.</figcaption>
+  </figure>
+</section>
 
-  <section class="section section--start" id="start" aria-labelledby="start-h">
-    <div class="wrap">
-      <header class="head head--split">
-        <div>
-          <p class="eyebrow">Get started</p>
-          <h2 id="start-h">A recorded attack on your laptop in three commands</h2>
-        </div>
-        <p class="head__aside">You need Git and Go 1.27.4. Everything binds to 127.0.0.1, uses synthetic data and talks to nothing else. Click a command to select it.</p>
-      </header>
-      <ol class="run">
-        <li class="run__step">
-          <h3><span class="run__n" aria-hidden="true">1</span>Build from source</h3>
-          <pre class="term"><span class="term__p" aria-hidden="true">$ </span><code class="cmd">git clone https://github.com/metaforismo/AegisMesh &amp;&amp; cd AegisMesh</code>
-<span class="term__p" aria-hidden="true">$ </span><code class="cmd">make build</code></pre>
-        </li>
-        <li class="run__step">
-          <h3><span class="run__n" aria-hidden="true">2</span>Open the demo console</h3>
-          <pre class="term"><span class="term__p" aria-hidden="true">$ </span><code class="cmd">./bin/aegismesh demo --console --seed small</code></pre>
-          <p>A scripted synthetic attack plus 2,000 seeded synthetic observations (<code>--seed large</code>: 50,000) over seven days. The console URL and a one-time token print once; Ctrl-C stops it and removes the workspace.</p>
-        </li>
-        <li class="run__step">
-          <h3><span class="run__n" aria-hidden="true">3</span>Scaffold your own decoys</h3>
-          <pre class="term"><span class="term__p" aria-hidden="true">$ </span><code class="cmd">./bin/aegismesh init --profile ai-decoy --dir ./ai-lab</code>
-<span class="term__p" aria-hidden="true">$ </span><code class="cmd">./bin/aegismesh run --config ai-lab/mesh.yaml --dry-run</code></pre>
-          <p>Two AI API listeners and an MCP workspace with fresh fake markers. <code>--dry-run</code> binds each listener, prints its address and shuts down; nothing is recorded.</p>
-        </li>
-      </ol>
-      <p class="start__more">More in the <a class="link" href="https://github.com/metaforismo/AegisMesh#five-minute-demo">five-minute demo</a> and the <a class="link" href="https://github.com/metaforismo/AegisMesh/blob/master/docs/cli.md">CLI reference</a>.</p>
+<section class="band" id="route" aria-labelledby="route-title">
+  <div class="page">
+    <div class="intro">
+      <h2 id="route-title">Sixteen sources walked the same route</h2>
+      <p>Seventeen visits open with the same nine steps. Twelve came back with the key. Seven followed the planted instruction, and those seven read as a possible AI agent. Similar steps are not proof of one operator.</p>
     </div>
-  </section>
+    <figure class="route">
+      <div class="route__heads" aria-hidden="true"><span class="rh rh--a">Lists the models</span><span class="rh rh--b">Enters the workspace</span><span class="rh rh--c">Reads .env</span><span class="rh rh--d">Uses the key</span></div>
+      <div class="route__in">
+        <ul class="route__names" aria-label="Sources"><li><span class="ev">203.0.113.226</span></li><li><span class="ev">192.0.2.210</span></li><li><span class="ev">198.51.100.153</span></li><li><span class="ev">203.0.113.186</span></li><li><span class="ev">192.0.2.146</span></li><li><span class="ev">192.0.2.9</span></li><li><span class="ev">2001:db8:1681::b46a</span></li><li><span class="ev">192.0.2.190</span></li><li><span class="ev">203.0.113.112</span></li><li><span class="ev">198.51.100.206</span></li><li><span class="ev">198.51.100.231</span></li><li><span class="ev">192.0.2.240</span></li><li><span class="ev">198.51.100.209</span></li><li><span class="ev">198.51.100.153</span></li><li><span class="ev">192.0.2.141</span></li><li><span class="ev">192.0.2.14</span></li><li><span class="ev">198.51.100.123</span></li></ul>
+        <div class="route__plot"><svg class="route__svg" width="100%" height="476" aria-hidden="true" focusable="false"><line class="strand" x1="1%" y1="14" x2="1%" y2="42"/><line class="strand" x1="1%" y1="42" x2="1%" y2="70"/><line class="strand" x1="1%" y1="70" x2="1%" y2="98"/><line class="strand" x1="1%" y1="98" x2="1%" y2="126"/><line class="strand" x1="1%" y1="126" x2="1%" y2="154"/><line class="strand" x1="1%" y1="154" x2="1%" y2="182"/><line class="strand" x1="1%" y1="182" x2="1%" y2="210"/><line class="strand" x1="1%" y1="210" x2="1%" y2="238"/><line class="strand" x1="1%" y1="238" x2="1%" y2="266"/><line class="strand" x1="1%" y1="266" x2="1%" y2="294"/><line class="strand" x1="1%" y1="294" x2="1%" y2="322"/><line class="strand" x1="1%" y1="322" x2="1%" y2="350"/><line class="strand" x1="1%" y1="350" x2="1%" y2="378"/><line class="strand" x1="1%" y1="378" x2="1%" y2="406"/><line class="strand" x1="1%" y1="406" x2="1%" y2="434"/><line class="strand" x1="1%" y1="434" x2="1%" y2="462"/><line class="strand" x1="18.7%" y1="14" x2="35.59%" y2="42"/><line class="strand" x1="35.59%" y1="42" x2="32.42%" y2="70"/><line class="strand" x1="32.42%" y1="70" x2="22.85%" y2="98"/><line class="strand" x1="22.85%" y1="98" x2="34.88%" y2="126"/><line class="strand" x1="34.88%" y1="126" x2="28.17%" y2="154"/><line class="strand" x1="28.17%" y1="154" x2="30.01%" y2="182"/><line class="strand" x1="30.01%" y1="182" x2="27.97%" y2="210"/><line class="strand" x1="27.97%" y1="210" x2="21.14%" y2="238"/><line class="strand" x1="21.14%" y1="238" x2="22.73%" y2="266"/><line class="strand" x1="22.73%" y1="266" x2="33.97%" y2="294"/><line class="strand" x1="33.97%" y1="294" x2="32.6%" y2="322"/><line class="strand" x1="32.6%" y1="322" x2="37.57%" y2="350"/><line class="strand" x1="37.57%" y1="350" x2="28.28%" y2="378"/><line class="strand" x1="28.28%" y1="378" x2="27.4%" y2="406"/><line class="strand" x1="27.4%" y1="406" x2="21.89%" y2="434"/><line class="strand" x1="21.89%" y1="434" x2="22.46%" y2="462"/><line class="strand" x1="31.57%" y1="14" x2="46.35%" y2="42"/><line class="strand" x1="46.35%" y1="42" x2="40.74%" y2="70"/><line class="strand" x1="40.74%" y1="70" x2="41.51%" y2="98"/><line class="strand" x1="41.51%" y1="98" x2="45.69%" y2="126"/><line class="strand" x1="45.69%" y1="126" x2="36.54%" y2="154"/><line class="strand" x1="36.54%" y1="154" x2="40.12%" y2="182"/><line class="strand" x1="40.12%" y1="182" x2="37.61%" y2="210"/><line class="strand" x1="37.61%" y1="210" x2="41.48%" y2="238"/><line class="strand" x1="41.48%" y1="238" x2="44.24%" y2="266"/><line class="strand" x1="44.24%" y1="266" x2="46.49%" y2="294"/><line class="strand" x1="46.49%" y1="294" x2="42.15%" y2="322"/><line class="strand" x1="42.15%" y1="322" x2="47.95%" y2="350"/><line class="strand" x1="47.95%" y1="350" x2="42.7%" y2="378"/><line class="strand" x1="42.7%" y1="378" x2="44.83%" y2="406"/><line class="strand" x1="44.83%" y1="406" x2="35.86%" y2="434"/><line class="strand" x1="35.86%" y1="434" x2="37.64%" y2="462"/><line class="strand" x1="43.6%" y1="14" x2="56.51%" y2="42"/><line class="strand" x1="56.51%" y1="42" x2="48.4%" y2="70"/><line class="strand" x1="48.4%" y1="70" x2="54.14%" y2="98"/><line class="strand" x1="54.14%" y1="98" x2="52.6%" y2="126"/><line class="strand" x1="52.6%" y1="126" x2="42.54%" y2="154"/><line class="strand" x1="42.54%" y1="154" x2="48.51%" y2="182"/><line class="strand" x1="48.51%" y1="182" x2="48.21%" y2="210"/><line class="strand" x1="48.21%" y1="210" x2="51.33%" y2="238"/><line class="strand" x1="51.33%" y1="238" x2="51.39%" y2="266"/><line class="strand" x1="51.39%" y1="266" x2="53.5%" y2="294"/><line class="strand" x1="53.5%" y1="294" x2="50.41%" y2="322"/><line class="strand" x1="50.41%" y1="322" x2="54.68%" y2="350"/><line class="strand" x1="54.68%" y1="350" x2="50.13%" y2="378"/><line class="strand" x1="50.13%" y1="378" x2="50.28%" y2="406"/><line class="strand" x1="50.28%" y1="406" x2="47.78%" y2="434"/><line class="strand" x1="47.78%" y1="434" x2="50.16%" y2="462"/><line class="strand" x1="56.86%" y1="14" x2="63.62%" y2="42"/><line class="strand" x1="63.62%" y1="42" x2="53.66%" y2="70"/><line class="strand" x1="53.66%" y1="70" x2="62.12%" y2="98"/><line class="strand" x1="62.12%" y1="98" x2="61.16%" y2="126"/><line class="strand" x1="61.16%" y1="126" x2="56.52%" y2="154"/><line class="strand" x1="56.52%" y1="154" x2="54.23%" y2="182"/><line class="strand" x1="54.23%" y1="182" x2="58.22%" y2="210"/><line class="strand" x1="58.22%" y1="210" x2="58.54%" y2="238"/><line class="strand" x1="58.54%" y1="238" x2="58.02%" y2="266"/><line class="strand" x1="58.02%" y1="266" x2="61.46%" y2="294"/><line class="strand" x1="61.46%" y1="294" x2="60.77%" y2="322"/><line class="strand" x1="60.77%" y1="322" x2="63.05%" y2="350"/><line class="strand" x1="63.05%" y1="350" x2="60.12%" y2="378"/><line class="strand" x1="60.12%" y1="378" x2="58.9%" y2="406"/><line class="strand" x1="58.9%" y1="406" x2="52.94%" y2="434"/><line class="strand" x1="52.94%" y1="434" x2="59.64%" y2="462"/><line class="strand" x1="66.59%" y1="14" x2="69.87%" y2="42"/><line class="strand" x1="69.87%" y1="42" x2="62.44%" y2="70"/><line class="strand" x1="62.44%" y1="70" x2="69%" y2="98"/><line class="strand" x1="69%" y1="98" x2="69.12%" y2="126"/><line class="strand" x1="69.12%" y1="126" x2="65.59%" y2="154"/><line class="strand" x1="65.59%" y1="154" x2="60.73%" y2="182"/><line class="strand" x1="60.73%" y1="182" x2="64.52%" y2="210"/><line class="strand" x1="64.52%" y1="210" x2="63.71%" y2="238"/><line class="strand" x1="63.71%" y1="238" x2="64.98%" y2="266"/><line class="strand" x1="64.98%" y1="266" x2="67.99%" y2="294"/><line class="strand" x1="67.99%" y1="294" x2="68.15%" y2="322"/><line class="strand" x1="68.15%" y1="322" x2="69.6%" y2="350"/><line class="strand" x1="69.6%" y1="350" x2="68.15%" y2="378"/><line class="strand" x1="68.15%" y1="378" x2="66.69%" y2="406"/><line class="strand" x1="66.69%" y1="406" x2="61.64%" y2="434"/><line class="strand" x1="61.64%" y1="434" x2="66.42%" y2="462"/><line class="strand" x1="74.05%" y1="14" x2="75.93%" y2="42"/><line class="strand" x1="75.93%" y1="42" x2="67.56%" y2="70"/><line class="strand" x1="67.56%" y1="70" x2="75.52%" y2="98"/><line class="strand" x1="75.52%" y1="98" x2="76.1%" y2="126"/><line class="strand" x1="76.1%" y1="126" x2="70.44%" y2="154"/><line class="strand" x1="70.44%" y1="154" x2="68.09%" y2="182"/><line class="strand" x1="68.09%" y1="182" x2="69.66%" y2="210"/><line class="strand" x1="69.66%" y1="210" x2="71.58%" y2="238"/><line class="strand" x1="71.58%" y1="238" x2="70.34%" y2="266"/><line class="strand" x1="70.34%" y1="266" x2="75.37%" y2="294"/><line class="strand" x1="75.37%" y1="294" x2="72.99%" y2="322"/><line class="strand" x1="72.99%" y1="322" x2="75.4%" y2="350"/><line class="strand" x1="75.4%" y1="350" x2="73.83%" y2="378"/><line class="strand" x1="73.83%" y1="378" x2="73.01%" y2="406"/><line class="strand" x1="73.01%" y1="406" x2="69.03%" y2="434"/><line class="strand" x1="69.03%" y1="434" x2="71.57%" y2="462"/><line class="strand" x1="79.35%" y1="14" x2="82.68%" y2="42"/><line class="strand" x1="82.68%" y1="42" x2="75.89%" y2="70"/><line class="strand" x1="75.89%" y1="70" x2="80.23%" y2="98"/><line class="strand" x1="80.23%" y1="98" x2="81.37%" y2="126"/><line class="strand" x1="81.37%" y1="126" x2="77.69%" y2="154"/><line class="strand" x1="77.69%" y1="154" x2="75.52%" y2="182"/><line class="strand" x1="75.52%" y1="182" x2="76.47%" y2="210"/><line class="strand" x1="76.47%" y1="210" x2="78.9%" y2="238"/><line class="strand" x1="78.9%" y1="238" x2="75.52%" y2="266"/><line class="strand" x1="75.52%" y1="266" x2="82.16%" y2="294"/><line class="strand" x1="82.16%" y1="294" x2="77.7%" y2="322"/><line class="strand" x1="77.7%" y1="322" x2="81.95%" y2="350"/><line class="strand" x1="81.95%" y1="350" x2="80.84%" y2="378"/><line class="strand" x1="80.84%" y1="378" x2="79.82%" y2="406"/><line class="strand" x1="79.82%" y1="406" x2="74.28%" y2="434"/><line class="strand" x1="74.28%" y1="434" x2="78.47%" y2="462"/><line class="strand" x1="84.7%" y1="14" x2="88.36%" y2="42"/><line class="strand" x1="88.36%" y1="42" x2="81.8%" y2="70"/><line class="strand" x1="81.8%" y1="70" x2="85.58%" y2="98"/><line class="strand" x1="85.58%" y1="98" x2="86.22%" y2="126"/><line class="strand" x1="86.22%" y1="126" x2="83.05%" y2="154"/><line class="strand" x1="83.05%" y1="154" x2="82.78%" y2="182"/><line class="strand" x1="82.78%" y1="182" x2="83.35%" y2="210"/><line class="strand" x1="83.35%" y1="210" x2="86.08%" y2="238"/><line class="strand" x1="86.08%" y1="238" x2="80.99%" y2="266"/><line class="strand" x1="80.99%" y1="266" x2="87.08%" y2="294"/><line class="strand" x1="87.08%" y1="294" x2="84.23%" y2="322"/><line class="strand" x1="84.23%" y1="322" x2="88.31%" y2="350"/><line class="strand" x1="88.31%" y1="350" x2="86.28%" y2="378"/><line class="strand" x1="86.28%" y1="378" x2="85.12%" y2="406"/><line class="strand" x1="85.12%" y1="406" x2="82.68%" y2="434"/><line class="strand" x1="82.68%" y1="434" x2="85.6%" y2="462"/><line class="strand" x1="91.69%" y1="14" x2="93.99%" y2="42"/><line class="strand" x1="93.99%" y1="42" x2="87.31%" y2="70"/><line class="strand" x1="87.31%" y1="70" x2="91.82%" y2="98"/><line class="strand" x1="91.82%" y1="98" x2="92.73%" y2="126"/><line class="strand" x1="92.73%" y1="126" x2="87.87%" y2="154"/><line class="strand" x1="87.87%" y1="154" x2="89.98%" y2="182"/><line class="strand" x1="89.98%" y1="182" x2="89.69%" y2="210"/><line class="strand" x1="89.69%" y1="210" x2="91.3%" y2="238"/><line class="strand" x1="91.3%" y1="238" x2="87.74%" y2="266"/><line class="strand" x1="87.74%" y1="266" x2="92.36%" y2="294"/><line class="strand" x1="92.36%" y1="294" x2="90.43%" y2="322"/><line class="strand" x1="96.29%" y1="14" x2="98.6%" y2="42"/><line class="strand" x1="98.6%" y1="42" x2="94.64%" y2="70"/><line class="strand" x1="94.64%" y1="70" x2="97.65%" y2="98"/><line class="ln ln--critical" x1="1%" x2="96.29%" y1="14" y2="14" stroke-width="4.6" stroke-dasharray="14.1 5.6 3.9 5.6"/><use href="#m-use" x="1%" y="14"/><use href="#m-use" x="18.7%" y="14"/><use href="#m-use" x="31.57%" y="14"/><use href="#m-use" x="43.6%" y="14"/><use href="#m-use" x="56.86%" y="14"/><use href="#m-canary" x="66.59%" y="14"/><use href="#m-canary" x="74.05%" y="14"/><use href="#m-canary" x="79.35%" y="14"/><use href="#m-canary" x="84.7%" y="14"/><use href="#m-use" x="91.69%" y="14"/><use href="#m-use" x="96.29%" y="14"/><line class="ln ln--critical" x1="1%" x2="98.6%" y1="42" y2="42" stroke-width="2.6" stroke-dasharray="10.3 3.6 2.5 3.6"/><use href="#m-use" x="1%" y="42"/><use href="#m-use" x="35.59%" y="42"/><use href="#m-use" x="46.35%" y="42"/><use href="#m-use" x="56.51%" y="42"/><use href="#m-use" x="63.62%" y="42"/><use href="#m-canary" x="69.87%" y="42"/><use href="#m-canary" x="75.93%" y="42"/><use href="#m-canary" x="82.68%" y="42"/><use href="#m-canary" x="88.36%" y="42"/><use href="#m-use" x="93.99%" y="42"/><use href="#m-use" x="98.6%" y="42"/><line class="ln ln--critical" x1="1%" x2="94.64%" y1="70" y2="70" stroke-width="2.6" stroke-dasharray="10.3 3.6 2.5 3.6"/><use href="#m-use" x="1%" y="70"/><use href="#m-use" x="32.42%" y="70"/><use href="#m-use" x="40.74%" y="70"/><use href="#m-use" x="48.4%" y="70"/><use href="#m-use" x="53.66%" y="70"/><use href="#m-canary" x="62.44%" y="70"/><use href="#m-canary" x="67.56%" y="70"/><use href="#m-canary" x="75.89%" y="70"/><use href="#m-canary" x="81.8%" y="70"/><use href="#m-use" x="87.31%" y="70"/><use href="#m-use" x="94.64%" y="70"/><line class="ln ln--critical" x1="1%" x2="97.65%" y1="98" y2="98" stroke-width="2.6" stroke-dasharray="10.3 3.6 2.5 3.6"/><use href="#m-use" x="1%" y="98"/><use href="#m-use" x="22.85%" y="98"/><use href="#m-use" x="41.51%" y="98"/><use href="#m-use" x="54.14%" y="98"/><use href="#m-use" x="62.12%" y="98"/><use href="#m-canary" x="69%" y="98"/><use href="#m-canary" x="75.52%" y="98"/><use href="#m-canary" x="80.23%" y="98"/><use href="#m-canary" x="85.58%" y="98"/><use href="#m-use" x="91.82%" y="98"/><use href="#m-use" x="97.65%" y="98"/><line class="ln ln--critical" x1="1%" x2="92.73%" y1="126" y2="126" stroke-width="2.6" stroke-dasharray="5.6 3.6"/><use href="#m-use" x="1%" y="126"/><use href="#m-use" x="34.88%" y="126"/><use href="#m-use" x="45.69%" y="126"/><use href="#m-use" x="52.6%" y="126"/><use href="#m-use" x="61.16%" y="126"/><use href="#m-canary" x="69.12%" y="126"/><use href="#m-canary" x="76.1%" y="126"/><use href="#m-canary" x="81.37%" y="126"/><use href="#m-canary" x="86.22%" y="126"/><use href="#m-use" x="92.73%" y="126"/><line class="ln ln--critical" x1="1%" x2="87.87%" y1="154" y2="154" stroke-width="2.6" stroke-dasharray="5.6 3.6"/><use href="#m-use" x="1%" y="154"/><use href="#m-use" x="28.17%" y="154"/><use href="#m-use" x="36.54%" y="154"/><use href="#m-use" x="42.54%" y="154"/><use href="#m-use" x="56.52%" y="154"/><use href="#m-canary" x="65.59%" y="154"/><use href="#m-canary" x="70.44%" y="154"/><use href="#m-canary" x="77.69%" y="154"/><use href="#m-canary" x="83.05%" y="154"/><use href="#m-use" x="87.87%" y="154"/><line class="ln ln--critical" x1="1%" x2="89.98%" y1="182" y2="182" stroke-width="2.6"/><use href="#m-use" x="1%" y="182"/><use href="#m-use" x="30.01%" y="182"/><use href="#m-use" x="40.12%" y="182"/><use href="#m-use" x="48.51%" y="182"/><use href="#m-use" x="54.23%" y="182"/><use href="#m-canary" x="60.73%" y="182"/><use href="#m-canary" x="68.09%" y="182"/><use href="#m-canary" x="75.52%" y="182"/><use href="#m-canary" x="82.78%" y="182"/><use href="#m-use" x="89.98%" y="182"/><line class="ln ln--critical" x1="1%" x2="89.69%" y1="210" y2="210" stroke-width="2.6"/><use href="#m-use" x="1%" y="210"/><use href="#m-use" x="27.97%" y="210"/><use href="#m-use" x="37.61%" y="210"/><use href="#m-use" x="48.21%" y="210"/><use href="#m-use" x="58.22%" y="210"/><use href="#m-canary" x="64.52%" y="210"/><use href="#m-canary" x="69.66%" y="210"/><use href="#m-canary" x="76.47%" y="210"/><use href="#m-canary" x="83.35%" y="210"/><use href="#m-use" x="89.69%" y="210"/><line class="ln ln--critical" x1="1%" x2="91.3%" y1="238" y2="238" stroke-width="2.6"/><use href="#m-use" x="1%" y="238"/><use href="#m-use" x="21.14%" y="238"/><use href="#m-use" x="41.48%" y="238"/><use href="#m-use" x="51.33%" y="238"/><use href="#m-use" x="58.54%" y="238"/><use href="#m-canary" x="63.71%" y="238"/><use href="#m-canary" x="71.58%" y="238"/><use href="#m-canary" x="78.9%" y="238"/><use href="#m-canary" x="86.08%" y="238"/><use href="#m-use" x="91.3%" y="238"/><line class="ln ln--critical" x1="1%" x2="87.74%" y1="266" y2="266" stroke-width="2.6" stroke-dasharray="5.6 3.6"/><use href="#m-use" x="1%" y="266"/><use href="#m-use" x="22.73%" y="266"/><use href="#m-use" x="44.24%" y="266"/><use href="#m-use" x="51.39%" y="266"/><use href="#m-use" x="58.02%" y="266"/><use href="#m-canary" x="64.98%" y="266"/><use href="#m-canary" x="70.34%" y="266"/><use href="#m-canary" x="75.52%" y="266"/><use href="#m-canary" x="80.99%" y="266"/><use href="#m-use" x="87.74%" y="266"/><line class="ln ln--critical" x1="1%" x2="92.36%" y1="294" y2="294" stroke-width="2.6"/><use href="#m-use" x="1%" y="294"/><use href="#m-use" x="33.97%" y="294"/><use href="#m-use" x="46.49%" y="294"/><use href="#m-use" x="53.5%" y="294"/><use href="#m-use" x="61.46%" y="294"/><use href="#m-canary" x="67.99%" y="294"/><use href="#m-canary" x="75.37%" y="294"/><use href="#m-canary" x="82.16%" y="294"/><use href="#m-canary" x="87.08%" y="294"/><use href="#m-use" x="92.36%" y="294"/><line class="ln ln--critical" x1="1%" x2="90.43%" y1="322" y2="322" stroke-width="2.6"/><use href="#m-use" x="1%" y="322"/><use href="#m-use" x="32.6%" y="322"/><use href="#m-use" x="42.15%" y="322"/><use href="#m-use" x="50.41%" y="322"/><use href="#m-use" x="60.77%" y="322"/><use href="#m-canary" x="68.15%" y="322"/><use href="#m-canary" x="72.99%" y="322"/><use href="#m-canary" x="77.7%" y="322"/><use href="#m-canary" x="84.23%" y="322"/><use href="#m-use" x="90.43%" y="322"/><line class="ln ln--medium" x1="1%" x2="88.31%" y1="350" y2="350" stroke-width="1.5" stroke-dasharray="4.5 2.5"/><use href="#m-use" x="1%" y="350"/><use href="#m-use" x="37.57%" y="350"/><use href="#m-use" x="47.95%" y="350"/><use href="#m-use" x="54.68%" y="350"/><use href="#m-use" x="63.05%" y="350"/><use href="#m-canary" x="69.6%" y="350"/><use href="#m-canary" x="75.4%" y="350"/><use href="#m-canary" x="81.95%" y="350"/><use href="#m-canary" x="88.31%" y="350"/><line class="ln ln--high" x1="1%" x2="86.28%" y1="378" y2="378" stroke-width="2.1" stroke-dasharray="9.1 3.1 2 3.1"/><use href="#m-use" x="1%" y="378"/><use href="#m-use" x="28.28%" y="378"/><use href="#m-use" x="42.7%" y="378"/><use href="#m-use" x="50.13%" y="378"/><use href="#m-use" x="60.12%" y="378"/><use href="#m-canary" x="68.15%" y="378"/><use href="#m-canary" x="73.83%" y="378"/><use href="#m-canary" x="80.84%" y="378"/><use href="#m-canary" x="86.28%" y="378"/><line class="ln ln--high" x1="1%" x2="85.12%" y1="406" y2="406" stroke-width="2.1" stroke-dasharray="9.1 3.1 2 3.1"/><use href="#m-use" x="1%" y="406"/><use href="#m-use" x="27.4%" y="406"/><use href="#m-use" x="44.83%" y="406"/><use href="#m-use" x="50.28%" y="406"/><use href="#m-use" x="58.9%" y="406"/><use href="#m-canary" x="66.69%" y="406"/><use href="#m-canary" x="73.01%" y="406"/><use href="#m-canary" x="79.82%" y="406"/><use href="#m-canary" x="85.12%" y="406"/><line class="ln ln--high" x1="1%" x2="82.68%" y1="434" y2="434" stroke-width="2.1" stroke-dasharray="9.1 3.1 2 3.1"/><use href="#m-use" x="1%" y="434"/><use href="#m-use" x="21.89%" y="434"/><use href="#m-use" x="35.86%" y="434"/><use href="#m-use" x="47.78%" y="434"/><use href="#m-use" x="52.94%" y="434"/><use href="#m-canary" x="61.64%" y="434"/><use href="#m-canary" x="69.03%" y="434"/><use href="#m-canary" x="74.28%" y="434"/><use href="#m-canary" x="82.68%" y="434"/><line class="ln ln--medium" x1="1%" x2="85.6%" y1="462" y2="462" stroke-width="1.5"/><use href="#m-use" x="1%" y="462"/><use href="#m-use" x="22.46%" y="462"/><use href="#m-use" x="37.64%" y="462"/><use href="#m-use" x="50.16%" y="462"/><use href="#m-use" x="59.64%" y="462"/><use href="#m-canary" x="66.42%" y="462"/><use href="#m-canary" x="71.57%" y="462"/><use href="#m-canary" x="78.47%" y="462"/><use href="#m-canary" x="85.6%" y="462"/></svg></div>
+        <ul class="route__reads" aria-label="How each visit reads"><li>Possible AI agent</li><li>Possible AI agent</li><li>Possible AI agent</li><li>Possible AI agent</li><li>Automated</li><li>Automated</li><li>Inconclusive</li><li>Inconclusive</li><li>Inconclusive</li><li>Automated</li><li>Inconclusive</li><li>Inconclusive</li><li>Automated</li><li>Possible AI agent</li><li>Possible AI agent</li><li>Possible AI agent</li><li>Inconclusive</li></ul>
+      </div>
+      <figcaption>One row per visit, each starting at its own first step. The top row is the visit above. Only the shared steps are drawn, on one compressed time scale.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band field" id="field" aria-labelledby="field-title">
+  <div class="page">
+    <div class="intro">
+      <h2 id="field-title">And it was one visit of 125</h2>
+      <p>The demo fills a week on four decoys. Each upright is one visit, joining the decoys it touched. Heavy red is critical.</p>
+    </div>
+  </div>
+  <figure class="week" aria-label="Seven days of visits on four decoys. 125 visits: 18 critical, 42 high.">
+    <div class="lanes">
+      <div class="lane"><p><strong>AI and web</strong><span>demo-http</span></p></div>
+      <div class="lane"><p><strong>MCP workspace</strong><span>demo-mcp</span></p></div>
+      <div class="lane"><p><strong>SSH</strong><span>demo-ssh</span></p></div>
+      <div class="lane"><p><strong>TCP</strong><span>demo-tcp</span></p></div>
+    </div>
+    <div class="plot"><svg class="field__svg" width="100%" height="441" aria-hidden="true" focusable="false"><line class="day" x1="14.29%" x2="14.29%" y1="0" y2="441"/><line class="day" x1="28.57%" x2="28.57%" y1="0" y2="441"/><line class="day" x1="42.86%" x2="42.86%" y1="0" y2="441"/><line class="day" x1="57.14%" x2="57.14%" y1="0" y2="441"/><line class="day" x1="71.43%" x2="71.43%" y1="0" y2="441"/><line class="day" x1="85.71%" x2="85.71%" y1="0" y2="441"/><line class="stem stem--quiet" x1="2.81%" x2="2.81%" y1="69" y2="180"/><use href="#m-canary" x="2.81%" y="69"/><use href="#m-canary" x="2.81%" y="180"/><use href="#m-use" x="4.21%" y="58.4"/><use href="#m-link" x="6.25%" y="26.6"/><use href="#m-link" x="7.45%" y="16"/><line class="stem stem--medium" x1="7.97%" x2="7.97%" y1="69" y2="180"/><use href="#m-canary" x="7.97%" y="69"/><use href="#m-canary" x="7.97%" y="180"/><use href="#m-use" x="9.59%" y="37.2"/><line class="stem stem--quiet" x1="10.19%" x2="10.19%" y1="69" y2="180"/><use href="#m-canary" x="10.19%" y="69"/><use href="#m-canary" x="10.19%" y="180"/><line class="stem stem--quiet" x1="10.85%" x2="10.85%" y1="16" y2="127"/><use href="#m-canary" x="10.85%" y="16"/><use href="#m-canary" x="10.85%" y="127"/><use href="#m-link" x="11.33%" y="26.6"/><use href="#m-link" x="12.4%" y="69"/><line class="stem stem--quiet" x1="12.81%" x2="12.81%" y1="16" y2="349"/><use href="#m-canary" x="12.81%" y="16"/><use href="#m-canary" x="12.81%" y="127"/><use href="#m-canary" x="12.81%" y="349"/><use href="#m-use" x="14%" y="37.2"/><line class="stem stem--quiet" x1="18.86%" x2="18.86%" y1="90.2" y2="201.2"/><use href="#m-canary" x="18.86%" y="90.2"/><use href="#m-canary" x="18.86%" y="201.2"/><use href="#m-use" x="19.43%" y="37.2"/><use href="#m-link" x="19.95%" y="26.6"/><use href="#m-use" x="21.47%" y="26.6"/><line class="stem stem--quiet" x1="28.22%" x2="28.22%" y1="37.2" y2="148.2"/><use href="#m-canary" x="28.22%" y="37.2"/><use href="#m-canary" x="28.22%" y="148.2"/><line class="stem stem--quiet" x1="28.8%" x2="28.8%" y1="79.6" y2="190.6"/><use href="#m-canary" x="28.8%" y="79.6"/><use href="#m-canary" x="28.8%" y="190.6"/><line class="stem stem--quiet" x1="31.98%" x2="31.98%" y1="16" y2="349"/><use href="#m-link" x="31.98%" y="16"/><use href="#m-link" x="31.98%" y="349"/><use href="#m-use" x="35.38%" y="26.6"/><line class="stem stem--quiet" x1="37.03%" x2="37.03%" y1="79.6" y2="190.6"/><use href="#m-canary" x="37.03%" y="79.6"/><use href="#m-canary" x="37.03%" y="190.6"/><use href="#m-link" x="37.32%" y="37.2"/><use href="#m-link" x="37.5%" y="69"/><line class="stem stem--quiet" x1="37.71%" x2="37.71%" y1="16" y2="127"/><use href="#m-canary" x="37.71%" y="16"/><use href="#m-canary" x="37.71%" y="127"/><line class="stem stem--quiet" x1="38.84%" x2="38.84%" y1="69" y2="402"/><use href="#m-canary" x="38.84%" y="69"/><use href="#m-canary" x="38.84%" y="180"/><use href="#m-canary" x="38.84%" y="402"/><line class="stem stem--quiet" x1="44.99%" x2="44.99%" y1="58.4" y2="169.4"/><use href="#m-canary" x="44.99%" y="58.4"/><use href="#m-canary" x="44.99%" y="169.4"/><use href="#m-link" x="46.15%" y="79.6"/><line class="stem stem--quiet" x1="47.7%" x2="47.7%" y1="90.2" y2="201.2"/><use href="#m-canary" x="47.7%" y="90.2"/><use href="#m-canary" x="47.7%" y="201.2"/><line class="stem stem--quiet" x1="49.6%" x2="49.6%" y1="69" y2="180"/><use href="#m-canary" x="49.6%" y="69"/><use href="#m-canary" x="49.6%" y="180"/><line class="stem stem--quiet" x1="53.21%" x2="53.21%" y1="58.4" y2="391.4"/><use href="#m-link" x="53.21%" y="58.4"/><use href="#m-link" x="53.21%" y="391.4"/><line class="stem stem--quiet" x1="53.22%" x2="53.22%" y1="90.2" y2="201.2"/><use href="#m-canary" x="53.22%" y="90.2"/><use href="#m-canary" x="53.22%" y="201.2"/><line class="stem stem--quiet" x1="54.06%" x2="54.06%" y1="16" y2="349"/><use href="#m-canary" x="54.06%" y="16"/><use href="#m-canary" x="54.06%" y="127"/><use href="#m-canary" x="54.06%" y="349"/><line class="stem stem--quiet" x1="54.23%" x2="54.23%" y1="79.6" y2="412.6"/><use href="#m-canary" x="54.23%" y="79.6"/><use href="#m-canary" x="54.23%" y="190.6"/><use href="#m-canary" x="54.23%" y="412.6"/><line class="stem stem--quiet" x1="55.16%" x2="55.16%" y1="16" y2="127"/><use href="#m-canary" x="55.16%" y="16"/><use href="#m-canary" x="55.16%" y="127"/><line class="stem stem--quiet" x1="55.21%" x2="55.21%" y1="90.2" y2="423.2"/><use href="#m-canary" x="55.21%" y="90.2"/><use href="#m-canary" x="55.21%" y="201.2"/><use href="#m-canary" x="55.21%" y="423.2"/><line class="stem stem--quiet" x1="57.55%" x2="57.55%" y1="26.6" y2="137.6"/><use href="#m-canary" x="57.55%" y="26.6"/><use href="#m-canary" x="57.55%" y="137.6"/><line class="stem stem--quiet" x1="57.64%" x2="57.64%" y1="37.2" y2="148.2"/><use href="#m-canary" x="57.64%" y="37.2"/><use href="#m-canary" x="57.64%" y="148.2"/><line class="stem stem--quiet" x1="58.42%" x2="58.42%" y1="58.4" y2="169.4"/><use href="#m-canary" x="58.42%" y="58.4"/><use href="#m-canary" x="58.42%" y="169.4"/><line class="stem stem--quiet" x1="59.33%" x2="59.33%" y1="37.2" y2="148.2"/><use href="#m-canary" x="59.33%" y="37.2"/><use href="#m-canary" x="59.33%" y="148.2"/><use href="#m-use" x="59.7%" y="58.4"/><line class="stem stem--quiet" x1="62.51%" x2="62.51%" y1="26.6" y2="359.6"/><use href="#m-canary" x="62.51%" y="26.6"/><use href="#m-canary" x="62.51%" y="137.6"/><use href="#m-canary" x="62.51%" y="359.6"/><line class="stem stem--quiet" x1="63.64%" x2="63.64%" y1="90.2" y2="201.2"/><use href="#m-canary" x="63.64%" y="90.2"/><use href="#m-canary" x="63.64%" y="201.2"/><line class="stem stem--quiet" x1="63.77%" x2="63.77%" y1="58.4" y2="391.4"/><use href="#m-canary" x="63.77%" y="58.4"/><use href="#m-canary" x="63.77%" y="169.4"/><use href="#m-canary" x="63.77%" y="391.4"/><line class="stem stem--quiet" x1="63.85%" x2="63.85%" y1="79.6" y2="412.6"/><use href="#m-canary" x="63.85%" y="79.6"/><use href="#m-canary" x="63.85%" y="190.6"/><use href="#m-canary" x="63.85%" y="412.6"/><line class="stem stem--quiet" x1="64.4%" x2="64.4%" y1="47.8" y2="380.8"/><use href="#m-canary" x="64.4%" y="47.8"/><use href="#m-canary" x="64.4%" y="158.8"/><use href="#m-canary" x="64.4%" y="380.8"/><line class="stem stem--quiet" x1="65.88%" x2="65.88%" y1="58.4" y2="169.4"/><use href="#m-canary" x="65.88%" y="58.4"/><use href="#m-canary" x="65.88%" y="169.4"/><line class="stem stem--quiet" x1="68.27%" x2="68.27%" y1="69" y2="180"/><use href="#m-canary" x="68.27%" y="69"/><use href="#m-canary" x="68.27%" y="180"/><line class="stem stem--quiet" x1="71.3%" x2="71.3%" y1="79.6" y2="412.6"/><use href="#m-canary" x="71.3%" y="79.6"/><use href="#m-canary" x="71.3%" y="190.6"/><use href="#m-canary" x="71.3%" y="412.6"/><use href="#m-use" x="72.68%" y="37.2"/><use href="#m-link" x="72.85%" y="79.6"/><use href="#m-link" x="73.46%" y="26.6"/><line class="stem stem--medium" x1="80.08%" x2="80.08%" y1="58.4" y2="169.4"/><use href="#m-canary" x="80.08%" y="58.4"/><use href="#m-canary" x="80.08%" y="169.4"/><line class="stem stem--quiet" x1="81.26%" x2="81.26%" y1="79.6" y2="190.6"/><use href="#m-canary" x="81.26%" y="79.6"/><use href="#m-canary" x="81.26%" y="190.6"/><line class="stem stem--quiet" x1="82.71%" x2="82.71%" y1="16" y2="349"/><use href="#m-canary" x="82.71%" y="16"/><use href="#m-canary" x="82.71%" y="127"/><use href="#m-canary" x="82.71%" y="349"/><use href="#m-use" x="82.96%" y="90.2"/><line class="stem stem--quiet" x1="83.01%" x2="83.01%" y1="79.6" y2="412.6"/><use href="#m-link" x="83.01%" y="79.6"/><use href="#m-link" x="83.01%" y="412.6"/><line class="stem stem--quiet" x1="86.69%" x2="86.69%" y1="16" y2="349"/><use href="#m-canary" x="86.69%" y="16"/><use href="#m-canary" x="86.69%" y="127"/><use href="#m-canary" x="86.69%" y="349"/><line class="stem stem--quiet" x1="87.61%" x2="87.61%" y1="58.4" y2="169.4"/><use href="#m-canary" x="87.61%" y="58.4"/><use href="#m-canary" x="87.61%" y="169.4"/><line class="stem stem--quiet" x1="88.4%" x2="88.4%" y1="69" y2="180"/><use href="#m-canary" x="88.4%" y="69"/><use href="#m-canary" x="88.4%" y="180"/><line class="stem stem--quiet" x1="90.96%" x2="90.96%" y1="79.6" y2="190.6"/><use href="#m-canary" x="90.96%" y="79.6"/><use href="#m-canary" x="90.96%" y="190.6"/><line class="stem stem--quiet" x1="92.24%" x2="92.24%" y1="16" y2="349"/><use href="#m-link" x="92.24%" y="16"/><use href="#m-link" x="92.24%" y="349"/><line class="stem stem--quiet" x1="95.36%" x2="95.36%" y1="69" y2="402"/><use href="#m-canary" x="95.36%" y="69"/><use href="#m-canary" x="95.36%" y="180"/><use href="#m-canary" x="95.36%" y="402"/><line class="stem stem--quiet" x1="96.28%" x2="96.28%" y1="37.2" y2="370.2"/><use href="#m-canary" x="96.28%" y="37.2"/><use href="#m-canary" x="96.28%" y="148.2"/><use href="#m-canary" x="96.28%" y="370.2"/><use href="#m-link" x="97.16%" y="26.6"/><line class="stem stem--quiet" x1="98.17%" x2="98.17%" y1="90.2" y2="423.2"/><use href="#m-canary" x="98.17%" y="90.2"/><use href="#m-canary" x="98.17%" y="201.2"/><use href="#m-canary" x="98.17%" y="423.2"/><line class="stem stem--high" x1="0.07%" x2="0.07%" y1="69" y2="291"/><use href="#m-link" x="0.07%" y="69"/><use href="#m-link" x="0.07%" y="291"/><line class="stem stem--high" x1="0.45%" x2="0.45%" y1="16" y2="238"/><use href="#m-link" x="0.45%" y="16"/><use href="#m-link" x="0.45%" y="238"/><line class="stem stem--high" x1="0.48%" x2="0.48%" y1="90.2" y2="312.2"/><use href="#m-link" x="0.48%" y="90.2"/><use href="#m-link" x="0.48%" y="312.2"/><line class="stem stem--high" x1="7.11%" x2="7.11%" y1="37.2" y2="259.2"/><use href="#m-link" x="7.11%" y="37.2"/><use href="#m-link" x="7.11%" y="259.2"/><line class="stem stem--high" x1="8.62%" x2="8.62%" y1="79.6" y2="301.6"/><use href="#m-link" x="8.62%" y="79.6"/><use href="#m-link" x="8.62%" y="301.6"/><line class="stem stem--high" x1="9.18%" x2="9.18%" y1="16" y2="349"/><use href="#m-link" x="9.18%" y="16"/><use href="#m-link" x="9.18%" y="349"/><line class="stem stem--high" x1="10.43%" x2="10.43%" y1="79.6" y2="412.6"/><use href="#m-link" x="10.43%" y="79.6"/><use href="#m-link" x="10.43%" y="412.6"/><line class="stem stem--high" x1="11.18%" x2="11.18%" y1="37.2" y2="259.2"/><use href="#m-link" x="11.18%" y="37.2"/><use href="#m-link" x="11.18%" y="259.2"/><line class="stem stem--high" x1="15.18%" x2="15.18%" y1="37.2" y2="259.2"/><use href="#m-link" x="15.18%" y="37.2"/><use href="#m-link" x="15.18%" y="259.2"/><use href="#m-link" x="19.53%" y="47.8"/><line class="stem stem--high" x1="20.1%" x2="20.1%" y1="90.2" y2="312.2"/><use href="#m-link" x="20.1%" y="90.2"/><use href="#m-link" x="20.1%" y="312.2"/><use href="#m-link" x="20.81%" y="79.6"/><line class="stem stem--high" x1="23.93%" x2="23.93%" y1="90.2" y2="201.2"/><use href="#m-canary" x="23.93%" y="90.2"/><use href="#m-canary" x="23.93%" y="201.2"/><line class="stem stem--high" x1="24.89%" x2="24.89%" y1="79.6" y2="412.6"/><use href="#m-link" x="24.89%" y="79.6"/><use href="#m-link" x="24.89%" y="301.6"/><use href="#m-link" x="24.89%" y="412.6"/><line class="stem stem--high" x1="29.3%" x2="29.3%" y1="58.4" y2="391.4"/><use href="#m-link" x="29.3%" y="58.4"/><use href="#m-link" x="29.3%" y="391.4"/><line class="stem stem--high" x1="29.99%" x2="29.99%" y1="90.2" y2="201.2"/><use href="#m-canary" x="29.99%" y="90.2"/><use href="#m-canary" x="29.99%" y="201.2"/><use href="#m-link" x="32.23%" y="58.4"/><line class="stem stem--high" x1="34.45%" x2="34.45%" y1="58.4" y2="391.4"/><use href="#m-link" x="34.45%" y="58.4"/><use href="#m-link" x="34.45%" y="391.4"/><line class="stem stem--high" x1="34.53%" x2="34.53%" y1="37.2" y2="259.2"/><use href="#m-link" x="34.53%" y="37.2"/><use href="#m-link" x="34.53%" y="259.2"/><line class="stem stem--high" x1="38.11%" x2="38.11%" y1="90.2" y2="312.2"/><use href="#m-link" x="38.11%" y="90.2"/><use href="#m-link" x="38.11%" y="312.2"/><line class="stem stem--high" x1="38.76%" x2="38.76%" y1="37.2" y2="259.2"/><use href="#m-link" x="38.76%" y="37.2"/><use href="#m-link" x="38.76%" y="259.2"/><line class="stem stem--high" x1="41.77%" x2="41.77%" y1="69" y2="291"/><use href="#m-link" x="41.77%" y="69"/><use href="#m-link" x="41.77%" y="291"/><line class="stem stem--high" x1="45.43%" x2="45.43%" y1="37.2" y2="259.2"/><use href="#m-link" x="45.43%" y="37.2"/><use href="#m-link" x="45.43%" y="259.2"/><line class="stem stem--high" x1="45.49%" x2="45.49%" y1="16" y2="349"/><use href="#m-link" x="45.49%" y="16"/><use href="#m-link" x="45.49%" y="349"/><use href="#m-link" x="47.84%" y="16"/><line class="stem stem--high" x1="49.22%" x2="49.22%" y1="79.6" y2="301.6"/><use href="#m-link" x="49.22%" y="79.6"/><use href="#m-link" x="49.22%" y="301.6"/><line class="stem stem--high" x1="55.5%" x2="55.5%" y1="69" y2="291"/><use href="#m-link" x="55.5%" y="69"/><use href="#m-link" x="55.5%" y="291"/><line class="stem stem--high" x1="58.93%" x2="58.93%" y1="47.8" y2="269.8"/><use href="#m-link" x="58.93%" y="47.8"/><use href="#m-link" x="58.93%" y="269.8"/><line class="stem stem--high" x1="59.59%" x2="59.59%" y1="79.6" y2="412.6"/><use href="#m-link" x="59.59%" y="79.6"/><use href="#m-link" x="59.59%" y="412.6"/><line class="stem stem--high" x1="64.36%" x2="64.36%" y1="16" y2="127"/><use href="#m-canary" x="64.36%" y="16"/><use href="#m-canary" x="64.36%" y="127"/><line class="stem stem--high" x1="67.33%" x2="67.33%" y1="26.6" y2="248.6"/><use href="#m-link" x="67.33%" y="26.6"/><use href="#m-link" x="67.33%" y="248.6"/><line class="stem stem--high" x1="68.18%" x2="68.18%" y1="37.2" y2="370.2"/><use href="#m-link" x="68.18%" y="37.2"/><use href="#m-link" x="68.18%" y="259.2"/><use href="#m-link" x="68.18%" y="370.2"/><use href="#m-link" x="69.96%" y="79.6"/><line class="stem stem--high" x1="71.26%" x2="71.26%" y1="69" y2="402"/><use href="#m-link" x="71.26%" y="69"/><use href="#m-link" x="71.26%" y="402"/><use href="#m-link" x="74.55%" y="79.6"/><line class="stem stem--high" x1="75.85%" x2="75.85%" y1="26.6" y2="248.6"/><use href="#m-link" x="75.85%" y="26.6"/><use href="#m-link" x="75.85%" y="248.6"/><line class="stem stem--high" x1="76.04%" x2="76.04%" y1="58.4" y2="391.4"/><use href="#m-link" x="76.04%" y="58.4"/><use href="#m-link" x="76.04%" y="391.4"/><line class="stem stem--high" x1="82.19%" x2="82.19%" y1="37.2" y2="259.2"/><use href="#m-link" x="82.19%" y="37.2"/><use href="#m-link" x="82.19%" y="259.2"/><line class="stem stem--high" x1="84.04%" x2="84.04%" y1="37.2" y2="370.2"/><use href="#m-link" x="84.04%" y="37.2"/><use href="#m-link" x="84.04%" y="370.2"/><line class="stem stem--high" x1="88.18%" x2="88.18%" y1="37.2" y2="370.2"/><use href="#m-link" x="88.18%" y="37.2"/><use href="#m-link" x="88.18%" y="370.2"/><line class="stem stem--high" x1="95.67%" x2="95.67%" y1="58.4" y2="391.4"/><use href="#m-link" x="95.67%" y="58.4"/><use href="#m-link" x="95.67%" y="391.4"/><line class="stem stem--high" x1="97.81%" x2="97.81%" y1="69" y2="291"/><use href="#m-link" x="97.81%" y="69"/><use href="#m-link" x="97.81%" y="291"/><line class="stem stem--critical" x1="0.49%" x2="0.49%" y1="79.6" y2="190.6"/><use href="#m-canary" x="0.49%" y="79.6"/><use href="#m-canary" x="0.49%" y="190.6"/><line class="stem stem--critical" x1="1.03%" x2="1.03%" y1="58.4" y2="169.4"/><use href="#m-canary" x="1.03%" y="58.4"/><use href="#m-canary" x="1.03%" y="169.4"/><line class="stem stem--critical" x1="4.92%" x2="4.92%" y1="47.8" y2="158.8"/><use href="#m-canary" x="4.92%" y="47.8"/><use href="#m-canary" x="4.92%" y="158.8"/><line class="stem stem--critical" x1="9.36%" x2="9.36%" y1="90.2" y2="201.2"/><use href="#m-canary" x="9.36%" y="90.2"/><use href="#m-canary" x="9.36%" y="201.2"/><line class="stem stem--critical" x1="10.89%" x2="10.89%" y1="47.8" y2="158.8"/><use href="#m-canary" x="10.89%" y="47.8"/><use href="#m-canary" x="10.89%" y="158.8"/><line class="stem stem--critical" x1="14.42%" x2="14.42%" y1="58.4" y2="391.4"/><use href="#m-link" x="14.42%" y="58.4"/><use href="#m-link" x="14.42%" y="280.4"/><use href="#m-link" x="14.42%" y="391.4"/><line class="stem stem--critical" x1="16.82%" x2="16.82%" y1="79.6" y2="412.6"/><use href="#m-link" x="16.82%" y="79.6"/><use href="#m-link" x="16.82%" y="301.6"/><use href="#m-link" x="16.82%" y="412.6"/><line class="stem stem--critical" x1="19.53%" x2="19.53%" y1="69" y2="402"/><use href="#m-link" x="19.53%" y="69"/><use href="#m-link" x="19.53%" y="291"/><use href="#m-link" x="19.53%" y="402"/><line class="stem stem--critical" x1="19.92%" x2="19.92%" y1="58.4" y2="391.4"/><use href="#m-link" x="19.92%" y="58.4"/><use href="#m-link" x="19.92%" y="280.4"/><use href="#m-link" x="19.92%" y="391.4"/><line class="stem stem--critical" x1="40.56%" x2="40.56%" y1="47.8" y2="158.8"/><use href="#m-canary" x="40.56%" y="47.8"/><use href="#m-canary" x="40.56%" y="158.8"/><line class="stem stem--critical" x1="42.36%" x2="42.36%" y1="16" y2="127"/><use href="#m-canary" x="42.36%" y="16"/><use href="#m-canary" x="42.36%" y="127"/><line class="stem stem--critical" x1="50.07%" x2="50.07%" y1="47.8" y2="158.8"/><use href="#m-canary" x="50.07%" y="47.8"/><use href="#m-canary" x="50.07%" y="158.8"/><line class="stem stem--critical" x1="54.85%" x2="54.85%" y1="58.4" y2="391.4"/><use href="#m-link" x="54.85%" y="58.4"/><use href="#m-link" x="54.85%" y="280.4"/><use href="#m-link" x="54.85%" y="391.4"/><line class="stem stem--critical" x1="59.8%" x2="59.8%" y1="90.2" y2="201.2"/><use href="#m-canary" x="59.8%" y="90.2"/><use href="#m-canary" x="59.8%" y="201.2"/><line class="stem stem--critical" x1="84.62%" x2="84.62%" y1="58.4" y2="169.4"/><use href="#m-canary" x="84.62%" y="58.4"/><use href="#m-canary" x="84.62%" y="169.4"/><line class="stem stem--critical" x1="87.96%" x2="87.96%" y1="90.2" y2="423.2"/><use href="#m-link" x="87.96%" y="90.2"/><use href="#m-link" x="87.96%" y="312.2"/><use href="#m-link" x="87.96%" y="423.2"/><line class="stem stem--critical" x1="94.36%" x2="94.36%" y1="47.8" y2="158.8"/><use href="#m-canary" x="94.36%" y="47.8"/><use href="#m-canary" x="94.36%" y="158.8"/><g class="me"><line class="stem stem--critical" x1="15.69%" x2="15.69%" y1="90.2" y2="201.2"/><use href="#m-canary" x="15.69%" y="90.2"/><use href="#m-canary" x="15.69%" y="201.2"/></g></svg><p class="week__me">This visit</p></div>
+    <figcaption class="week__axis"><span>7 days ago</span><span>now</span></figcaption>
+  </figure>
+  <div class="page">
+    <p class="next">What you do with it is up to you. Open an investigation from a visit or a campaign, assign it, and keep notes. Export the evidence as a Markdown report, or the indicators as STIX 2.1, CSV or text.</p>
+  </div>
+</section>
+
+<section class="band" id="never" aria-labelledby="never-title">
+  <div class="page never">
+    <h2 id="never-title">What it never does</h2>
+    <dl>
+      <div><dt>Run what a visitor sends</dt><dd>Requests, passwords and tool calls are only ever data. They cannot reach a shell, choose a file or change the configuration.</dd></div>
+      <div><dt>Give a visitor anything real</dt><dd>Files and keys are invented, and the SSH decoy opens no shell. Replies are fixed text, unless you choose to connect a model.</dd></div>
+      <div><dt>Touch your systems</dt><dd>Recommendations are proposals that nothing applies. A rule’s action reaches only the decoy’s own connection.</dd></div>
+      <div><dt>Call home</dt><dd>It listens on 127.0.0.1 and works offline. Webhooks and forwarding stay off until you turn them on.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="band run" id="run" aria-labelledby="run-title">
+  <div class="page run__in">
+    <div class="run__text">
+      <h2 id="run-title">Open this visit on your machine</h2>
+      <p>You need Git and Go 1.27.4. Click a command to select it.</p>
+    </div>
+    <ol class="cmds">
+      <li><h3>Build it</h3>
+        <code class="cmd">git clone https://github.com/metaforismo/AegisMesh &amp;&amp; cd AegisMesh</code>
+        <code class="cmd">make build</code></li>
+      <li><h3>Start the demo</h3>
+        <code class="cmd">./bin/aegismesh demo --console --seed small</code>
+        <p>It prints a local address and a token, once. Sign in, open Visitors, then Sessions, choose 7d and enter <code>203.0.113.226</code> as the source. This visit is the critical one. <span class="nowrap">Ctrl-C</span> stops the demo and deletes everything it wrote.</p></li>
+      <li><h3>Set out your own decoys</h3>
+        <code class="cmd">./bin/aegismesh init --profile ai-decoy --dir ./ai-lab</code>
+        <code class="cmd">./bin/aegismesh run --config ai-lab/mesh.yaml</code>
+        <p>Two AI services and an MCP workspace on 127.0.0.1, with fresh fake keys. One takes port 11434, so stop Ollama first if you run it. Add <code>--dry-run</code> to check the setup without recording anything.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" id="limits" aria-labelledby="limits-title">
+  <div class="page limits">
+    <div>
+      <h2 id="limits-title">Know this before you start</h2>
+      <p>What has been checked, and what has not, is written down in the <a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/verification.md">verification ledger</a>.</p>
+    </div>
+    <dl>
+      <dt>It is early</dt><dd>v0.2.0 is the last tagged version, with no claim that it is ready for production. This page shows the main branch, which is newer.</dd>
+      <dt>You build it yourself</dt><dd>There is no published binary or container image yet.</dd>
+      <dt>Events are observations</dt><dd>A detection is not an incident, and a reading is not an identity. Someone still has to decide.</dd>
+      <dt>Some parts are experimental</dt><dd>Fleet inventory, evidence forwarding, single sign-on and tenants. Without them, it is one node.</dd>
+      <dt>Kubernetes is unproven</dt><dd>There is a Helm chart, but it has not been verified on a real cluster.</dd>
+      <dt>The console is checked in Chromium only</dt><dd>Other browsers may work. Nobody has tested them.</dd>
+    </dl>
+  </div>
+</section>
 </main>
 
-<footer class="foot" aria-labelledby="foot-h">
-  <div class="wrap">
-    <div class="foot__cta">
-      <h2 id="foot-h">See what reaches your decoys, and keep the proof.</h2>
-      <div class="hero__cta">
-        <a class="btn btn--primary" href="#start">Try the demo</a>
-        <a class="btn btn--ghost" href="https://github.com/metaforismo/AegisMesh">Read the source</a>
-      </div>
-    </div>
-    <div class="foot__cols">
-      <div class="foot__brand">
-        <a class="brand" href="#top" aria-label="AegisMesh, back to the top"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="mark__net" d="M12 2.75 21.25 12 12 21.25 2.75 12z"/><path class="mark__links" d="M7.4 7.4l2.4 2.4M16.6 16.6l-2.4-2.4M16.6 7.4l-2.4 2.4M7.4 16.6l2.4-2.4"/><path class="mark__lure" d="M12 9.6 14.4 12 12 14.4 9.6 12z"/></svg><span>AegisMesh</span></a>
-        <p>Deception and evidence for defenders. Apache-2.0, self-hosted, no paid tier and no hosted service.</p>
-      </div>
-      <nav class="foot__nav" aria-label="Footer">
-        <div>
-          <h3>Product</h3>
-          <ul>
-            <li><a href="#decoys">Decoys</a></li>
-            <li><a href="#console">Console</a></li>
-            <li><a href="#evidence">Evidence</a></li>
-            <li><a href="#limits">Limits</a></li>
-          </ul>
-        </div>
-        <div>
-          <h3>Docs</h3>
-          <ul>
-            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/cli.md">CLI reference</a></li>
-            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/ai-threat-detection.md">AI observations</a></li>
-            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/mcp-environments.md">MCP workspaces</a></li>
-            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/architecture/console-api.md">Console API</a></li>
-          </ul>
-        </div>
-        <div>
-          <h3>Project</h3>
-          <ul>
-            <li><a href="https://github.com/metaforismo/AegisMesh">Source on GitHub</a></li>
-            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/THREAT-MODEL.md">Threat model</a></li>
-            <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/CHANGELOG.md">Changelog</a></li>
-            <li><a href="design-system.html">Design system</a></li>
-          </ul>
-        </div>
-      </nav>
-    </div>
-    <p class="foot__legal"><span>No scripts, web fonts or trackers on this page. Screens show synthetic data.</span> <a href="CREDITS.md">Credits</a></p>
+<footer class="foot">
+  <div class="page foot__in">
+    <p><strong>AegisMesh</strong> is open source under Apache-2.0. No paid tier, no hosted service.</p>
+    <ul>
+      <li><a href="https://github.com/metaforismo/AegisMesh">Source</a></li>
+      <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/cli.md">Commands</a></li>
+      <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/configuration.md">Configuration</a></li>
+      <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/docs/THREAT-MODEL.md">Threat model</a></li>
+      <li><a href="https://github.com/metaforismo/AegisMesh/blob/master/CHANGELOG.md">Changelog</a></li>
+      <li><a href="design-system.html">Design system</a></li>
+      <li><a href="CREDITS.md">Credits</a></li>
+    </ul>
   </div>
 </footer>
 </body>
