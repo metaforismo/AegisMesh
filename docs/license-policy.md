@@ -152,19 +152,23 @@ versions are unchanged. `make license-check` scans the entire resolved module
 graph, including test-only packages; current execution evidence is recorded in
 verification.md. No third-party source was copied or adapted into the repository.
 
-## Landing page assets review (2026-11-23, revised 2026-11-30)
+## Landing page assets review (2026-11-23, revised 2026-12-22)
 
 The static landing page (`site/index.html`, not hosted and not embedded in the
-binary) loads no third-party file. On 2026-11-23 it vendored four MIT stylesheets
-from the tasteskill design kit; the 2026-11-30 rebuild removed them (and their
-NOTICE entry): the page now loads the console's own `tokens.css` and its own
-`site/assets/landing/landing.css`, both Apache-2.0 project files.
+binary) loads only project files and, from the project's own copy, the two B612
+font files reviewed below; nothing from another host. It loads the console's
+`tokens.css` and `base.css` and its own `site/assets/landing/landing.css`, all
+Apache-2.0 project files. Its drawings are inline SVG made from the synthetic
+history of `aegismesh demo --console --seed small`, and its one console capture
+shows that history. Product names appear as plain text. Sources are listed in
+[`site/CREDITS.md`](../site/CREDITS.md).
 
-Declined for the same page: OFL web fonts (not an allowed licence above; see the
-typeface review below for the one font that is used), stock photographs (Unsplash and CC licences are not allowed above) and
-third-party logos. The page uses screenshots
-of the console's own development mock with synthetic data, and product names as
-plain text.
+On 2026-11-23 the page vendored four MIT stylesheets from the tasteskill design
+kit; the 2026-11-30 rebuild removed them and their NOTICE entry.
+
+Declined for the same page: OFL web fonts (not an allowed licence above), stock
+photographs (Unsplash and CC licences are not allowed above) and third-party
+logos.
 
 ## Typeface review (2026-12-21)
 
