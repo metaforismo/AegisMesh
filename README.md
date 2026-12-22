@@ -38,7 +38,7 @@ with the checks recorded in the verification ledger and carry the limits stated 
 
 ## Five-minute demo
 
-Requires Go 1.27.4. Local gates, CI, releases, and the container builder use
+Requires Go 1.27.5. Local gates, CI, releases, and the container builder use
 the same security-patched toolchain; local tools derive it from `go.mod`.
 
 ```bash

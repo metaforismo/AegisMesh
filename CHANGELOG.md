@@ -205,6 +205,9 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
   the index or the scan limit holds only partly, including in the digest's
   Markdown.
 - Console: the correlation engine is no longer counted or drawn as a decoy.
+- Go 1.27.5: fixes five standard-library vulnerabilities that `govulncheck`
+  reports as reachable (GO-2026-7037, -7038, -7049, -7051 and -7052, in
+  `net/http` and `encoding/json`). Toolchain and builder image only.
 - Console: a right-to-left override in evidence is drawn as a token
   instead of applied (it made `txt.exe` read `exe.txt`); evidence is
   bidi-isolated; a long account name no longer widens the top bar.
