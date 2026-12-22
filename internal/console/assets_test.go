@@ -1,8 +1,12 @@
 package console_test
 
 import (
+	"bytes"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/metaforismo/aegismesh/internal/console"
 )
@@ -104,5 +108,35 @@ func TestStaticManifestAndHeaders(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A host without a mime.types entry for .woff2 must still serve fonts as
+// fonts (the browser refuses anything else under nosniff), and never spend a
+// second compression on them.
+func TestFontAssetsAreServedAsFontsAndNotCompressed(t *testing.T) {
+	font := bytes.Repeat([]byte("wOF2 synthetic "), 200) // compressible on purpose
+	h := newConsoleHarness(t, func(opts *console.Options) {
+		opts.UI = fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}, "assets/fonts/a.woff2": {Data: font}}
+	})
+	request, err := http.NewRequest("GET", h.base+"/assets/fonts/a.woff2", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Accept-Encoding", "gzip")
+	response, err := h.client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := response.Header.Get("Content-Type"); response.StatusCode != 200 || got != "font/woff2" {
+		t.Fatalf("status %d, Content-Type %q, want font/woff2", response.StatusCode, got)
+	}
+	if got := response.Header.Get("Content-Encoding"); got != "" || !bytes.Equal(body, font) {
+		t.Fatalf("font re-encoded: Content-Encoding %q, %d bytes of %d", got, len(body), len(font))
 	}
 }

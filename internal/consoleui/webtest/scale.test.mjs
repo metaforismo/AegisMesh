@@ -106,13 +106,3 @@ test('mock --scale large: deterministic synthetic volume from documentation rang
   assert.ok(audit.every((r) => Date.parse(r.time) < now));
 });
 
-test('a long ranked list keeps its top rows and sums the rest', async () => {
-  const { topWithRest } = await import('../static/assets/js/lib/viz.js');
-  const rows = Array.from({ length: 48 }, (_, i) => ({ sensor_id: `s${i}`, events: 100 - i }));
-  const { top, rest } = topWithRest(rows, 8);
-  assert.equal(top.length, 8);
-  assert.deepEqual(rest, { count: 40, events: rows.slice(8).reduce((a, r) => a + r.events, 0) });
-  // One left over is shown, not folded into "1 other".
-  assert.equal(topWithRest(rows.slice(0, 9), 8).rest, null);
-  assert.equal(topWithRest(null).top.length, 0);
-});

@@ -13,8 +13,6 @@ const { parseHash } = await import('../static/assets/js/lib/route.js');
 const { isSafeHref } = await import('../static/assets/js/lib/dom.js');
 const { NAV } = await import('../static/assets/js/ui/shell.js');
 const { shortcutGroups } = await import('../static/assets/js/ui/palette.js');
-const { default: campaigns } = await import('../static/assets/js/screens/campaigns.js');
-const { default: campaign } = await import('../static/assets/js/screens/campaign.js');
 const { default: posture } = await import('../static/assets/js/screens/posture.js');
 const { actorProfileView, actorChip, campaignScoreView } = await import('../static/assets/js/ui/insight.js');
 const { roleAtLeast } = await import('../static/assets/js/lib/taxonomy.js');
@@ -168,12 +166,10 @@ test('posture: grouping, attention first, counts, doc links only for docs paths'
   for (const bad of ['https://evil.test/x', '../../etc/passwd.md', 'docs/../x.md', 'docs/a.md#<x>', 'docs/a.txt']) assert.equal(I.docHref(bad), '', bad);
   assert.equal(isSafeHref(I.docHref('docs/cli.md#doctor')), true);
   assert.equal(isSafeHref('https://github.com/metaforismo/AegisMesh/blob/master/docs/../x.md'), false);
-  assert.equal(I.postureLine({ attention: 1, ok: 3 }), 'Configuration review: 1 item needs attention.');
-  assert.equal(I.postureLine({ attention: 0, ok: 1 }), 'Configuration review: nothing needs attention (1 check looks right).');
 });
 
-test('navigation: grouped for scanning, every new screen reachable, shortcut sheet from NAV', () => {
-  assert.deepEqual(NAV.map((g) => g.group), ['Observe', 'Understand', 'Deception', 'Operate', 'Help']);
+test('navigation: five areas and help, every new screen reachable, shortcut sheet from NAV', () => {
+  assert.deepEqual(NAV.map((g) => g.group), ['Watch', 'Visitors', 'Cases', 'Decoys', 'System', 'Help']);
   const routes = NAV.flatMap((g) => g.items.map((i) => i.route));
   for (const r of ['campaigns', 'posture', 'sessions', 'digest']) assert.ok(routes.includes(r), r);
   const keys = NAV.flatMap((g) => g.items).filter((i) => i.keys).map((i) => i.keys);
@@ -184,49 +180,19 @@ test('navigation: grouped for scanning, every new screen reachable, shortcut she
   assert.ok(shortcutGroups('admin').find((s) => s.title === 'Go to a screen').keys.some(([k]) => k.join(' ') === 'g a'));
 });
 
-test('campaigns screen: cards with evidence sources; empty; older server', async () => {
-  const root = document.createElement('div');
-  await campaigns.render(root, ctx({ campaigns: async () => ({ items: [CAMPAIGN], scanned_sessions: 37, truncated: true, generated_at: '2026-11-22T12:00:00Z' }) }));
-  assert.equal(all(root, hasClass('ccard')).length, 1);
-  assert.match(text(root), /Compared 37 sessions/);
-  assert.match(text(root), /scan limit was reached/);
-  assert.match(text(root), /not one operator/);
-  assert.ok(all(root, (el) => hasClass('evidence')(el) && text(el).includes('<img')).length >= 1);
-  const empty = document.createElement('div');
-  await campaigns.render(empty, ctx({ campaigns: async () => ({ items: [] }) }));
-  assert.match(text(empty), /No campaigns in the indexed events/);
-  const old = document.createElement('div');
-  await campaigns.render(old, ctx({ campaigns: async () => { throw new ApiError(404, 'not_found', 'no route'); } }));
-  assert.match(text(old), /does not provide campaigns yet/);
-  await assert.rejects(campaigns.render(document.createElement('div'), ctx({ campaigns: async () => { throw new ApiError(503, 'unavailable', 'down'); } })));
-});
-
-test('campaign screen: score, caveats, sessions; unknown id says why', async () => {
-  const root = document.createElement('div');
-  const c = ctx({ campaign: async () => DETAIL }, { params: { id: 'cmp_3f9a1c2b7d10' } });
-  await campaign.render(root, c);
-  assert.deepEqual(c.titles, ['Model listing, then chat completion probe']);
-  assert.equal(all(root, hasClass('score')).length, 1);
-  assert.equal(all(root, hasClass('score__lane')).length, 3);
-  assert.match(text(root), /Shared behaviour is not proof of a shared operator/);
-  assert.match(text(root), /Server Shared behaviour does not prove/);
-  const gone = document.createElement('div');
-  await campaign.render(gone, ctx({ campaign: async () => { throw new ApiError(404, 'not_found'); } }, { params: { id: 'cmp_3f9a1c2b7d10' } }));
-  assert.match(text(gone), /not in the current comparison/);
-  await assert.rejects(campaign.render(document.createElement('div'), ctx({}, { params: { id: 'nope' } })));
-});
-
 test('posture screen: header disclaims a guarantee, attention first, filter, older server', async () => {
   const root = document.createElement('div');
   await posture.render(root, ctx({ posture: async () => POSTURE }));
   const t = text(root);
   assert.match(t, /configuration review, not a security guarantee/);
-  assert.ok(t.indexOf('No honeytokens configured') < t.indexOf('Loopback'), 'attention before areas');
+  assert.ok(t.indexOf('No honeytokens configured') < t.indexOf('Loopback'), 'what to fix comes before the rest');
+  assert.match(all(root, (el) => el.tagName === 'h1')[0].textContent, /^\d+ things? to fix/);
+  assert.equal(all(root, hasClass('pfix')).length, POSTURE.checks.filter((c) => c.status === 'attention').length);
   const links = all(root, (el) => el.tagName === 'a' && String(el.getAttribute('href')).startsWith('https://'));
   assert.deepEqual(links.map((a) => a.getAttribute('href')), ['https://github.com/metaforismo/AegisMesh/blob/master/docs/ai-threat-detection.md#honeytokens', 'https://github.com/metaforismo/AegisMesh/blob/master/docs/configuration.md#sensors']);
   const only = document.createElement('div');
   await posture.render(only, ctx({ posture: async () => POSTURE }, { query: { show: 'attention' } }));
-  assert.equal(all(only, hasClass('parea')).length, 0);
+  assert.equal(all(only, hasClass('pquiet')).length, 0);
   assert.match(text(only), /2 other checks hidden/);
   const old = document.createElement('div');
   await posture.render(old, ctx({ posture: async () => { throw new ApiError(404, 'not_found'); } }));

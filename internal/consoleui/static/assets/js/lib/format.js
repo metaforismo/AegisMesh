@@ -269,3 +269,33 @@ export function bidiRuns(value) {
   if (text) runs.push({ text });
   return runs;
 }
+
+// The text of an event, split by who wrote it: { t: 'text' | 'ev', v }.
+// Only an event classified as a correlation signal carries text written by
+// one of the console's own rules; every other summary is what a visitor
+// sent. A signal can still quote its source or a path, so there anything
+// that is not a plain word stays evidence, and so does the source key.
+const PLAIN_WORD = /^[("“‘]?[A-Za-z0-9]+(?:[-’'][A-Za-z0-9]+)*[)"”’.,;:]*$/;
+export function summaryRuns(ev, max = 0) {
+  const full = String(ev?.summary ?? '');
+  const text = max > 0 ? truncate(full, max) : full;
+  if (ev?.classification !== 'correlation_signal') return text ? [{ t: 'ev', v: text }] : [];
+  const source = typeof ev.source === 'string' && ev.source.trim() ? ev.source : '';
+  const runs = [];
+  const add = (t, v) => {
+    const last = runs[runs.length - 1];
+    if (!v) return;
+    if (last?.t === t) last.v += v; else runs.push({ t, v });
+  };
+  const words = (part) => {
+    for (const w of part.split(/( +)/)) {
+      if (/^ *$/.test(w)) add('text', w);
+      else add(/^[·…,.;:()]+$/.test(w) || (w.length <= 40 && PLAIN_WORD.test(w.replace(/…$/, ''))) ? 'text' : 'ev', w);
+    }
+  };
+  (source ? text.split(source) : [text]).forEach((part, i) => {
+    if (i) add('ev', source);
+    words(part);
+  });
+  return runs;
+}

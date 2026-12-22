@@ -42,6 +42,13 @@ test('sessions: documented shape, bounds and the scripted stories', async () => 
     assert.match(s.id, /^[0-9a-f]{32}$/);
     assert.deepEqual(Object.keys(s.cadence).sort(), ['events_per_minute', 'median_gap_ms', 'min_gap_ms', 'p90_gap_ms', 'regularity']);
   }
+  // Signals are written by the engine as if it were a sensor, as the runtime
+  // does (internal/runtime/correlate.go), here and in the overview.
+  const signalled = body.sessions.filter((s) => s.classification_counts.correlation_signal);
+  assert.ok(signalled.length > 3);
+  for (const s of signalled) assert.ok(s.sensors.includes('correlate') && s.sensor_kinds.includes('correlation'));
+  const ov = await (await get(c, '/overview?window=24h')).json();
+  assert.equal(ov.by_sensor.find((s) => s.sensor_id === 'correlate').kind, 'correlation');
   const by = (src) => body.sessions.find((s) => s.source === src);
   const llm = by('203.0.113.66');
   assert.equal(llm.automation.assessment, 'consistent_with_automation');

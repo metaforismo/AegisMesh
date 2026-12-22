@@ -50,7 +50,7 @@ export default {
             body: (() => {
               const b = h('button', { class: 'btn', type: 'button' }, icon('guide', { size: 'sm' }), 'Take the short tour again');
               b.addEventListener('click', () => import('../ui/tour.js').then((m) => { m.resetTour(); ctx.navigate('#/overview'); }));
-              return h('div', { class: 'stack' }, h('p', { class: 'guide__body' }, 'A short walk over the Overview and the shell: the situation brief, the counts, sessions, search and this guide. It never blocks the page; Esc ends it.'), b);
+              return h('div', { class: 'stack' }, h('p', { class: 'guide__body' }, 'A short walk over the field, the areas and search. It never blocks the page; Esc ends it.'), b);
             })(),
           }),
           panel({

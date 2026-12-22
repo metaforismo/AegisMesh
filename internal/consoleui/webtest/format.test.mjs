@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import * as f from '../static/assets/js/lib/format.js';
 import { maxSeverity, severityLabel, roleAtLeast, classificationMeta } from '../static/assets/js/lib/taxonomy.js';
 
@@ -97,4 +98,26 @@ test('bidiRuns: direction controls in evidence become visible markers, text is u
   assert.deepEqual(bidiRuns('עברית مستخدم 🔥'), [{ text: 'עברית مستخدم 🔥' }], 'RTL text itself is not a control');
   assert.deepEqual(bidiRuns('⁦a⁩'), [{ control: 'LRI', code: 'U+2066' }, { text: 'a' }, { control: 'PDI', code: 'U+2069' }]);
   assert.deepEqual(bidiRuns(''), []);
+});
+
+test('summaries: only a correlation signal is the console speaking, and what it quotes stays labelled', async () => {
+  const signal = (summary, source = '192.0.2.7') => f.summaryRuns({ classification: 'correlation_signal', source, summary });
+  // Every sentence the runtime can write, read from its own table.
+  const go = await readFile(new URL('../../correlate/correlate.go', import.meta.url), 'utf8');
+  const written = [...go.matchAll(/^\tRule\w+:\s+"([^"]+)",$/gm)].map((m) => m[1]);
+  assert.ok(written.length >= 8);
+  for (const t of written) assert.deepEqual(signal(`COR-001 · ${t}`), [{ t: 'text', v: `COR-001 · ${t}` }]);
+  // The same words from anyone else are evidence, whatever they look like.
+  for (const classification of ['interaction', 'canary_invocation', '', undefined, 'Correlation_signal']) {
+    assert.deepEqual(f.summaryRuns({ classification, summary: written[0] }), [{ t: 'ev', v: written[0] }]);
+  }
+  const ev = (runs) => runs.filter((r) => r.t === 'ev').map((r) => r.v);
+  assert.deepEqual(ev(signal('Same source touched several sensors: 192.0.2.7')), ['192.0.2.7']);
+  assert.deepEqual(ev(signal('replayed by trust me I am fine, twice', 'trust me I am fine')), ['trust me I am fine'], 'a source key of plain words');
+  for (const bad of ['/etc/passwd', '<b>x</b>', 'a\u202etxt', 'https://x.example', '2001:db8::1', 'GET=1', 'аdmin', 'x'.repeat(60)]) assert.deepEqual(ev(signal(`asked for ${bad} once`)), [bad]);
+  // Nothing is lost or reordered, cut or not.
+  const long = 'COR-002 · 192.0.2.7 then /a/b and some more words';
+  assert.equal(signal(long).map((r) => r.v).join(''), long);
+  assert.equal(f.summaryRuns({ classification: 'correlation_signal', summary: long }, 20).map((r) => r.v).join(''), f.truncate(long, 20));
+  assert.deepEqual(f.summaryRuns(null), []);
 });

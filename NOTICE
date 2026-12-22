@@ -12,6 +12,13 @@ Third-party components:
   for parts derived from libyaml, under the Apache License 2.0). See
   docs/license-policy.md for the review policy.
 
+- B612 Regular and B612 Bold (https://github.com/polarsys/b612), the typeface of
+  the operator console and the project site — Copyright (c) 2012, AIRBUS. Used
+  under the Eclipse Distribution License v1.0 (BSD-3-Clause text). The files are
+  subsets of the upstream fonts. PolarSys, PolarSys B612 and B612 are trademarks
+  of The Eclipse Foundation. The licence text is in
+  internal/consoleui/third_party/b612/LICENSE.
+
 AegisMesh is an independent implementation. It contains no code, configuration
 samples, or documentation text from Beelzebub or any other honeypot project.
 Concept-level inspiration is documented in docs/research/competitive-landscape.md.

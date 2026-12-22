@@ -148,9 +148,9 @@ test('identical recommendations read as one card with a count and all evidence',
 });
 
 test('seeded events say they are synthetic; observed ones do not', async () => {
-  const { eventTable } = await import('../static/assets/js/screens/shared.js');
+  const { eventLog } = await import('../static/assets/js/ui/eventlog.js');
   const ev = (o) => ({ id: 'a'.repeat(32), time: '2026-11-26T10:00:00Z', sensor: { id: 'web', kind: 'http' }, classification: 'interaction', source: '192.0.2.1', summary: 'GET /', severity: '', rule_ids: [], ...o });
-  const el = eventTable([ev({ synthetic: true }), ev({ id: 'b'.repeat(32) }), ev({ id: 'c'.repeat(32), synthetic: 'yes' })], { caption: 'x' });
+  const { el } = eventLog([ev({ synthetic: true }), ev({ id: 'b'.repeat(32) }), ev({ id: 'c'.repeat(32), synthetic: 'yes' })]);
   const chips = el.querySelectorAll((n) => /chip--synthetic/.test(n.getAttribute?.('class') || ''));
   assert.equal(chips.length, 1, 'only a literal true marks a row');
   assert.equal(chips[0].textContent, 'Synthetic');

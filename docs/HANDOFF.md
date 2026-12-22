@@ -56,9 +56,9 @@ Added since the original v0.2 plan (all merged):
 - **Operator console (#74, #75, #78, #81).** Disabled-by-default, authenticated
   API (ADR-0017, `architecture/console-api.md`): token roles, Host/Origin/CSRF
   protections, SSE, investigations, hash-chained audit, `console token`,
-  `console hash` and `demo --console`. The embedded UI, design system and static
-  landing page (`site/`, not published) are served only when `console.enabled` is
-  true. Polish added elevation, icons, sparklines, an event drawer, a command
+  `console hash` and `demo --console`. The embedded UI is served only when
+  `console.enabled` is true; the design-system reference and static landing page
+  under `site/` are not embedded and not published. Polish added elevation, icons, sparklines, an event drawer, a command
   palette, motion rules, evidence origin, SSO sign-in and tenant switching.
 - **Fleet inventory, experimental (#76).** ADR-0018,
   `architecture/fleet-protocol.md`: `identity` owns a private fixed seed,
@@ -142,8 +142,8 @@ authorization and threat models.
 - Tenants are logical isolation only: one process, OS user, data directory and
   encryption recipient. Do not describe them as a security boundary against a
   compromised host or process.
-- The UI has no build step and no third-party code, and renders evidence as text
-  only.
+- The UI has no build step and no third-party code (two reviewed B612 font files
+  are its only third-party files), and renders evidence as text only.
 - Derived correlation signals append directly to storage and never re-enter
   `Bus.Submit`; they do not currently reach webhooks or extensions (they do reach
   the opt-in forwarding queue). Adding webhook/extension delivery is new egress
