@@ -1,70 +1,147 @@
-import { h, clear, mount } from '../lib/dom.js';
-import { formatCount, formatBytes, formatDuration, formatDateTime } from '../lib/format.js';
-import { pageHead, panel, kv, badge, timeEl, labelFor } from '../ui/components.js';
-import { historyBanner } from './shared.js';
+// Node: is it healthy, and is anything being lost on the way?
+//
+// The main drawing follows an event from the decoys to this console, one
+// lane per class the runtime keeps apart (ADR-0028): important events have a
+// reserved queue and are written even when the disk is low; ordinary ones
+// are the first to go. Each loss is printed where it happened.
 
-const HISTORY_BADGE = { complete: 'ok', truncated: 'warn', unavailable: 'warn' };
+import { h, mount } from '../lib/dom.js';
+import { href } from '../lib/route.js';
+import { formatCount, formatBytes, formatDuration } from '../lib/format.js';
+import { evidenceLoss } from '../lib/loss.js';
+import { plural } from '../lib/insight.js';
+import { pageHead, kv, timeEl, link } from '../ui/components.js';
+import { icon } from '../ui/icons.js';
+
+const DOC = 'https://github.com/metaforismo/AegisMesh/blob/master/docs/troubleshooting.md#evidence';
+
+// The one sentence an operator came for, worst first.
+export function nodeAnswer(n) {
+  const l = evidenceLoss(n);
+  const down = Math.max(0, (Number(n?.sensors?.wanted) || 0) - (Number(n?.sensors?.started) || 0));
+  if (l.diskLow) return { title: 'The disk is low, and ordinary events are being discarded', tone: 'warn' };
+  if (n?.storage?.healthy === false) return { title: 'Evidence storage reports a failure', tone: 'warn' };
+  if (l.important) return { title: `${plural(l.important, 'important event')} could not be kept`, tone: 'warn' };
+  if (down) return { title: `${plural(down, 'decoy')} did not start${l.total ? `, and ${plural(l.total, 'event')} could not be kept` : ', nothing lost by the others'}`, tone: 'warn' };
+  if (l.total) return { title: `Healthy now, but ${plural(l.total, 'event')} could not be kept`, tone: 'warn' };
+  if (n?.healthy === false) return { title: 'This node reports itself unhealthy', tone: 'warn' };
+  return { title: 'Healthy, and every event was kept', tone: 'ok' };
+}
+
+// ---- The way of an event -----------------------------------------------------
+
+function flowTable(n, failed) {
+  const l = evidenceLoss(n);
+  const idx = n.index || {};
+  const started = Number(n.sensors?.started) || 0;
+  const wanted = Number(n.sensors?.wanted) || 0;
+  const rows = l.split ? [
+    { name: 'Important', sub: 'canary, planted credential, high or critical', queue: l.important, disk: 0, cut: false },
+    { name: 'Ordinary', sub: 'everything else', queue: l.full, disk: l.shed, cut: l.diskLow },
+  ] : [{ name: 'All events', sub: 'this server does not tell them apart', queue: l.total, disk: 0, cut: l.diskLow }];
+  const span = rows.length > 1 ? rows.length : null;
+  const mark = (state) => h('span', { class: ['nflow__mark', `nflow__mark--${state}`], 'aria-hidden': 'true' });
+  const cell = (label, state, text, sub, extra = {}) => h('td', { class: ['nflow__cell', state === 'cut' ? 'is-cut' : '', ...(extra.cls || [])], 'data-label': label, rowspan: extra.rowspan || null },
+    mark(state), h('span', { class: 'nflow__text' }, h('strong', null, text), sub ? h('span', null, sub) : null));
+  const queueCell = (r) => (r.queue
+    ? cell('Queue', 'loss', `${formatCount(r.queue)} lost`, 'the queue was full')
+    : cell('Queue', 'ok', 'None lost', ''));
+  const diskCell = (r) => {
+    if (r.cut) return cell('Disk', 'cut', 'Discarded now', r.disk ? `${formatCount(r.disk)} so far` : 'the disk is low');
+    if (r.disk) return cell('Disk', 'loss', `${formatCount(r.disk)} discarded`, 'while the disk was low');
+    return n.storage?.healthy === false ? cell('Disk', 'loss', 'Write failure', 'reported by the store') : cell('Disk', 'ok', 'Written', '');
+  };
+  return h('table', { class: ['nflow', rows.length > 1 ? 'nflow--two' : ''] },
+    h('caption', { class: 'visually-hidden' }, 'What happened to events on their way from the decoys to this console, since the node started'),
+    h('thead', null, h('tr', null, ['Kind of event', 'Decoys', 'Queue', 'Disk', 'This console'].map((t, i) => h('th', { scope: 'col' }, i ? t : h('span', { class: 'visually-hidden' }, t))))),
+    h('tbody', null, rows.map((r, i) => h('tr', { class: r.cut ? 'is-cut' : null },
+      h('th', { scope: 'row', class: 'nflow__name' }, h('span', { class: 'nflow__kind' }, r.name), h('span', { class: 'nflow__sub' }, r.sub)),
+      i ? null : cell('Decoys', started < wanted ? 'loss' : 'ok', `${formatCount(started)} of ${formatCount(wanted)} running`, failed.length ? h('a', { href: href('sensors') }, `${failed.slice(0, 2).join(', ')}${failed.length > 2 ? ` and ${failed.length - 2} more` : ''} not running`) : '', { rowspan: span, cls: ['nflow__cell--from'] }),
+      queueCell(r), diskCell(r),
+      i ? null : cell('This console', 'ok', `${formatCount(idx.events)} readable`, `of ${formatCount(idx.capacity)} it can hold`, { rowspan: span, cls: ['nflow__cell--to', l.diskLow ? 'is-short' : ''] })))));
+}
+
+// What to do, only while there is something to do.
+function advice(n) {
+  const l = evidenceLoss(n);
+  if (l.state === 'none') return null;
+  const step = (...body) => h('li', null, body);
+  const steps = l.diskLow ? [
+    step('Free space on the disk that holds the data directory. Recording resumes by itself once there is 10% more than ', h('code', null, 'storage.min_free_bytes'), '.'),
+    step('Or keep less: set ', h('code', null, 'storage.retention.max_bytes'), ' or lower ', h('code', null, 'max_events'), ' in the config file, then restart.'),
+    step('What was discarded cannot be recovered. Read counts from this period as a minimum.'),
+  ] : [
+    l.important ? step('Important events have their own queue, so losing one means both were full: a sustained flood, or a disk that stopped answering.') : step('Ordinary events were lost when more arrived than could be written. Important ones have their own queue and were kept.'),
+    step('Look for the burst in the busiest hour, and consider per-source connection limits (', h('code', null, 'max_connections_per_source'), ').'),
+    step('What was lost cannot be recovered. The count starts again when the node restarts.'),
+  ];
+  return h('section', { class: ['area', 'node-advice'], 'aria-labelledby': 'node-advice-t' },
+    h('div', { class: 'area__head' }, h('h2', { id: 'node-advice-t' }, l.diskLow ? 'Stop the loss' : 'What this means'), h('a', { href: DOC }, 'Troubleshooting')),
+    h('ol', { class: 'node-advice__steps' }, steps));
+}
+
+const HISTORY = {
+  complete: 'Complete: everything on disk is readable here',
+  truncated: 'Newest events only; older ones stay on disk',
+  unavailable: 'Since process start only',
+};
 
 export default {
   title: 'Node',
   async render(root, ctx) {
-    const n = await ctx.api.node({ signal: ctx.signal });
+    const [n, sens] = await Promise.all([
+      ctx.api.node({ signal: ctx.signal }),
+      ctx.api.sensors ? ctx.api.sensors({ signal: ctx.signal }).catch(() => null) : null,
+    ]);
     const v = n.version || {};
     const st = n.storage || {};
     const idx = n.index || {};
-    const sensors = n.sensors || {};
     const con = n.console || {};
-    const dropped = Number(n.bus?.dropped_events) || 0;
-    const allStarted = Number(sensors.started) === Number(sensors.wanted);
+    const failed = (Array.isArray(sens?.sensors) ? sens.sensors : []).filter((s) => s?.state && s.state !== 'running').map((s) => String(s.id));
+    const answer = nodeAnswer(n);
+    const l = evidenceLoss(n);
+    const fill = h('span', { class: 'meter__fill' });
+    const share = Number(idx.capacity) > 0 ? Math.min(1, (Number(idx.events) || 0) / Number(idx.capacity)) : 0;
+    fill.style.transform = `scaleX(${share.toFixed(4)})`;
+    const keep = [st.retention?.max_events ? `${formatCount(st.retention.max_events)} events` : '', st.retention?.max_age_days ? plural(st.retention.max_age_days, 'day') : ''].filter(Boolean);
 
     mount(root,
       pageHead({
-        title: 'Node',
-        subtitle: 'Health of this AegisMesh instance. Other enrolled nodes appear on the experimental Fleet screen, as self-reported inventory.',
-        hint: 'Check that sensors started, the bus dropped nothing and the index still covers the history you need.',
-        actions: badge(n.healthy ? 'ok' : 'danger', n.healthy ? 'Healthy' : 'Unhealthy'),
+        title: answer.title,
+        lead: [`Running for ${formatDuration(n.uptime_seconds)}. `,
+          l.diskLow ? 'Canary, planted-credential and high-severity events are still kept.'
+            : l.important && l.ordinary ? `${plural(l.ordinary, 'ordinary event')} were lost too.`
+              : l.total ? 'Counts across the console leave the lost ones out.'
+                : 'Losses are counted from the start of the process.'],
+        about: [
+          ['How evidence is protected', 'The queue between the decoys and the disk is bounded, so a flood cannot exhaust the machine. Important events have a reserved part of it. When free space falls under storage.min_free_bytes, ordinary events are refused and important ones are still written.'],
+          ['Counts of lost events', 'They start at zero with the process, and say how many, not which.'],
+          ['This console', 'It reads a bounded copy in memory, not every event ever stored. The rest stays on disk: aegismesh inspect reads it.'],
+          idx.history === 'unavailable' ? ['Why history starts at process start', st.encrypted ? 'Evidence at rest is encrypted and the runtime holds no key to read it back.' : 'This hub also lists forwarded copies, which are indexed live only.'] : null,
+          ['Healthy', 'Every configured decoy started, the store can write, and the disk is above its limit.'],
+        ].filter(Boolean),
       }),
-      historyBanner(n),
-      h('div', { class: 'grid grid--2' },
-        panel({
-          title: 'Runtime',
-          body: kv([
-            ['Instance', h('code', null, n.instance || '—')],
-            ['Version', `${v.version || '—'} (${v.commit || 'unknown commit'}, ${v.go || 'go ?'})`],
-            ['Started', formatDateTime(n.started_at)],
-            ['Uptime', formatDuration(n.uptime_seconds)],
-            ['Sensors', h('span', { class: 'btn-row' }, `${formatCount(sensors.started)} of ${formatCount(sensors.wanted)} started`, badge(allStarted ? 'ok' : 'warn', allStarted ? 'All up' : 'Some not started'))],
-            ['Event bus drops', h('span', { class: 'btn-row' }, formatCount(dropped), dropped ? badge('warn', 'Events were dropped') : null)],
-          ]),
-        }),
-        panel({
-          title: 'Evidence storage',
-          body: kv([
-            // `healthy` is newer (round 5); older servers leave the row out.
-            typeof st.healthy === 'boolean' ? ['Health', badge(st.healthy ? 'ok' : 'warn', st.healthy ? 'Writable and consistent' : 'Needs attention')] : null,
-            ['Segments', formatCount(st.segments)],
-            ['Size on disk', formatBytes(st.bytes)],
-            ['Encrypted at rest', st.encrypted ? 'Yes' : 'No'],
-            ['Retention', `${st.retention?.max_events ? `${formatCount(st.retention.max_events)} events` : 'no event cap'} · ${st.retention?.max_age_days ? `${st.retention.max_age_days} days` : 'no age cap'}`],
-          ]),
-        }),
-        panel({
-          title: 'Console index',
-          meta: 'Bounded in-memory projection used by every console view',
-          body: kv([
-            ['Indexed events', `${formatCount(idx.events)} of ${formatCount(idx.capacity)} capacity`],
-            ['Oldest indexed', idx.oldest ? timeEl(idx.oldest) : ''],
-            ['History', badge(HISTORY_BADGE[idx.history] || 'neutral', labelFor(idx.history || 'unknown'))],
-          ]),
-        }),
-        panel({
-          title: 'Console listener',
-          body: kv([
-            ['Listen', h('code', null, con.listen || '—')],
-            ['TLS', con.tls ? 'Enabled' : 'Off (loopback only)'],
-            ['Session lifetime', formatDuration(con.session_ttl_seconds)],
-            ['Your session expires', timeEl(ctx.session?.expires_at)],
-          ]),
-        })));
+      flowTable(n, failed),
+      advice(n),
+      h('div', { class: 'band node-facts' },
+        h('section', { class: 'band__col' }, h('h2', null, 'On disk'), kv([
+          ['Size', `${formatBytes(st.bytes)} in ${plural(Number(st.segments) || 0, 'file')}`],
+          ['Kept for', keep.length ? `${keep.join(' or ')}, whichever comes first` : 'No limit set'],
+          ['Encrypted', st.encrypted ? 'Yes' : 'No'],
+          typeof st.healthy === 'boolean' ? ['Store', st.healthy ? 'Writable and consistent' : h('span', { class: 'is-warn' }, icon('warn', { size: 'sm' }), 'Reports a failure')] : null,
+        ])),
+        h('section', { class: 'band__col' }, h('h2', null, 'Readable here'), kv([
+          ['Events', h('span', { class: 'meter-line' }, `${formatCount(idx.events)} of ${formatCount(idx.capacity)}`, h('span', { class: 'meter', 'aria-hidden': 'true' }, fill))],
+          ['Oldest', idx.oldest ? timeEl(idx.oldest) : ''],
+          ['History', HISTORY[idx.history] || 'Not reported'],
+        ])),
+        h('section', { class: 'band__col' }, h('h2', null, 'This process'), kv([
+          ['Instance', h('code', null, n.instance || '—')],
+          ['Version', [`${v.version || '—'}, `, h('code', null, v.commit || 'unknown commit'), v.go ? `, ${v.go}` : '']],
+          ['Started', n.started_at ? timeEl(n.started_at) : ''],
+          ['Console', [h('code', null, con.listen || '—'), con.tls ? ' with TLS' : ' without TLS, loopback only']],
+          ['Sign-ins last', formatDuration(con.session_ttl_seconds)],
+          ctx.can?.('system.read') ? ['Components', link(href('settings', 'system'), 'Health of each part')] : null,
+        ]))));
   },
 };

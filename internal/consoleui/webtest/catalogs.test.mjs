@@ -11,6 +11,7 @@ globalThis.document = createFakeDocument();
 const C = await import('../static/assets/js/lib/catalogs.js');
 const { default: decoys } = await import('../static/assets/js/screens/decoys.js');
 const { default: honeytokens } = await import('../static/assets/js/screens/honeytokens.js');
+const { default: rules } = await import('../static/assets/js/screens/rules.js');
 const { default: digest, digestTitle } = await import('../static/assets/js/screens/digest.js');
 const { roleAtLeast } = await import('../static/assets/js/lib/taxonomy.js');
 
@@ -56,16 +57,15 @@ test('surface families: closed vocabulary with a shape each; unknown is "Other s
 test('decoys: summary, figures per kind, malformed fields never become numbers', () => {
   const s = C.decoySummary(DECOYS);
   assert.deepEqual(s, { decoys: 4, aiServices: 1, mcpEnvironments: 1, plantedIds: 2, events: 12, busiest: 8 });
-  assert.deepEqual(C.decoyFigures(DECOYS[0]).map((f) => [f.key, f.value]), [['tools', 5], ['files', 2]]);
-  assert.deepEqual(C.decoyFigures(DECOYS[1]).map((f) => [f.key, f.value]), [['rules', 9]]);
-  assert.deepEqual(C.decoyFigures(DECOYS[2]), []);
+  assert.equal(C.pretence(DECOYS[0]), 'An MCP workspace with 5 tools and 2 fake files');
+  assert.match(C.pretence(DECOYS[1]), /^Answers like .*, with 9 fixed replies$/);
+  assert.equal(C.pretence({ kind: 'ssh', surface_families: ['ssh'], rules: 'x' }), 'An SSH server');
+  assert.equal(C.pretence({ kind: '<b>', surface_families: ['__proto__'] }), 'A service');
   const odd = C.normalizeDecoy(DECOYS[3]);
   assert.equal(odd.rules, null);
   assert.equal(odd.events, 0);
   assert.equal(odd.lastActivity, '');
   assert.deepEqual(odd.honeytokenIds, []);
-  assert.equal(C.activityShare(4, 8), 0.5);
-  assert.equal(C.activityShare(4, 0), 0);
 });
 
 test('catalog bounds note states scan, history and forwarded exclusion', () => {
@@ -155,26 +155,41 @@ test('Markdown export fences every server string; controls and bidi removed', ()
   for (const line of md.split('\n')) assert.ok(!line.includes('<img') || line.includes('`'), 'hostile text only inside code spans');
 });
 
-test('decoys screen: one card per decoy, families as glyph plus word, links to events', async () => {
+const BUCKETS = Array.from({ length: 4 }, (_, i) => ({ start: new Date(Date.parse('2026-11-22T00:00:00Z') + i * 3600e3).toISOString(), interaction: i, canary_invocation: i === 2 ? 1 : 0, correlation_signal: 0 }));
+
+test('decoys screen: one lane per decoy, what each pretends to be, what came back, what is down', async () => {
   const root = document.createElement('main');
-  await decoys.render(root, ctx({ decoys: () => Promise.resolve({ decoys: DECOYS, bounds: BOUNDS }) }, { window: '7d' }));
+  const api = {
+    decoys: () => Promise.resolve({ decoys: [...DECOYS, { id: 'correlate', kind: 'correlation', events: 40 }], bounds: BOUNDS }),
+    overview: () => Promise.resolve({ buckets: BUCKETS, by_sensor: [{ sensor_id: 'ai-api', kind: 'http', events: 8, buckets: BUCKETS }] }),
+    sensors: () => Promise.resolve({ sensors: [{ id: 'ai-api', state: 'failed' }] }),
+    honeytokens: () => Promise.resolve({ honeytokens: TOKENS, bounds: BOUNDS }),
+  };
+  await decoys.render(root, ctx(api, { window: '7d' }));
   const text = root.textContent;
-  assert.match(text, /What attackers see, and what is real/);
+  const lanes = find(root, (e) => cls(e).includes('dlane'));
+  assert.equal(lanes.length, 4, 'the correlation engine is not a decoy');
+  assert.match(find(root, (e) => e.tagName === 'h1')[0].textContent, /decoys were touched in the last 7 days$/);
   assert.match(text, /No model runs/);
-  assert.equal(find(root, (e) => e.tagName === 'article' && cls(e).includes('decoy')).length, 4);
-  const fams = find(root, (e) => cls(e).includes('fam'));
-  assert.ok(fams.some((f) => cls(f).includes('fam--mcp') && /MCP environment/.test(f.textContent)));
-  assert.ok(fams.every((f) => f.textContent.trim().length > 0), 'every glyph has a word');
+  const ai = lanes.find((l) => /ai-api/.test(l.textContent));
+  assert.match(ai.textContent, /Answers like/);
+  assert.match(ai.textContent, /Failed to start/);
+  assert.match(ai.textContent, /decoy-keycame back/);
+  assert.equal(find(ai, (e) => cls(e).includes('dlane__canary')).length, 1, 'a diamond where a canary was touched');
   const links = find(root, (e) => e.tagName === 'a').map((a) => a.getAttribute('href'));
   assert.ok(links.some((l) => l.startsWith('#/events?sensor=ai-api&since=')));
   assert.ok(links.includes('#/honeytokens?t=decoy-key'));
   assert.match(text, /within the newest 11 indexed events/);
+  // Only the catalog is required.
+  const bare = document.createElement('main');
+  await decoys.render(bare, ctx({ decoys: () => Promise.resolve({ decoys: DECOYS, bounds: BOUNDS }), overview: () => Promise.reject(new Error('x')) }));
+  assert.equal(find(bare, (e) => cls(e).includes('dlane')).length, 4);
 });
 
 test('decoys screen: empty catalog explains how to scaffold', async () => {
   const root = document.createElement('main');
   await decoys.render(root, ctx({ decoys: () => Promise.resolve({ decoys: [], bounds: BOUNDS }) }));
-  assert.match(root.textContent, /No decoys in this catalog/);
+  assert.match(root.textContent, /No decoys configured/);
   assert.match(root.textContent, /aegismesh init --profile ai-decoy --dir \.\/ai-lab/);
 });
 
@@ -182,19 +197,41 @@ test('honeytokens screen: values never shown, sources stay evidence text, empty 
   const root = document.createElement('main');
   await honeytokens.render(root, ctx({ honeytokens: () => Promise.resolve({ honeytokens: TOKENS, bounds: BOUNDS }) }, { t: 'echo' }));
   assert.match(root.textContent, /Values are never shown/);
+  assert.match(find(root, (e) => e.tagName === 'h1')[0].textContent, /^2 of 3 tokens came back in the last 24 hours$/);
   const ev = find(root, (e) => cls(e).includes('evidence'));
   // Its right-to-left override is drawn as a labelled token, not applied.
   assert.ok(ev.some((e) => e.getAttribute('title') === HOSTILE && HOSTILE.replace('\u202e', 'RLO').startsWith(e.textContent.replace(/…$/, ''))), 'the hostile source stays text in an evidence span (full value in the peek)');
   assert.ok(find(root, (e) => cls(e).includes('evidence__ctl')).some((e) => e.textContent === 'RLO'), 'the bidi override is visible');
   assert.equal(find(root, (e) => e.tagName === 'img').length, 0);
-  const rows = find(root, (e) => e.tagName === 'tr' && e.getAttribute('data-token'));
+  const rows = find(root, (e) => e.getAttribute('data-token'));
   assert.deepEqual(rows.map((r) => r.getAttribute('data-token')), ['decoy-key', 'echo', 'unused']);
   assert.ok(cls(rows[1]).includes('is-focus'));
-  assert.match(root.textContent, /No planting detected/);
+  assert.match(rows[0].textContent, /Came back twice/);
+  assert.match(rows[2].textContent, /Not found inline.*Still waiting/);
   const empty = document.createElement('main');
   await honeytokens.render(empty, ctx({ honeytokens: () => Promise.resolve({ honeytokens: [], bounds: BOUNDS }) }));
   assert.match(empty.textContent, /aegismesh honeytoken new --kind credential --format openai --id planted-key/);
   assert.match(empty.textContent, /Never use a real credential/);
+});
+
+test('rules screen: fired, quiet and off apart; without counts it does not say which fired', async () => {
+  const RULES = [
+    { id: 'A-1', family: 'detection', title: 'Loud', severity: 'low', enabled: true, observe_only: true, description: 'a', guidance: 'look', frameworks: [] },
+    { id: 'B-2', family: 'detection', title: 'Silent', severity: 'high', enabled: true, observe_only: false },
+    { id: 'C-3', family: 'correlation', title: 'Off', severity: '', enabled: false, observe_only: true },
+  ];
+  const root = document.createElement('main');
+  await rules.render(root, ctx({ rules: async () => ({ rules: RULES }), overview: async () => ({ top_rules: [{ rule_id: 'A-1', events: 7 }] }) }));
+  assert.equal(find(root, (e) => e.tagName === 'h1')[0].textContent, '1 of 3 rules fired in the last 7 days');
+  const groups = find(root, (e) => e.tagName === 'section').map((g) => [g.getAttribute('aria-label'), find(g, (e) => e.getAttribute('data-rule')).map((r) => r.getAttribute('data-rule'))]);
+  assert.deepEqual(groups, [['Fired', ['A-1']], ['Quiet', ['B-2']], ['Switched off', ['C-3']]]);
+  assert.match(root.textContent, /not a claim of coverage or compliance/);
+  assert.match(root.textContent, /Observe only/);
+  const bare = document.createElement('main');
+  await rules.render(bare, ctx({ rules: async () => ({ rules: RULES }), overview: async () => { throw new Error('x'); } }));
+  assert.equal(find(bare, (e) => e.tagName === 'h1')[0].textContent, '2 of 3 rules are on');
+  assert.doesNotMatch(bare.textContent, /Quiet/);
+  assert.match(bare.textContent, /did not say which fired/);
 });
 
 test('digest: a window before that is not held in full is never compared with', () => {

@@ -11,6 +11,7 @@ import { setDefaultWindow } from '../lib/route.js';
 import { icon, brandMark } from './icons.js';
 import { parseDensity } from '../lib/viz.js';
 import { popoverOrigin } from '../lib/motion.js';
+import { lossNotice } from '../lib/loss.js';
 
 export { brandMark };
 
@@ -317,6 +318,17 @@ export function organizationText(v) {
   return Array.from(s).slice(0, 80).join('');
 }
 
+// The dismissed line about past losses, for this tab.
+const LOSS_KEY = 'aegismesh.loss-seen';
+function lossSeen(key) {
+  try {
+    if (key) globalThis.sessionStorage?.setItem(LOSS_KEY, key);
+    return globalThis.sessionStorage?.getItem(LOSS_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
 export function createShell({ session, meta, me = null, can = null, onLogout, onSearch, onShortcuts, onSwitchTenant, bell = null }) {
   // A rebuilt shell (sign-in, tenant switch) replaces the old controls.
   themeListeners.clear();
@@ -446,13 +458,37 @@ export function createShell({ session, meta, me = null, can = null, onLogout, on
     sub.before(notice);
   };
 
+  // Evidence being lost (GET /node): one line over every screen, because
+  // each count under it is then missing something. While the disk is low it
+  // cannot be dismissed; about the past it can, until the count grows.
+  let lossKey = '';
+  let lossLine = null;
+  const setNode = (node) => {
+    const l = lossNotice(node);
+    if ((l?.key || '') === lossKey) return;
+    lossKey = l?.key || '';
+    lossLine?.remove();
+    lossLine = null;
+    if (!l || (l.level !== 'now' && lossSeen() === l.key)) return;
+    const close = l.level === 'now' ? null : h('button', { class: ['btn', 'btn--ghost', 'btn--icon', 'btn--sm'], type: 'button', 'aria-label': 'Dismiss', title: 'Dismiss' }, icon('close', { size: 'sm' }));
+    lossLine = h('div', { class: ['loss-bar', `loss-bar--${l.level}`], role: 'status' },
+      icon('warn', { size: 'sm' }),
+      h('p', null, h('strong', null, l.title), ' ', h('span', null, l.detail)),
+      h('a', { href: '#/node' }, l.level === 'now' ? 'What to do' : 'Details'), close);
+    close?.addEventListener('click', () => { lossSeen(l.key); lossLine?.remove(); lossLine = null; });
+    // The Node page opens with the same thing at length.
+    lossLine.hidden = current === 'node';
+    sub.after(lossLine);
+  };
+
   return {
-    root, main, liveSlot, toolSlot, nav, setOrganization, showNotice,
+    root, main, liveSlot, toolSlot, nav, setOrganization, showNotice, setNode,
     setActive(routeName) {
       // A route change (palette, g-sequence, back) closes the top-bar menus.
       for (const m of menus) hideMenu(m);
       if (bell) hideMenu(bell.panel);
       current = routeName;
+      if (lossLine) lossLine.hidden = routeName === 'node';
       paintPages();
       // On phones the page row scrolls: keep the current page in view.
       if (here && pages.scrollWidth > pages.clientWidth) pages.scrollLeft = Math.max(0, here.offsetLeft - 24);

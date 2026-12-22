@@ -11,7 +11,7 @@ const { default: settings } = await import('../static/assets/js/screens/settings
 const { ApiError } = await import('../static/assets/js/lib/api.js');
 const { parseHash } = await import('../static/assets/js/lib/route.js');
 const { createPrefsStore, PREF_DEFAULTS } = await import('../static/assets/js/lib/prefs.js');
-const { ADMIN_SECTIONS } = await import('../static/assets/js/lib/settings.js');
+const { ADMIN_SECTIONS, PAGES, SECTION_IDS } = await import('../static/assets/js/lib/settings.js');
 
 const ME = {
   viewer: { id: 'cfg:vera', name: 'vera', kind: 'person', source: 'config', role: 'viewer', tenants: ['default'], tenant: 'default', auth_method: 'token', created_at: null, last_seen_at: '2026-11-23T20:00:00Z', capabilities: { manage_own_keys: false, administer: false } },
@@ -58,7 +58,7 @@ const navNames = (root) => root.querySelectorAll((el) => (el.getAttribute('class
 test('viewer: account sections only; an admin section answers "not permitted" without asking the server', async () => {
   const c = ctx('#/settings', { me: ME.viewer });
   const root = await render(c);
-  assert.deepEqual(navNames(root), ['Profile', 'Preferences', 'Sessions', 'API keys', 'Notifications']);
+  assert.deepEqual(navNames(root), ['Profile', 'Preferences', 'Sign-ins and keys']);
   assert.match(root.textContent, /What the viewer role can do/);
   const c2 = ctx('#/settings/accounts', { me: ME.viewer });
   const r2 = await render(c2);
@@ -68,12 +68,28 @@ test('viewer: account sections only; an admin section answers "not permitted" wi
 
 test('admin: administration listed; every admin page renders from the stubbed API', async () => {
   const root = await render(ctx('#/settings', { me: ME.admin }));
-  assert.deepEqual(navNames(root).slice(5), ADMIN_SECTIONS.map((s) => s.label));
+  assert.deepEqual(navNames(root), PAGES.map((p) => p.label));
+  // Merging pages loses no address: every section is on exactly one page.
+  assert.deepEqual(PAGES.flatMap((p) => p.sections).sort(), [...SECTION_IDS].sort());
   for (const s of ADMIN_SECTIONS) {
     const r = await render(ctx(`#/settings/${s.id}`, { me: ME.admin }));
     assert.ok(r.textContent.length > 0, s.id);
     assert.doesNotMatch(r.textContent, /cannot open this page/, s.id);
+    const here = r.querySelectorAll((el) => el.getAttribute('aria-current') === 'page' && /settings-nav/.test(el.getAttribute('class') || ''));
+    assert.ok(here.some((a) => a.getAttribute('href') === `#/settings/${s.id}`), `${s.id}: its own address is the current one`);
+    assert.ok(r.querySelectorAll((el) => el.getAttribute('id') === `set-${s.id}`).length === 1, `${s.id} is on the page`);
   }
+});
+
+test('a page of several sections shows only those the role may open, and one failing does not take the others down', async () => {
+  const me = { ...ME.admin, permissions: ['audit.export', 'keys.self', 'evidence.read'] };
+  const r = await render(ctx('#/settings/audit-export', { me }));
+  assert.match(r.textContent, /Export the audit trail/);
+  assert.equal(r.querySelectorAll((el) => el.getAttribute('id') === 'set-history').length, 0);
+  const c = ctx('#/settings/accounts', { me: ME.admin, api: { accounts: { items: [], limits: {} }, allSessions: new ApiError(500, 'internal', 'boom') } });
+  const both = await render(c);
+  assert.match(both.textContent, /No accounts yet/);
+  assert.match(both.textContent, /Try again/);
 });
 
 test('a server refusal (403) on an admin page is answered in place', async () => {
@@ -86,7 +102,7 @@ test('older server: profile falls back to the session; sessions and keys say the
   const root = await render(c);
   assert.match(root.textContent, /This server does not provide account management yet/);
   assert.match(root.textContent, /vera/);
-  assert.deepEqual(navNames(root), ['Profile', 'Preferences', 'Sessions', 'API keys', 'Notifications'], 'administration is not offered');
+  assert.deepEqual(navNames(root), ['Profile', 'Preferences', 'Sign-ins and keys'], 'administration is not offered');
   for (const id of ['sessions', 'keys', 'accounts', 'system']) {
     const r = await render(ctx(`#/settings/${id}`, { me: undefined, role: 'admin' }));
     assert.match(r.textContent, /does not provide account management yet/, id);
@@ -162,11 +178,11 @@ test('notifications: a toggle per kind with what it means, account security alwa
   assert.deepEqual(c.calls.find((x) => x[0] === 'putNotificationPrefs'), ['putNotificationPrefs', { kinds: { new_campaign: true } }]);
   const radios = root.querySelectorAll((el) => el.getAttribute('type') === 'radio' && el.getAttribute('name') === 'ntf-min-severity');
   assert.deepEqual(radios.map((r) => r.getAttribute('value')), ['info', 'medium', 'high', 'critical']);
-  assert.match(root.textContent, /Stored in this browser only/);
+  assert.match(root.textContent, /This browser only/);
 });
 
 test('notifications on an older server: said once, no controls', async () => {
   const root = await render(ctx('#/settings/notifications', { me: ME.viewer }));
   assert.match(root.textContent, /This server does not keep notifications yet/);
-  assert.equal(root.querySelectorAll((el) => el.tagName === 'input').length, 0);
+  assert.equal(root.querySelectorAll((el) => el.tagName === 'input' && (el.getAttribute('id') || '').startsWith('ntf-')).length, 0);
 });

@@ -9,6 +9,7 @@
 //     [--accept-evidence on|off] [--burst N] [--auth token|oidc|both] [--tenants a,b]
 //     [--round4 on|off] [--round5 on|off] [--fail-prefs] [--round6 on|off] [--settings-editing on|off]
 //     [--posture-acceptable on|off] [--scale normal|large] [--round8 on|off] [--worst on|off]
+//     [--loss none|disk|past|important|old]
 //
 // Loopback only. Synthetic data only: addresses come from the RFC 5737 /
 // RFC 3849 documentation ranges. Dev tokens (never valid anywhere else):
@@ -123,6 +124,23 @@ const argScale = process.argv.indexOf('--scale');
 const SCALE = argScale > 0 ? process.argv[argScale + 1] : (process.env.AEGISMESH_MOCK_SCALE || 'normal');
 if (!SCALES.includes(SCALE)) throw new Error(`--scale must be one of ${SCALES.join(', ')}`);
 const LARGE_SCALE = SCALE === 'large';
+
+// --loss: what GET /node says about evidence the node did not keep
+// (ADR-0028). disk: free space is low and ordinary events are being shed;
+// past: a full queue lost some earlier; important: high-value events were
+// lost too; old: a server without disk_low and dropped_by_class.
+const LOSSES = {
+  none: { low: 0, high_value: 0, low_shed: 0 }, disk: { low: 212, high_value: 0, low_shed: 4183 },
+  past: { low: 1240, high_value: 0, low_shed: 0 }, important: { low: 9120, high_value: 37, low_shed: 0 }, old: null,
+};
+const argLoss = process.argv.indexOf('--loss');
+const LOSS = argLoss > 0 ? process.argv[argLoss + 1] : (process.env.AEGISMESH_MOCK_LOSS || 'none');
+if (!Object.hasOwn(LOSSES, LOSS)) throw new Error(`--loss must be one of ${Object.keys(LOSSES).join(', ')}`);
+const lossFields = () => {
+  const by = LOSSES[LOSS];
+  if (!by) return { bus: { dropped_events: 310 }, storage: {} };
+  return { bus: { dropped_events: by.low + by.high_value + by.low_shed, dropped_by_class: by }, storage: { disk_low: LOSS === 'disk' } };
+};
 
 // ---- Deterministic synthetic data ------------------------------------------
 
@@ -759,7 +777,7 @@ function overview(t, w) {
     totals: totals(inWin), previous_totals: totals(prev), buckets,
     by_sensor: [...bySensor.values()].sort((a, b) => b.events - a.events),
     by_severity: bySev,
-    top_rules: [...ruleCounts].map(([rule_id, n2]) => ({ rule_id, title: RULE_BY_ID.get(rule_id)?.title || '', events: n2, severity: RULE_BY_ID.get(rule_id)?.severity || '' })).sort((a, b) => b.events - a.events || (a.rule_id < b.rule_id ? -1 : 1)).slice(0, 8),
+    top_rules: [...ruleCounts].map(([rule_id, n2]) => ({ rule_id, title: RULE_BY_ID.get(rule_id)?.title || '', events: n2, severity: RULE_BY_ID.get(rule_id)?.severity || '' })).sort((a, b) => b.events - a.events || (a.rule_id < b.rule_id ? -1 : 1)),
     top_sources: sourceSummaries(inWin).slice(0, 10),
     recent_signals: inWin.filter((e) => e.classification === 'correlation_signal').slice(0, 10).map(summaryOf),
     open_investigations: [...t.investigations.values()].filter((i) => i.status === 'open').length,
@@ -1496,8 +1514,10 @@ async function api(req, res, url) {
     return send(res, 200, {
       instance: 'node-dev-01', version: { version: '0.3.0-dev', commit: 'mock', go: 'go1.25' },
       started_at: new Date(now - 26 * 3600e3).toISOString().replace(/\.\d+Z$/, 'Z'), uptime_seconds: Math.floor((Date.now() - now) / 1000) + 26 * 3600,
-      healthy: true, sensors: { wanted: 4, started: 3 }, bus: { dropped_events: 0 },
-      storage: { healthy: true, segments: 3, bytes: 18_874_368, encrypted: false, retention: { max_events: 100000, max_age_days: 30 } },
+      // As the server computes it: every sensor up, storage healthy, disk not low.
+      healthy: LOSS !== 'disk' && [...SENSORS, ...AI_SENSORS].every((x) => x.state === 'running'),
+      sensors: { wanted: [...SENSORS, ...AI_SENSORS].length, started: [...SENSORS, ...AI_SENSORS].filter((x) => x.state === 'running').length }, bus: lossFields().bus,
+      storage: { healthy: true, ...lossFields().storage, segments: 3, bytes: 18_874_368, encrypted: false, retention: { max_events: 100000, max_age_days: 30 } },
       // Accepting hubs report history "unavailable": forwarded copies are live-only.
       index: { events: events.length, capacity: 50000, oldest: events[events.length - 1].time, history: T.fleet.accepting ? 'unavailable' : 'complete' },
       console: { listen: `${HOST}:${PORT}`, tls: false, session_ttl_seconds: SESSION_TTL },
@@ -1818,7 +1838,9 @@ async function serveStatic(req, res, url) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
   const host = req.headers.host || '';
-  if (host !== `${HOST}:${PORT}` && host !== `localhost:${PORT}`) return fail(res, 'invalid_argument', 'host mismatch'); // 421 in production
+  // Any name under .localhost too: it resolves here and has its own cookies,
+  // so several mocks can be signed in to at once.
+  if (host !== `${HOST}:${PORT}` && !new RegExp(`^([a-z0-9-]+\\.)?localhost:${PORT}$`).test(host || '')) return fail(res, 'invalid_argument', 'host mismatch'); // 421 in production
   try {
     if (url.pathname.startsWith('/api/v1/')) return await api(req, res, url);
     if (url.pathname.startsWith('/__site/') && req.method === 'GET') return await serveSite(res, url);

@@ -185,6 +185,22 @@ const swr = createSwr({
   },
 });
 
+// Every read of /node, whichever screen asked, also tells the frame whether
+// this node is losing evidence. A screen that did not ask gets the check
+// after it is drawn, at most once a minute, through the same cache.
+const NODE_EVERY = 60000;
+let nodeAt = -Infinity;
+function sawNode(node) {
+  nodeAt = performance.now();
+  state.shell?.setNode(node);
+}
+function checkNode() {
+  if (!state.can('evidence.read') || performance.now() - nodeAt < NODE_EVERY) return;
+  nodeAt = performance.now(); // a refusal (another tenant's node) is not retried at once
+  const shell = state.shell;
+  swr.get(cacheKey('node', []), () => rawApi.node()).then((node) => { if (state.shell === shell) sawNode(node); }, () => {});
+}
+
 function cacheKey(name, args) {
   return `${name}:${JSON.stringify(args.slice(0, CACHEABLE[name]))}`;
 }
@@ -202,7 +218,9 @@ function buildApis(raw) {
         const key = cacheKey(name, args);
         nav.used.add(key);
         const params = args.slice(0, arity);
-        return abortable(swr.get(key, () => fn(...params), { allowStale: nav.back }), args[arity]?.signal);
+        const got = swr.get(key, () => fn(...params), { allowStale: nav.back });
+        if (name === 'node') got.then(sawNode, () => {});
+        return abortable(got, args[arity]?.signal);
       };
       prefetch[name] = (...args) => {
         if (pagedPast(args)) return;
@@ -522,6 +540,7 @@ async function render({ soft = false } = {}) {
     };
     state.shell.root.addEventListener('pointerover', prefetchFrom, { passive: true });
     state.shell.root.addEventListener('focusin', prefetchFrom);
+    nodeAt = -Infinity;
     maybeShowBanner();
   }
   const shell = state.shell;
@@ -638,6 +657,7 @@ async function render({ soft = false } = {}) {
     }
     window.scrollTo(0, keepY);
     result.mounted?.();
+    checkNode();
     if (!soft && !state.firstRender) main.querySelector('#page-title')?.focus({ preventScroll: true });
     state.firstRender = false;
   } catch (err) {
