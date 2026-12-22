@@ -11,6 +11,7 @@ import { rankItems, highlightRuns } from '../lib/palette.js';
 import { moveIndex } from '../lib/keys.js';
 import { capitalize } from '../lib/taxonomy.js';
 import { toCan, ROUTE_PERMS } from '../lib/perms.js';
+import { eventSummary } from './components.js';
 import { icon } from './icons.js';
 import { nodeFilterTargets } from '../lib/origin.js';
 import { NAV, isApple, hasFeature } from './shell.js';
@@ -168,6 +169,8 @@ export function togglePalette(p) {
 
   const labelNode = (r) => {
     const runs = highlightRuns(r.item.label, r.ranges).map((run) => (run.hit ? h('mark', null, run.text) : run.text));
+    // A signal's text is the rule's own; only what it quotes is evidence.
+    if (r.item.event?.classification === 'correlation_signal') return h('span', { class: 'palette__label' }, eventSummary(r.item.event));
     return h('span', { class: 'palette__label' }, r.item.evidence ? h('span', { class: 'evidence' }, runs) : runs);
   };
 
@@ -193,7 +196,7 @@ export function togglePalette(p) {
         eventHits = {
           q, state: 'done', total: Number(res?.total_matched) || list.length,
           items: list.map((ev) => ({
-            group: 'Events', label: String(ev.summary || '(no summary)'), evidence: true, icon: 'events',
+            group: 'Events', label: String(ev.summary || '(no summary)'), evidence: true, icon: 'events', event: ev,
             hint: `${ev.sensor?.id || 'sensor'} · ${formatRelative(ev.time)}`,
             run: (pp) => pp.navigate(href('events', { q, event: ev.id, event_node: ev.node?.id || '' })),
           })),
@@ -342,10 +345,12 @@ export function shortcutGroups(who) {
       [['Shift', '→'], 'On the volume strip: choose the hours the lanes show'],
       [['Enter'], 'Open the visit, or the events in the bucket'],
     ] },
-    { title: 'Events and Sessions lists', keys: [
+    { title: 'Lists', keys: [
       [['j'], 'Next row'],
       [['k'], 'Previous row'],
       [['Enter'], 'Open the row'],
+      [['o'], 'Open the row beside the list as a full page'],
+      [['x'], 'In the inbox: mark as read and go to the next'],
     ] },
     { title: 'Session story', keys: [
       [['j'], 'Next event'],

@@ -53,7 +53,7 @@ test('the evidence label’s background means "someone outside wrote this" and n
 });
 
 test('resting areas are set apart by tone: no outline, no shadow, no gradient', () => {
-  const AREAS = ['.panel', '.area', '.listdetail__list', '.pane', '.digest', '.truth', '.decoy', '.ccard', '.parea', '.pcheck', '.psummary', '.ws-sum', '.reveal', '.shell__top'];
+  const AREAS = ['.panel', '.area', '.listdetail__list', '.pane', '.digest', '.truth', '.decoy', '.parea', '.pcheck', '.psummary', '.ws-sum', '.reveal', '.shell__top'];
   for (const r of ALL) {
     if (print(r) || !splitTop(r.selector).some((s) => AREAS.includes(s))) continue;
     for (const d of r.decls) {
@@ -63,7 +63,7 @@ test('resting areas are set apart by tone: no outline, no shadow, no gradient', 
     }
   }
   // Shadows only on what floats.
-  const FLOATS = /menu|dialog|drawer|palette|toast|peek|tour|field__card|live-pill|tabbar/;
+  const FLOATS = /menu|dialog|drawer|palette|toast|peek|tour|field__card|tabbar/;
   for (const d of decls.filter((x) => x.prop === 'box-shadow' && x.value !== 'none')) assert.match(d.rule.selector, FLOATS, `${d.at}: ${d.value}`);
 });
 

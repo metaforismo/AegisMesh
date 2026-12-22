@@ -32,6 +32,8 @@ const BUILDERS = {
   ],
   // A list with a pane beside it (Sessions).
   list: () => [head(), h('div', { class: 'listdetail' }, h('div', { class: 'listdetail__list' }, h('div', { class: 'area' }, rows(9, 3))), h('div', { class: 'pane' }, rows(6, 2)))],
+  // Tall rows that each hold a drawing (Campaigns).
+  rows: () => [head(), h('div', { class: 'area' }, rows(8, 3))],
   table: () => [head(), panelShell(rows(2, 4)), panelShell(rows(10, 6))],
   cards: () => [head(), h('div', { class: ['grid', 'grid--cards'] }, Array.from({ length: 4 }, () => panelShell(rows(4, 2))))],
   detail: () => [head(), h('div', { class: ['grid', 'grid--2'] }, panelShell(rows(6, 2)), panelShell(rows(3, 2))), panelShell(rows(5, 4))],

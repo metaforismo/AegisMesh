@@ -2,7 +2,7 @@
 // come from lib/insight.js; every API string stays a Text node, and source
 // keys and step shapes keep the evidence treatment.
 
-import { h, svg, mount } from '../lib/dom.js';
+import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
 import { formatCount } from '../lib/format.js';
 import { formatDurationMs } from '../lib/story.js';
@@ -69,6 +69,7 @@ export function signalNotes(actor) {
 
 // ---- Campaigns -----------------------------------------------------------------------
 
+const MIX_WORDS = { possibly_ai_agent: 'possible AI agent', likely_automated: 'automated', likely_human: 'person', inconclusive: 'no clear reading' };
 // Automation mix: a proportion bar of shapes plus the words and counts.
 export function mixView(counts, { compact = false } = {}) {
   const rows = automationMix(counts);
@@ -83,27 +84,8 @@ export function mixView(counts, { compact = false } = {}) {
     bar,
     h('span', { class: 'mix__list' }, rows.map((r) => h('span', { class: 'mix__item' },
       h('span', { class: ['actor__mark', `mix__mark--${r.meta.mark}`], 'aria-hidden': 'true' }),
-      h('span', { class: 'mix__count' }, formatCount(r.count)), ' ', r.meta.short.toLowerCase(),
+      h('span', { class: 'mix__count' }, formatCount(r.count)), ' ', MIX_WORDS[r.key] || r.meta.short.toLowerCase(),
       compact ? null : h('span', { class: 'visually-hidden' }, ` of ${total}`)))));
-}
-
-// A small decorative "score" for a campaign card: one lane per source (up
-// to five), each carrying the same run of stage marks, so sameness reads at
-// a glance. Text beside it carries the numbers.
-export function miniScore(sourceCount, stages) {
-  const lanes = Math.max(2, Math.min(5, Number(sourceCount) || 2));
-  const stops = Math.max(3, Math.min(6, (stages?.length || 0) * 2 || 4));
-  const W = 132;
-  const H = 12 + (lanes - 1) * 12;
-  const x = (i) => 10 + (i * (W - 20)) / (stops - 1);
-  const out = svg('svg', { class: 'miniscore', viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true', focusable: 'false' });
-  for (let i = 0; i < stops; i++) out.appendChild(svg('line', { class: 'miniscore__col', x1: x(i), x2: x(i), y1: 2, y2: H - 2 }));
-  for (let l = 0; l < lanes; l++) {
-    const y = 6 + l * 12;
-    out.appendChild(svg('line', { class: 'miniscore__lane', x1: 4, x2: W - 4, y1: y, y2: y }));
-    for (let i = 0; i < stops; i++) out.appendChild(svg('circle', { class: 'miniscore__stop', cx: x(i), cy: y, r: 2.4 }));
-  }
-  return out;
 }
 
 // Up to `max` source keys as evidence chips that open each source, and how
@@ -114,7 +96,7 @@ export function sourceChips(sources, { total, truncated = false, max = 4 } = {})
   const more = Math.max(0, (Number(total) || list.length) - shown.length);
   return h('span', { class: 'chip-row source-chips' },
     shown.map((s) => h('a', { class: 'source-chip', href: href('sources', s) }, evidence(s, { max: 28 }))),
-    more ? h('span', { class: 'muted' }, `and ${formatCount(more)} more${truncated && list.length < (Number(total) || 0) ? ' (list capped by the server)' : ''}`) : null);
+    more ? h('span', { class: 'muted' }, `and ${formatCount(more)} more${truncated && list.length < (Number(total) || 0) ? ' (the server lists no more)' : ''}`) : null);
 }
 
 function offsetText(ms) {
@@ -148,7 +130,7 @@ export function campaignScoreView(c, { sessionHref, lanes: laneCap = SCORE_LANES
     const lanes = allLanes ? score.lanes : score.lanes.slice(0, laneCap);
     const steps = score.steps.slice(0, nSteps);
     const head = h('tr', null,
-      h('th', { scope: 'col', class: 'score__corner' }, h('span', { class: 'caps' }, 'Source'), h('span', { class: 'caps score__corner-steps' }, 'Step →')),
+      h('th', { scope: 'col', class: 'score__corner' }, h('span', { class: 'caps' }, 'Source'), h('span', { class: 'caps score__corner-steps' }, 'Step')),
       steps.map((st, i) => h('th', { scope: 'col', class: ['score__step', score.shared[i] ? 'is-shared' : ''] },
         h('span', { class: 'score__num' }, String(i + 1)),
         stageTag(st.stage),
