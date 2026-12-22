@@ -22,7 +22,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  markPath, trackDash, trackTone, trackTexture, trackWeight, campaignLayout, seedOf,
+  markPath, trackDash, trackTone, trackTexture, trackWeight, campaignLayout, fieldLayout, laneRipples, strokeOf,
 } from '../../internal/consoleui/static/assets/js/lib/track.js';
 
 const file = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -32,6 +32,7 @@ const SOURCE = '203.0.113.226';
 
 const n1 = (n) => String(Math.round(n * 10) / 10);
 const pc = (n) => `${Math.round(n * 100) / 100}%`;
+const count = (n) => n.toLocaleString('en-US');
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const KIND = { interaction: 'use', canary_invocation: 'canary', correlation_signal: 'link' };
 const READS = { possibly_ai_agent: 'Possible AI agent', likely_automated: 'Automated', inconclusive: 'Inconclusive', likely_human: 'A person' };
@@ -68,9 +69,12 @@ export function checkProse({ visit, route, week }) {
     ['visits in the week', week.visits.length, 125],
     ['critical visits in the week', severe('critical'), 18],
     ['high visits in the week', severe('high'), 42],
+    ['medium visits in the week', severe('medium'), 2],
+    ['visits left out of a drawing of the week', Object.values(FIELDS).map((f) => layoutWeek(week, f)).reduce((n, L) => n + week.visits.length - L.tracks.length, 0), 0],
+    ['visits long enough for a tail (not drawn)', layoutWeek(week, { ...FIELDS.wide, width: 1200 }).tracks.filter((t) => t.long).length, 0],
+    ['drawings of the week that name the visitor', Object.values(FIELDS).filter((f) => layoutWeek(week, f).tracks.some((t) => t.label && t.session.id === visit.id)).length, 2],
     // Labels are HTML placed by landing.css (the page allows no inline style).
     ['where landing.css puts the step labels', stretched(steps).map(pc).join(' '), '0% 5.41% 10.82% 17.7% 33.87% 51.32% 65.58% 70.99% 76.67% 94.59% 100%'],
-    ['where landing.css puts "This visit"', pc((7 * DAY - week.now_s) / (7 * DAY) * 100), '15.67%'],
   ];
   return claims.filter(([, got, said]) => got !== said).map(([what, got, said]) => `${what}: the page says ${said}, the visits say ${got}`);
 }
@@ -155,27 +159,59 @@ function drawRoute(route) {
 
 // ---- A week ------------------------------------------------------------------------
 
-// Height inside a lane means nothing: it only keeps marks apart.
-function drawWeek({ now_s: now, visits }, mine) {
-  const height = 108;
-  const gap = 3;
-  const slots = 8;
-  const rank = { critical: 3, high: 2 };
-  const taken = [];
-  const drawn = [...visits].sort((a, b) => (rank[b.severity] || 0) - (rank[a.severity] || 0)).map((v) => {
-    const x = (v.start_s - now + 7 * DAY) / (7 * DAY) * 100;
-    const lanes = v.surfaces.map((k) => SURFACES.indexOf(k));
-    const order = Array.from({ length: slots }, (_, i) => (seedOf(v.id) + i * 3) % slots);
-    const slot = order.find((k) => !taken.some((o) => o.k === k && Math.abs(o.x - x) < 1.05 && o.a <= lanes.at(-1) && o.b >= lanes[0])) ?? order[0];
-    taken.push({ k: slot, x, a: lanes[0], b: lanes.at(-1) });
-    const y = (i) => n1(i * (height + gap) + 16 + slot * 10.6);
-    const stem = lanes.length > 1 ? `<line class="stem stem--${trackTone(v.severity)}" x1="${pc(x)}" x2="${pc(x)}" y1="${y(lanes[0])}" y2="${y(lanes.at(-1))}"/>` : '';
-    const body = stem + lanes.map((i) => `<use href="#m-${v.mark}" x="${pc(x)}" y="${y(i)}"/>`).join('');
-    return { me: v.id === mine, rank: rank[v.severity] || 0, body };
-  }).sort((a, b) => a.me - b.me || a.rank - b.rank);
-  const total = 4 * height + 3 * gap;
-  const days = Array.from({ length: 6 }, (_, i) => `<line class="day" x1="${pc((i + 1) / 7 * 100)}" x2="${pc((i + 1) / 7 * 100)}" y1="0" y2="${total}"/>`).join('');
-  return `<svg class="field__svg" width="100%" height="${total}" aria-hidden="true" focusable="false">${days}${drawn.map((d) => (d.me ? `<g class="me">${d.body}</g>` : d.body)).join('')}</svg>`;
+// The console's Field, from the same layout: a stroke per lane a visit
+// touched, stacked around the lane's middle. The page has no script, so there
+// are two drawings, each packed for the narrowest plot it is shown at; x is a
+// percentage and everything else is in pixels.
+const TONES = ['quiet', 'medium', 'high', 'critical'];
+const FIELDS = {
+  wide: { width: 688, laneHeight: 108, inset: 0, scale: 1, labels: 9 },
+  narrow: { width: 343, laneHeight: 92, inset: 20, scale: 0.75, labels: 3 },
+};
+
+export function layoutWeek({ now_s: now, visits, events }, { width, ...options }) {
+  const start = (now - 7 * DAY) * 1000;
+  const end = now * 1000;
+  const size = 3 * 3600e3;
+  const L = fieldLayout({
+    ...options, width, start, end, padRight: 0,
+    labelWidth: (v) => Math.min(22, v.source.length) * 7.3 + 12,
+    lanes: SURFACES.map((kind) => ({
+      key: kind, kind, by: 'surface',
+      buckets: events[kind].map((n, i) => ({ start: start + i * size, interaction: n })),
+    })),
+    sessions: visits.map((v) => ({
+      id: v.id, source: v.source, first_seen: v.start_s * 1000, last_seen: (v.start_s + v.lasts_s) * 1000,
+      max_severity: v.severity, sensor_kinds: v.surfaces, actor: { assessment: v.reading }, rule_ids: v.rules,
+      campaign_id: v.campaign, event_count: v.events, classification_counts: { canary_invocation: v.canary, correlation_signal: v.links },
+    })),
+  });
+  return { ...L, bands: laneRipples(L.lanes, { start, end, x: L.x, size }) };
+}
+
+const strokes = () => Object.entries({ v: 1, w: 0.75 }).flatMap(([id, scale]) => TONES.map((tone) => {
+  const [w, h] = strokeOf(tone, scale);
+  return `<symbol id="${id}-${tone}" overflow="visible"><path class="stroke stroke--${tone}" d="M${n1(-w / 2)} ${n1(-h / 2)}h${w}v${h}h${-w}z"/></symbol>`;
+})).join('');
+
+function drawWeek(week, mine, name) {
+  const L = layoutWeek(week, FIELDS[name]);
+  const width = FIELDS[name].width;
+  const x = (v) => pc(v / width * 100);
+  const use = name === 'wide' ? 'v' : 'w';
+  let o = '';
+  for (let day = 1; day < 7; day++) o += `<line class="day" x1="${pc(day / 7 * 100)}" x2="${pc(day / 7 * 100)}" y1="${L.top}" y2="${L.height}"/>`;
+  o += `<svg width="100%" height="${L.height}" overflow="visible" viewBox="0 0 ${width} ${L.height}" preserveAspectRatio="none"><path class="events" d="${L.bands.flat().map((b) => `M${b.x} ${b.y}h${b.w}v${b.h}h${n1(-b.w)}z`).join('')}"/></svg>`;
+  const back = L.tracks.map((t) => t.rails.map((r) => `<use href="#${use}-${t.tone}" x="${x(t.x1)}" y="${r.y}"/>`).join('')).join('');
+  // Only named visits show what joins their decoys, as in the console.
+  const named = L.tracks.filter((t) => t.label).map((t) => {
+    const right = t.label.x < t.x1 - 2;
+    const w = Math.ceil(t.label.w);
+    return `<g class="named${t.session.id === mine ? ' me' : ''}"><line class="upright ln--${t.tone}" x1="${x(t.x1)}" x2="${x(t.x1)}" y1="${t.upright.y1}" y2="${t.upright.y2}"/>`
+      + (t.mark ? `<use href="#m-canary" x="${x(t.x1)}" y="${t.mark.y}"/>` : '')
+      + `<foreignObject x="${x(t.x1)}" y="0" width="${w}" height="20" transform="translate(${right ? 1 - w : -1})"><p class="${right ? 'name name--left' : 'name'}"><span class="ev">${esc(t.session.source)}</span></p></foreignObject></g>`;
+  });
+  return `<svg class="week__svg week__svg--${name}" width="100%" height="${L.height}" aria-hidden="true" focusable="false">${o}${named.join('')}${back}</svg>`;
 }
 
 // ---- The page ----------------------------------------------------------------------
@@ -194,12 +230,16 @@ export function render(data = load()) {
     route: drawRoute(route),
     route_names: route.map((v) => `<li><span class="ev">${esc(v.source)}</span></li>`).join(''),
     route_reads: route.map((v) => `<li>${READS[v.reading]}</li>`).join(''),
-    week: drawWeek(week, visit.id),
+    strokes: strokes(),
+    week_wide: drawWeek(week, visit.id, 'wide'),
+    week_narrow: drawWeek(week, visit.id, 'narrow'),
+    week_names: layoutWeek(week, FIELDS.wide).tracks.filter((t) => t.label).map((t) => esc(t.session.source)).join(', '),
     link: LINK,
   };
   const page = readFileSync(file('page.html'), 'utf8')
     .replace(/{{rail (\w+) (\d)(?: (\d+))?( end)?}}/g, (_, kind, lane, n, last) => rail(kind, Number(lane), n, last))
     .replace(/{{at (\d+)}}/g, (_, n) => `${seconds(steps[n - 1].at_ms)} s`)
+    .replace(/{{lane (\w+)}}/g, (_, k) => `${count(week.visits.filter((v) => v.surfaces.includes(k)).length)} visits, ${count(week.events[k].reduce((a, b) => a + b, 0))} events`)
     .replace(/{{(low|medium|high|critical)}}/g, (_, s) => severity(s))
     .replace(/{{(\w+)}}/g, (all, key) => values[key] ?? all);
   const left = page.match(/{{[^}]*}}/);
@@ -229,7 +269,21 @@ async function refresh(base) {
   const v = await get(`/sessions/${listed.id}`);
   const camp = await get(`/campaigns/${listed.campaign_id}`);
   const t0 = Date.parse(v.first_seen);
-  const mark = (c) => (c.canary_invocation ? 'canary' : c.correlation_signal ? 'link' : 'use');
+  // "Now" is rounded to ten minutes: it depends on how long the demo took to
+  // start. Times in the week are seconds from this visit's first step.
+  const now = Math.round((Date.parse(live.first_seen) - t0) / 600e3) * 600;
+  // Events per lane in 56 steps of three hours, as the console's Field has
+  // them, counted here so that the steps end at that same "now".
+  const events = Object.fromEntries(SURFACES.map((k) => [k, Array(56).fill(0)]));
+  for (let cursor = ''; ;) {
+    const page = await get(`/events?limit=200${cursor && `&cursor=${encodeURIComponent(cursor)}`}`);
+    for (const e of page.events) {
+      const step = Math.floor(((Date.parse(e.time) - t0) / 1000 - now + 7 * DAY) / (3 * 3600));
+      if (e.source !== live.source && events[e.sensor.kind]) events[e.sensor.kind][Math.max(0, Math.min(55, step))]++;
+    }
+    cursor = page.next_cursor;
+    if (!cursor) break;
+  }
   const last = (s) => s.step_marks.at(-1).index;
   const data = {
     about: 'Synthetic visits of `aegismesh demo --console --seed small`, taken by build.mjs --refresh. Do not edit by hand.',
@@ -242,19 +296,22 @@ async function refresh(base) {
     route: camp.sessions
       .sort((a, b) => (b.id === v.id) - (a.id === v.id) || b.step_marks.length - a.step_marks.length || last(b) - last(a))
       .map((s) => ({ id: s.id, source: s.source, severity: s.max_severity, reading: s.actor.assessment, rules: s.rule_ids, marks: s.step_marks.map((m) => [m.index, m.offset_ms]) })),
-    // Seconds from this visit's first step. "Now" is rounded to ten minutes,
-    // because it depends on how long the demo took to start.
     week: {
-      now_s: Math.round((Date.parse(live.first_seen) - t0) / 600e3) * 600,
+      now_s: now,
+      events,
       visits: sessions.filter((s) => s !== live)
-        .map((s) => ({ id: s.id, start_s: Math.round((Date.parse(s.first_seen) - t0) / 1000), severity: s.max_severity, surfaces: SURFACES.filter((k) => s.sensor_kinds.includes(k)), mark: mark(s.classification_counts) }))
+        .map((s) => ({
+          id: s.id, source: s.source, start_s: Math.round((Date.parse(s.first_seen) - t0) / 1000), lasts_s: Math.round(s.duration_ms / 1000),
+          severity: s.max_severity, reading: s.actor.assessment, surfaces: SURFACES.filter((k) => s.sensor_kinds.includes(k)), events: s.event_count,
+          canary: s.classification_counts.canary_invocation || 0, links: s.classification_counts.correlation_signal || 0, campaign: Boolean(s.campaign_id), rules: s.rule_ids,
+        }))
         .sort((a, b) => a.start_s - b.start_s || (a.id < b.id ? -1 : 1)),
     },
   };
   // One line per event or visit, so a diff shows what moved.
-  const text = JSON.stringify(data, null, 1).replace(/\{[^{}]*\}/g, (o) => {
-    try { const flat = JSON.parse(o); return Object.keys(flat).length ? JSON.stringify(flat) : o; } catch { return o; }
-  });
+  const text = JSON.stringify(data, null, 1)
+    .replace(/\[[\d,\s]+\]/g, (a) => a.replace(/\s/g, ''))
+    .replace(/\{[^{}]*"[^{}]*\}/g, (o) => { const flat = JSON.parse(o); return flat.http ? o : JSON.stringify(flat); });
   writeFileSync(DATA, `${text}\n`);
   console.log(`visits.json: ${data.visit.events.length} events, ${data.route.length} visits on the route, ${data.week.visits.length} in the week`);
 }

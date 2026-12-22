@@ -33,7 +33,7 @@ show the same visits; only the dates move.
 |---|---|
 | The visit (first screen and step by step) | Session of `203.0.113.226` with 15 events, 11 of them steps: order, times, rule ids and severities from `/api/v1/sessions/{id}`; replies from the demo's own decoys. Pauses under 1.8 s are drawn as 1.8 s; under 1200 px steps are evenly spaced |
 | Sixteen sources | The campaign that session belongs to (`/api/v1/campaigns/{id}`): 17 sessions, their `step_marks`, laid out by the console's `campaignLayout` |
-| The week | The 125 seeded sessions of `/api/v1/sessions?window=7d`; the demo's one live loopback session is left out. Height inside a lane only keeps marks apart |
+| The week | The 125 seeded sessions of `/api/v1/sessions?window=7d` and the 2,000 seeded events of `/api/v1/events` in steps of three hours, laid out by the console's `fieldLayout` and `laneRipples`; the demo's one live loopback session is left out. Two drawings: from 960 px, and below it with the names inside the lanes |
 
 The drawings are inline SVG. `scripts/landing-page/build.mjs` writes the whole
 page from `page.html` (the words) and `visits.json` (these visits), both beside

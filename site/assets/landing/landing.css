@@ -181,16 +181,26 @@ h1 .ev { font-size: 0.8em; font-weight: var(--weight-regular); letter-spacing: 0
 .route figcaption { max-width: 52rem; margin-top: var(--space-4); color: var(--color-ink-2); font-size: var(--text-md); }
 
 /* ---- A week ---- */
-.week { position: relative; margin: var(--space-16) 0 0; }
+.week { position: relative; margin: var(--space-6) 0 0; }
+.week .lanes { padding-top: 32px; }   /* room for the names, as in fieldLayout */
 .week .lane { height: 108px; }
+.week__svg--narrow { display: none; }
 .day { stroke: var(--chart-grid); }
-.stem { stroke: var(--track-quiet); stroke-width: 1; stroke-opacity: 0.6; }
-.stem--high { stroke: var(--sev-high); stroke-width: 2; stroke-opacity: 1; }
-.me .stem { stroke-width: 6; }
-.stem--critical { stroke: var(--sev-critical); stroke-width: 3; stroke-opacity: 1; }
-.week__me { position: absolute; left: 15.67%; top: -1.75rem; margin: 0 0 0 -1px; padding: 0 0.5rem; border-radius: var(--radius-xs) var(--radius-xs) var(--radius-xs) 0; background: var(--color-ink); color: var(--color-canvas); font-size: var(--text-sm); font-weight: var(--weight-bold); line-height: 1.5rem; }
-.week__me::after { content: ""; position: absolute; left: 0; top: 0; width: 2px; height: calc(1.75rem + 84px); background: var(--color-ink); }
-.week__axis { display: flex; justify-content: space-between; padding: var(--space-2) calc(var(--edge) + 1rem) 0 calc(var(--edge) + var(--name) + 1rem); color: var(--color-ink-2); font-size: var(--text-md); }
+.events { fill: var(--lane-ripple); fill-opacity: 0.6; shape-rendering: crispEdges; }
+.stroke--quiet { fill: var(--track-quiet); }
+.stroke--medium { fill: var(--track-medium); }
+.stroke--high { fill: var(--sev-high); }
+.stroke--critical { fill: var(--sev-critical); }
+.upright { stroke-opacity: 0.6; }
+.ln--critical { stroke: var(--sev-critical); }
+.me .upright { stroke-width: 2; stroke-opacity: 1; }
+.name { margin: 0; line-height: 20px; white-space: nowrap; }
+.name--left { text-align: right; }
+.name .ev { font-size: var(--text-xs); }
+.week__axis { display: flex; justify-content: space-between; margin: 0; padding: var(--space-2) calc(var(--edge) + 1rem) 0 calc(var(--edge) + var(--name) + 1rem); color: var(--color-ink-2); font-size: var(--text-md); }
+.week__key { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); margin-top: var(--space-4); color: var(--color-ink-2); font-size: var(--text-md); }
+.week__key li { display: inline-flex; align-items: center; gap: var(--space-2); }
+
 .next { max-width: 46rem; margin-top: var(--space-10); }
 
 /* ---- Never, run, limits ---- */
@@ -238,6 +248,18 @@ h1 .ev { font-size: 0.8em; font-weight: var(--weight-regular); letter-spacing: 0
   .s11 { --x: 0%; --y: 38px; --stalk: 78px; }
 }
 
+/* The week as a phone's Field has it: names inside the lanes, so the drawing
+   gets the full width. */
+@media (max-width: 60rem) {
+  .week .plot { inset-inline: var(--edge); }
+  .week__axis { padding-inline: var(--edge); }
+  .week__svg--wide { display: none; }
+  .week__svg--narrow { display: block; }
+  .week .lane { height: 92px; align-items: flex-start; }
+  /* On the lane's own tone, so day lines and uprights pass behind the words. */
+  .week .lane p { position: relative; z-index: 1; display: flex; align-items: baseline; gap: var(--space-3); width: auto; padding-right: var(--space-1); background: var(--color-well); font-size: var(--text-sm); line-height: 20px; }
+}
+
 @media (max-width: 56rem) {
   .record__in, .signals, .limits, .run__in { grid-template-columns: minmax(0, 1fr); }
   .never dl > div { grid-template-columns: minmax(0, 1fr); }
@@ -279,10 +301,6 @@ h1 .ev { font-size: 0.8em; font-weight: var(--weight-regular); letter-spacing: 0
   .route__heads { margin-inline: 0; }
   .rh--b { display: none; }
 
-  .week .plot { inset-inline: calc(var(--edge) + var(--name) + 0.5rem) var(--edge); }
-  .week .lane span { display: none; }
-  .week .lane p { font-size: var(--text-sm); }
-  .week__axis { padding-inline: calc(var(--edge) + var(--name) + 0.5rem) var(--edge); }
   .limits dl { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   .limits dt:not(:first-child) { margin-top: var(--space-4); }
   .cmd { font-size: var(--text-sm); }

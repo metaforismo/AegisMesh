@@ -117,6 +117,12 @@ test('landing page is what scripts/landing-page writes from the seeded visits', 
   }
   assert.equal(from, sent.length);
 
+  // The week uses the console's Field: every visit is there, in both drawings.
+  const touched = data.week.visits.reduce((n, v) => n + v.surfaces.length, 0);
+  const week = html.slice(html.indexOf('<figure class="week"'), html.indexOf('class="week__axis"'));
+  for (const id of ['v', 'w']) assert.equal([...week.matchAll(new RegExp(`href="#${id}-`, 'g'))].length, touched, `strokes in drawing ${id}`);
+  assert.doesNotMatch(week, /mk--link|m-link/, 'rule links have no mark in the Field');
+
   // Not assert.equal: a diff of the whole page would bury the message.
   assert.ok(render(data) === html, 'site/index.html is out of date or edited by hand: change scripts/landing-page/page.html and run node scripts/landing-page/build.mjs');
 });

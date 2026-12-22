@@ -28,7 +28,7 @@
 <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
   <symbol id="m-use" overflow="visible"><circle class="mk mk--use" r="4"/></symbol>
   <symbol id="m-canary" overflow="visible"><path class="mk mk--canary" d="M0 -5L5 0L0 5L-5 0z"/></symbol>
-  <symbol id="m-link" overflow="visible"><path class="mk mk--link" d="M0 -4.8L4.8 4L-4.8 4z"/></symbol>
+  {{strokes}}
 </svg>
 
 <header class="top">
@@ -275,18 +275,28 @@
   <div class="page">
     <div class="intro">
       <h2 id="field-title">And it was one visit of 125</h2>
-      <p>The demo fills a week on four decoys. Each upright is one visit, joining the decoys it touched. Heavy red is critical.</p>
+      <p>The demo fills a week on four decoys. Each stroke is a visit on a decoy it touched, and strokes stack where visits come together. Named visits show the line that joins their decoys: <span class="ev">{{source}}</span> is the one above.</p>
     </div>
   </div>
-  <figure class="week" aria-label="Seven days of visits on four decoys. 125 visits: 18 critical, 42 high.">
+  <figure class="week" aria-label="Seven days of visits on four decoys. 125 visits: 18 critical, 42 high, 2 medium and 63 low or without severity. Named: {{week_names}}.">
     <div class="lanes">
-      <div class="lane"><p><strong>AI and web</strong><span>demo-http</span></p></div>
-      <div class="lane"><p><strong>MCP workspace</strong><span>demo-mcp</span></p></div>
-      <div class="lane"><p><strong>SSH</strong><span>demo-ssh</span></p></div>
-      <div class="lane"><p><strong>TCP</strong><span>demo-tcp</span></p></div>
+      <div class="lane"><p><strong>AI and web</strong><span>{{lane http}}</span></p></div>
+      <div class="lane"><p><strong>MCP workspace</strong><span>{{lane mcp}}</span></p></div>
+      <div class="lane"><p><strong>SSH</strong><span>{{lane ssh}}</span></p></div>
+      <div class="lane"><p><strong>TCP</strong><span>{{lane tcp}}</span></p></div>
     </div>
-    <div class="plot">{{week}}<p class="week__me">This visit</p></div>
-    <figcaption class="week__axis"><span>7 days ago</span><span>now</span></figcaption>
+    <div class="plot">{{week_wide}}{{week_narrow}}</div>
+    <p class="week__axis"><span>7 days ago</span><span>now</span></p>
+    <figcaption class="page">
+      <ul class="week__key" aria-label="How to read the drawing">
+        <li><svg viewBox="0 0 8 18" width="8" height="18" aria-hidden="true"><use href="#v-critical" x="4" y="9"/></svg>Critical</li>
+        <li><svg viewBox="0 0 8 18" width="8" height="18" aria-hidden="true"><use href="#v-high" x="4" y="9"/></svg>High</li>
+        <li><svg viewBox="0 0 8 18" width="8" height="18" aria-hidden="true"><use href="#v-medium" x="4" y="9"/></svg>Medium</li>
+        <li><svg viewBox="0 0 8 18" width="8" height="18" aria-hidden="true"><use href="#v-quiet" x="4" y="9"/></svg>Low or none</li>
+        <li><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><use href="#m-canary" x="6" y="6"/></svg>Touched a canary</li>
+        <li><svg viewBox="0 0 24 14" width="24" height="14" aria-hidden="true"><path class="events" d="M0 2h24v10h-24z"/></svg>Every event the decoy recorded</li>
+      </ul>
+    </figcaption>
   </figure>
   <div class="page">
     <p class="next">What you do with it is up to you. Open an investigation from a visit or a campaign, assign it, and keep notes. Export the evidence as a Markdown report, or the indicators as STIX 2.1, CSV or text.</p>
