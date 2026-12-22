@@ -502,6 +502,7 @@ them in its existing chain. Provider diagnostics, codes, tokens and cookies are
 never audited.
 
 Non-index assets negotiate gzip above 256 bytes for text/JS/JSON/SVG when smaller.
+The UI's font files are served as `font/woff2`, not recompressed.
 The startup manifest's 32 MiB cap includes compressed variants; individual raw
 files remain capped at 16 MiB and file count at 1024. Non-index responses use
 `Cache-Control: no-cache`, representation-specific strong SHA-256 `ETag` and
