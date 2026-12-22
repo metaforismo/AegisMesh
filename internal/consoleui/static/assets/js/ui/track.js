@@ -451,7 +451,7 @@ export function fieldView({ sessions, total, limit = Infinity, scanned = 0, lane
     const gutter = phone ? 0 : 132;
     // The lanes take what the first screen can give them.
     const vh = globalThis.innerHeight || 900;
-    const roomy = phone ? 78 : Math.max(46, Math.min(118, (vh - 466) / Math.max(1, lanes.length) - 3));
+    const roomy = phone ? 92 : Math.max(46, Math.min(118, (vh - 466) / Math.max(1, lanes.length) - 3));
     const laneHeight = Math.round(roomy);
     const few = listed.length <= 20;
     layout = fieldLayout({
