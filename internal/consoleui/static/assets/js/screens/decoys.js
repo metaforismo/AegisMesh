@@ -123,7 +123,7 @@ export default {
     mount(root,
       pageHead({
         title: touched === 0 ? `Nobody touched ${n === 1 ? 'the decoy' : `the ${n} decoys`} in ${when}`
-          : touched === n ? `${n === 1 ? 'The decoy was' : `All ${n} decoys were`} touched in ${when}`
+          : touched === n ? `${n === 1 ? 'The decoy was' : n === 2 ? 'Both decoys were' : `All ${n} decoys were`} touched in ${when}`
             : `${touched} of ${n} decoys were touched in ${when}`,
         lead: [
           down ? [h('a', { class: 'lead-link', href: href('sensors') }, h('strong', null, String(down)), down === 1 ? ' decoy is not running' : ' decoys are not running'), '. '] : null,

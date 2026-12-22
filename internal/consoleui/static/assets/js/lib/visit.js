@@ -9,9 +9,9 @@ import { trackTexture, rankVisits } from './track.js';
 import { plural } from './insight.js';
 
 const READINGS = {
-  auto: { short: 'Automated', phrase: 'Reads as automated' },
+  auto: { short: 'Likely automated', phrase: 'Reads as automated' },
   agent: { short: 'Possible AI agent', phrase: 'Reads as a possible AI agent' },
-  person: { short: 'Person', phrase: 'Reads as a person' },
+  person: { short: 'Likely a person', phrase: 'Reads as a person' },
   plain: { short: 'No clear reading', phrase: 'No clear reading' },
 };
 
@@ -169,7 +169,7 @@ export function compareWords(cur, prev, before) {
 // truncated index has lost the start of it, and any comparison would make
 // now look busier than it was.
 const SPAN_MS = { '1h': 3600e3, '24h': 86400e3, '7d': 7 * 86400e3 };
-function comparable(ov, window) {
+export function comparable(ov, window) {
   const { history, oldest } = ov?.index || {};
   if (!history || history === 'complete') return true;
   return Date.parse(oldest) <= Date.parse(ov?.generated_at) - 2 * (SPAN_MS[window] || SPAN_MS['24h']);
@@ -210,10 +210,12 @@ export function whatChanged({ ov, digest = null, campaigns = null, window, since
   const d = digest && typeof digest === 'object' ? digest : {};
   add(d.honeytoken_hits, 'planted credential came back', 'planted credentials came back', { name: 'honeytokens', query: { window } });
   add(d.agent_canary_hits, 'planted instruction followed', 'planted instructions followed', { name: 'honeytokens', query: { window } });
-  const started = (Array.isArray(campaigns?.items) ? campaigns.items : []).filter((c) => since && Date.parse(c?.first_seen) >= Date.parse(since)).length;
+  // "Not seen before" needs a window before that is still held in full.
+  const whole = comparable(ov, window);
+  const started = !whole ? NaN : (Array.isArray(campaigns?.items) ? campaigns.items : []).filter((c) => since && Date.parse(c?.first_seen) >= Date.parse(since)).length;
   add(started, 'campaign started', 'campaigns started', { name: 'campaigns' });
-  add(d.new_sources, `source not seen ${before}`, `sources not seen ${before}`, { name: 'sources', query: { window } }, isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
-  add(Array.isArray(d.new_techniques) ? d.new_techniques.length : NaN, `technique not seen ${before}`, `techniques not seen ${before}`, { name: 'techniques', query: { window } });
+  if (whole) add(d.new_sources, `source not seen ${before}`, `sources not seen ${before}`, { name: 'sources', query: { window } }, isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
+  if (whole) add(Array.isArray(d.new_techniques) ? d.new_techniques.length : NaN, `technique not seen ${before}`, `techniques not seen ${before}`, { name: 'techniques', query: { window } });
   if (!rows.length) {
     const cur = ov?.totals || {};
     const prev = (comparable(ov, window) && ov?.previous_totals) || {};

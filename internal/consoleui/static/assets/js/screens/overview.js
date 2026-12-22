@@ -13,7 +13,7 @@ import { formatCount, formatRelative } from '../lib/format.js';
 import { pageHead, aboutData, segmented, sevChip, evidence, eventSummary, barList, link, clsChip, empty } from '../ui/components.js';
 import { fieldView, trackGlyph, carryGlyph } from '../ui/track.js';
 import { rankByNode, describeOrigin } from '../lib/origin.js';
-import { fieldAnswer, fieldLead, whatChanged, lookGroups, visitBrief, readingOf } from '../lib/visit.js';
+import { comparable, fieldAnswer, fieldLead, whatChanged, lookGroups, visitBrief, readingOf } from '../lib/visit.js';
 import { postureCounts, plural } from '../lib/insight.js';
 import { eventHref } from './shared.js';
 
@@ -81,11 +81,11 @@ function lookSection(sessions, state, ov, total) {
 
 const BEFORE = { '1h': 'the hour before', '24h': 'yesterday', '7d': 'the week before' };
 
-function changeSection(rows, open, window) {
+function changeSection(rows, open, window, whole) {
   const row = (n, text, to, note) => h('li', null, h('a', { class: 'change-row', href: to },
     h('span', { class: 'change-row__n' }, formatCount(n)), h('span', { class: 'change-row__t' }, text, note ? h('span', { class: 'change-row__note' }, `, ${note}`) : null)));
   return h('section', { class: 'area', 'aria-labelledby': 'change-title' },
-    h('div', { class: 'area__head' }, h('h2', { id: 'change-title' }, `New since ${BEFORE[window]}`), DIGEST_WINDOWS.includes(window) ? link(href('digest', { window }), 'Read the digest') : null),
+    h('div', { class: 'area__head' }, h('h2', { id: 'change-title' }, whole ? `New since ${BEFORE[window]}` : 'What the decoys caught'), DIGEST_WINDOWS.includes(window) ? link(href('digest', { window }), 'Read the digest') : null),
     rows.length ? h('ul', { class: 'changes' }, rows.map((r) => row(r.n, r.text, routeHref(r.route), r.note))) : h('p', { class: 'quiet' }, 'Nothing new to report.'),
     open.length ? [h('h3', { class: 'area__sub' }, 'Still open'), h('ul', { class: 'changes' }, open.map((r) => row(r.n, r.text, r.to)))] : null);
 }
@@ -179,7 +179,7 @@ export default {
         Number(ov.open_investigations) > 0 ? { n: ov.open_investigations, text: ov.open_investigations === 1 ? 'open investigation' : 'open investigations', to: href('investigations', { status: 'open' }) } : null,
         pc?.attention ? { n: pc.attention, text: `configuration ${pc.attention === 1 ? 'check needs' : 'checks need'} attention`, to: href('posture', { show: 'attention' }) } : null,
       ].filter(Boolean);
-      mount(changeSlot, changeSection(whatChanged({ ov, digest, campaigns, window, since }), open, window));
+      mount(changeSlot, changeSection(whatChanged({ ov, digest, campaigns, window, since }), open, window, comparable(ov, window)));
     };
     paintLook(sessions, early ? 'ready' : 'loading');
     paintChange(firstDigest, firstCampaigns, firstPosture);

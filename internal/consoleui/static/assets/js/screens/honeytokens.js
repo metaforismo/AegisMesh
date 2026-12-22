@@ -86,7 +86,7 @@ export default {
     mount(root,
       pageHead({
         title: sum.withHits === 0 ? `None of the ${plural(sum.tokens, 'token')} came back in ${when}`
-          : all ? `${sum.tokens === 1 ? 'The token' : `All ${sum.tokens} tokens`} came back in ${when}`
+          : all ? `${sum.tokens === 1 ? 'The token' : sum.tokens === 2 ? 'Both tokens' : `All ${sum.tokens} tokens`} came back in ${when}`
             : `${sum.withHits} of ${sum.tokens} tokens came back in ${when}`,
         lead: sum.hits
           ? [h('a', { class: 'lead-link', href: href('events', { rule: 'HT-001', since }) }, 'Planted credentials'), ' and ', h('a', { class: 'lead-link', href: href('events', { rule: 'AGT-001', since }) }, 'agent canaries'), ` were seen in ${plural(sum.hits, 'event')}. Whoever sent one had read a decoy.`]

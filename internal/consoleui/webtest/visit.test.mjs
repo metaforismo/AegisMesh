@@ -143,3 +143,12 @@ test('story title: decoys touched, not the correlation engine; "at least" when t
   assert.match(joined(V.storyAnswer({ source: 's', sensors: ['correlate', 'a'], sensor_kinds: ['http'], timeline: [] }).slice(1)), / touched 2 decoys/, 'a decoy may carry the name');
   assert.equal(joined(V.storyAnswer({ source: 's', event_count: 1, duration_ms: 0, sensors: [], timeline: [] }).slice(1)), ' left 1 event');
 });
+
+test('whatChanged: nothing is called new when the window before is no longer held in full', () => {
+  const digest = { new_sources: 10, returning_sources: 8, new_techniques: ['T1110'], honeytoken_hits: 3 };
+  const campaigns = { items: [{ first_seen: '2026-12-20T13:00:00Z' }] };
+  const args = { window: '24h', since: '2026-12-20T12:00:00Z', digest, campaigns };
+  const cut = { ...OV, index: { history: 'truncated', oldest: '2026-12-20T06:00:00Z' } };
+  assert.equal(V.whatChanged({ ov: OV, ...args }).length, 4);
+  assert.deepEqual(V.whatChanged({ ov: cut, ...args }).map((r) => [r.n, r.text]), [[3, 'planted credentials came back']]);
+});
