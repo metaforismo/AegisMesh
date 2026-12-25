@@ -72,7 +72,7 @@ export default async function renderRemembered(root, ctx, query) {
     pageHead({
       crumbs: [['Sources', href('sources')], ['Remembered', null]],
       title: query.window === 'all' ? `${plural(total, 'visitor')} remembered since ${sinceDay(mem.countingSince || mem.since)}` : `${plural(total, 'remembered visitor')} ${WHEN[query.window]}`,
-      lead: [h('span', null, 'Totals of everything each of them did, also where the events can no longer be opened.'), memoryTrouble(mem) ? h('span', { class: 'page-head__qual' }, ` ${memoryTrouble(mem)}`) : null],
+      lead: [h('span', null, 'Totals of everything each of them did, also where the events can no longer be opened.'), memoryTrouble(mem) ? h('span', { class: 'page-head__qual' }, ` ${memoryTrouble(mem)} `, h('a', { href: href('posture') }, 'What to do about it')) : null],
       about: [
         ...memoryNotes(mem),
         ['The figures', 'They cover all visits of an address since counting began, whatever period is chosen above. The period only selects by the last visit. They already include what the other pages show, so do not add them up.'],

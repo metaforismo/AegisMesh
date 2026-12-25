@@ -112,6 +112,9 @@ export function normalizeNotification(raw) {
     events,
     href: events ? events.href : raw.overflow === true && OVERFLOW_LISTS[raw.kind] ? OVERFLOW_LISTS[raw.kind]() : notificationHref(raw.link),
     group_count: Number.isInteger(count) && count > 1 ? count : 1,
+    // Round 12: whose doing it is. Attacker-controlled: shown as evidence.
+    source: typeof raw.source === 'string' ? raw.source.slice(0, 256) : '',
+    before: raw.seen === 'before',
   };
 }
 

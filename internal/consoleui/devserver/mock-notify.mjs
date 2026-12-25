@@ -84,12 +84,12 @@ export function createNotifications({ rand = Math.random, clock = () => Date.now
   const shown = (who, perms) => items.filter((it) => visible(it, who, perms) && wanted(it, who));
   const view = (it, who) => ({
     id: it.id, kind: it.kind, severity: it.severity, title: it.title, summary: it.summary,
-    created_at: it.created_at, updated_at: iso(it._last), read: isRead(it, who), link: it.link ? { ...it.link } : null, group_count: it.group_count,
+    created_at: it.created_at, updated_at: iso(it._last), read: isRead(it, who), link: it.link ? { ...it.link } : null, group_count: it.group_count, ...it._more,
   });
 
   // Add one notification (or group it into a recent one). Returns
   // { item, grouped } so the caller can push it to live streams.
-  function add({ kind, severity, title, summary = '', link = null, at, key = '', for: who = null }) {
+  function add({ kind, severity, title, summary = '', link = null, at, key = '', count = 1, more = {}, for: who = null }) {
     if (!NOTIFY_KINDS.includes(kind) || !NOTIFY_SEVERITIES.includes(severity)) throw new Error(`bad notification ${kind}/${severity}`);
     const t = at ?? clock();
     const groupKey = key ? `${kind}|${key}|${who || ''}` : '';
@@ -102,7 +102,7 @@ export function createNotifications({ rand = Math.random, clock = () => Date.now
         return { item: hit, grouped: true };
       }
     }
-    const it = { id: `ntf_${hex(16)}`, kind, severity, title, summary, link, created_at: iso(t), group_count: 1, _at: t, _last: t, _key: groupKey, _for: who };
+    const it = { id: `ntf_${hex(16)}`, kind, severity, title, summary, link, created_at: iso(t), group_count: count, _more: more, _at: t, _last: t, _key: groupKey, _for: who };
     // Seeds arrive in time order and live items are newest, so inserting
     // in order keeps the list newest first in both cases.
     let i = 0;
@@ -193,12 +193,14 @@ export function observationNotice(e, ruleTitle = '') {
 
 // Fill a tenant's store from what the index and console already hold, in
 // time order so grouping and the ring behave as they would live.
-export function seedNotifications(store, { events = [], campaigns = [], posture = null, investigations = [], ruleTitle = () => '', now = Date.now(), principals = {} }) {
+export function seedNotifications(store, { events = [], campaigns = [], posture = null, investigations = [], ruleTitle = () => '', now = Date.now(), principals = {}, folded = [], seen = null }) {
   const seeds = [];
+  // Round 12: one notice for many of a kind, with the events it stands for.
+  for (const f of folded) seeds.push({ kind: f.kind, severity: f.severity, at: f.at, title: f.title, summary: f.summary, count: f.events.count, more: { overflow: true, rule_id: f.rule_id, events: f.events } });
   for (const e of events) {
     if (e.node) continue;
     const n = observationNotice(e, ruleTitle(e.rule_ids?.[0]));
-    if (n) seeds.push({ ...n, at: Date.parse(e.time), link: { route: 'event', id: e.id } });
+    if (n) seeds.push({ ...n, at: Date.parse(e.time), link: { route: 'event', id: e.id }, ...(seen ? { more: { rule_id: e.rule_ids?.[0] || '', source: e.source, sensor: e.sensor?.id || '', seen: seen(e) } } : {}) });
   }
   for (const c of campaigns) {
     seeds.push({

@@ -60,6 +60,7 @@ export const GLOSSARY = Object.freeze([
     short: 'The highest severity among an event\'s findings, or "No finding". Shown as a five-step meter plus a word.',
     body: [
       'Severity belongs to findings, not to events: an event takes the highest severity of the detection findings it carries. Most events carry no finding at all, which is normal for decoy traffic.',
+      'Severity is not priority. Severity goes up to critical and comes from the rules. Priority goes up to high and is what your team chose for a case.',
       'The minimum-severity filter keeps events at that level or above; it cannot select "No finding".',
     ],
     see: ['finding', 'rule'],
@@ -114,9 +115,22 @@ export const GLOSSARY = Object.freeze([
     short: 'The address an event came from, as the decoy recorded it. “Visitor” means the same, where people are counted.',
     body: [
       'Addresses can be spoofed, shared or relayed, so a source is a lead, not an attribution. Its page shows everything it did, its visits over time, and the gaps between its events.',
-      '“This machine” beside an address (“Local” in the event log) means it is a loopback address: the connection came from the machine AegisMesh runs on. A local test, a health check or a proxy in front of the decoy looks like this, and so does a process on that machine. “Private network” means it came from inside a network. Neither is ever written into an address file.',
+      '“This machine” beside an address (“Machine” in the event log) means it is a loopback address: the connection came from the machine AegisMesh runs on. A local test, a health check or a proxy in front of the decoy looks like this, and so does a process on that machine. “Private network” means it came from inside a network. Neither is ever written into an address file.',
     ],
-    see: ['cadence', 'evidence'],
+    see: ['seenbefore', 'cadence', 'evidence'],
+  },
+  {
+    id: 'seenbefore',
+    term: 'Seen before, or a first visit',
+    group: 'Reading events',
+    short: 'Whether an address had been here before, as far back as visits are remembered.',
+    body: [
+      'The console keeps a short summary of each address for longer than its events: when it came, how often, what it touched and how its visits read. “Seen before, first on Dec 20, 5 visits” comes from there. “First visit since Dec 18” means that the memory reaches back to Dec 18 and holds no earlier visit. It does not mean that the address never came.',
+      'When the memory cannot tell, for example for a visit from before it began, nothing is said. Sources, “All remembered” lists every address it holds, also those whose events are gone.',
+      'It has limits: a set number of addresses, visits for each, and days. When it is full, the addresses seen longest ago are dropped and the date moves forward. With evidence encrypted at rest it is lost when the process stops. The configuration check POS-017 says when something is wrong with it.',
+      'It knows addresses, not people. One person can return from another address, and many people can share one.',
+    ],
+    see: ['source', 'index', 'posture'],
   },
   {
     id: 'cadence',

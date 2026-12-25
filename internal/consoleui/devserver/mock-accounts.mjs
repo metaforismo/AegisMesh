@@ -42,6 +42,9 @@ export function clientFamily(ua) {
   return os ? `${browser} on ${os}` : browser;
 }
 
+// The longest a key made for the own account may last (contract r12).
+const OWN_KEY_RULE = 'A key you make for yourself cannot last longer than the key you signed in with. For a later date, ask another administrator, or use an operator token from the configuration file.';
+
 export function createAccounts({ tenants, localTenant, configured, tokenLogin = true, startedAt = Date.now(), round6 = true, settingsEditing = true }) {
   const R = createRoles({ startedAt, round6 });
   const overlay = createSettingsOverlay({ editing: settingsEditing, round6, startedAt });
@@ -152,7 +155,7 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
     if (!a || a.status !== 'active') return null;
     k.last_used_at = iso(Date.now());
     a.last_seen_at = k.last_used_at;
-    return { name: a.name, role: a.role, tenants: a.tenants.filter((t) => tenants.includes(t)), account_id: a.id };
+    return { name: a.name, role: a.role, tenants: a.tenants.filter((t) => tenants.includes(t)), account_id: a.id, key_expires_at: k.expires_at };
   }
 
   // OIDC sign-in upserts an `oidc` account.
@@ -324,7 +327,7 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
         fail(res, 'forbidden', 'this account cannot manage its own API keys');
         return true;
       }
-      if (m === 'GET') { send(res, 200, { items: keysOf(me.id).map(publicKey) }); return true; }
+      if (m === 'GET') { send(res, 200, { items: keysOf(me.id).map(publicKey), ...(s.key_expires_at === undefined ? {} : { latest_expiry: s.key_expires_at || null, rule: s.key_expires_at ? OWN_KEY_RULE : '' }) }); return true; }
       if (m === 'POST') { createKey(c, me, me.name); return true; }
     }
     const meKey = p.match(/^\/me\/keys\/(key_[0-9a-f]{12})$/);
@@ -483,6 +486,8 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
       const L = limits();
       const days = b.expires_in_days === undefined ? L.default_key_days : b.expires_in_days;
       if (!Number.isInteger(days) || days < 1 || days > L.max_key_days) return fail(res, 'invalid_argument', `expires_in_days must be 1..${L.max_key_days}`);
+      const latest = owner.id === c.me?.id ? c.s?.key_expires_at : '';
+      if (latest && Date.now() + days * day > Date.parse(latest)) return send(res, 409, { error: { code: 'key_outlives_yours', message: `the key you signed in with expires at ${latest.replace(/\.\d+Z$/, 'Z')}, and a key you make for yourself cannot last longer; choose fewer days, leave the lifetime out to use all the time left, or have another administrator, or somebody with an operator token from the configuration file, make a key with a later date` } });
       if (owner.status !== 'active') return send(res, 409, { error: { code: 'conflict', message: 'the account is disabled' } });
       if (keysOf(owner.id).filter((k) => keyStatus(k) === 'active').length >= LIMITS.max_keys_per_account) {
         return send(res, 409, { error: { code: 'conflict', message: `at most ${LIMITS.max_keys_per_account} active keys per account` } });

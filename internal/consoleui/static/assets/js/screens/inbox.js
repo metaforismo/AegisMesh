@@ -111,7 +111,8 @@ export default {
         h('p', { class: 'npane__title' }, it.title),
         it.summary ? h('p', { class: 'npane__text' }, it.summary) : null,
         it.events ? foldedFrom(it.events) : null,
-        h('div', { class: 'btn-row' }, it.href ? h('a', { class: ['btn', 'btn--sm', 'btn--primary'], href: it.href }, it.events ? `Open ${it.events.count === 1 ? 'the event' : `the ${formatCount(it.events.count)} events`}` : `Open ${TARGET_WORDS[to] || 'it'}`) : null, read));
+        h('div', { class: 'btn-row' }, it.href ? h('a', { class: ['btn', 'btn--sm', 'btn--primary'], href: it.href }, it.events ? `Open ${it.events.count === 1 ? 'the event' : `the ${formatCount(it.events.count)} events`}` : `Open ${TARGET_WORDS[to] || 'it'}`) : null, read,
+          it.source ? h('a', { class: ['btn', 'btn--sm', 'btn--quiet'], href: href('sources', it.source) }, it.before ? 'Its earlier visits' : 'All from this source') : null));
     };
 
     const rowsNow = () => [...listSlot.querySelectorAll('.notify-item')];
