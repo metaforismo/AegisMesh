@@ -36,6 +36,7 @@ import { BUILTIN, createAcceptance } from './mock-roles.mjs';
 import { SCALES, LARGE, sourcePool, extraSensors, pickSource, campaignRuns, auditBackfill } from './mock-scale.mjs';
 import { createNotifications, seedNotifications, observationNotice, NOTIFY_KINDS, NOTIFY_SEVERITIES, LINK_ROUTES } from './mock-notify.mjs';
 import { pushActivity, summaryOf as invSummaryOf, memberEvents, originNote, MAX_EVIDENCE } from './mock-workspace.mjs';
+import { coverage, visitGroups, visitSummary, sessionFilter, sourcePage, SOURCE_SORTS, evidenceOf, evidenceCounts, excluded } from './mock-truth.mjs';
 import { matchesEventFilters, normalizeEventFilters, EVENT_FILTER_KEYS } from '../static/assets/js/lib/route.js';
 import { normalizeNodeFilter, originOf, LOCAL } from '../static/assets/js/lib/origin.js';
 
@@ -101,6 +102,15 @@ const SETTINGS_EDITING = EDIT_ARG === 'on';
 // routes and none of the new investigation or campaign fields.
 const argRound8 = process.argv.indexOf('--round8');
 const ROUND8 = ROUND5 && (argRound8 > 0 ? process.argv[argRound8 + 1] : (process.env.AEGISMESH_MOCK_ROUND8 || 'on')) !== 'off';
+
+// Round 11: figures that agree and say what they cover, server-side filters
+// and order, and evidence kept with a case. `off` answers like a round-10
+// server. `--readable short`: the console holds only part of what is stored,
+// so a window that starts earlier is `partial`.
+const argRound11 = process.argv.indexOf('--round11');
+const ROUND11 = ROUND8 && (argRound11 > 0 ? process.argv[argRound11 + 1] : (process.env.AEGISMESH_MOCK_ROUND11 || 'on')) !== 'off';
+const argReadable = process.argv.indexOf('--readable');
+const SHORT = argReadable > 0 && process.argv[argReadable + 1] === 'short';
 
 const argTenants = process.argv.indexOf('--tenants');
 const TENANTS = (argTenants > 0 ? process.argv[argTenants + 1] : (process.env.AEGISMESH_MOCK_TENANTS || 'default')).split(',').map((t) => t.trim()).filter(Boolean);
@@ -471,6 +481,11 @@ function buildTenant(name, local) {
     const ago = (ms) => new Date(now - ms).toISOString().replace(/\.\d+Z$/, 'Z');
     const a = newInv(t, 'MCP tool abuse from 203.0.113.7', 'high', t.localEvents().filter((e) => e.source === '203.0.113.7').slice(0, 6).map((e) => e.id), 'ana', 'open', { at: ago(5 * 3600e3) });
     a.event_ids.push('f'.repeat(32)); // aged out of the index on purpose
+    // One of each state: two kept, one altered, one the case had no room
+    // for, the rest attached before copies existed.
+    a.event_ids.slice(0, 2).forEach((x) => { a.kept[x] = { at: a.created_at }; });
+    a.kept[a.event_ids[2]] = { at: a.created_at, altered: true };
+    a.unkept[a.event_ids[3]] = 'case_limit';
     pushActivity(a, { at: ago(5 * 3600e3 - 60e3), actorId: 'cfg:ana', actorName: 'ana', kind: 'attach', detail: '7 events' });
     a.notes.push({ id: hex(8), time: ago(4 * 3600e3), author: 'ana', text: 'Read_file attempts against ../../etc/passwd, then a canary hit.\nNo outbound activity observed.' });
     pushActivity(a, { at: ago(4 * 3600e3), actorId: 'cfg:ana', actorName: 'ana', kind: 'note', detail: '' });
@@ -480,6 +495,7 @@ function buildTenant(name, local) {
     a.updated_at = ago(50 * 60e3);
     const b = newInv(t, 'Scanner noise baseline', 'low', t.localEvents().slice(100, 103).map((e) => e.id), 'ada', 'monitoring', { at: ago(30 * 3600e3) });
     b.assignee = 'cfg:ada';
+    for (const x of b.event_ids) b.kept[x] = { at: b.created_at };
     pushActivity(b, { at: ago(29 * 3600e3), actorId: 'cfg:ada', actorName: 'ada', kind: 'status', detail: 'open → monitoring' });
     newInv(t, 'Closed: SSH credential spray', 'medium', [], 'ana', 'closed', { at: ago(3 * 86400e3) });
     // Large scale: a team's worth of cases, some assigned, some not.
@@ -511,7 +527,7 @@ function buildTenant(name, local) {
 // stripped from responses when --round8 off.
 function newInv(t, title, priority, eventIds, by, status = 'open', { byId = `cfg:${by}`, origin = null, assignee = null, at = stamp() } = {}) {
   const id = `inv_${hex(12)}`;
-  const inv = { id, title, status, priority, created_at: at, updated_at: at, created_by: by, event_ids: [...eventIds], notes: [], origin, assignee, activity: [] };
+  const inv = { id, archived_at: null, archived_by: null, kept: {}, unkept: {}, title, status, priority, created_at: at, updated_at: at, created_by: by, event_ids: [...eventIds], notes: [], origin, assignee, activity: [] };
   pushActivity(inv, { at, actorId: byId, actorName: by, kind: 'created', detail: origin ? `from ${origin.kind} ${origin.id}` : '' });
   t.investigations.set(id, inv);
   return inv;
@@ -622,7 +638,7 @@ const sessionCookie = (sid) => `aegismesh_session=${sid}; HttpOnly; SameSite=Str
 const principalName = (id) => (id ? accounts.accounts.get(id)?.name || (id.startsWith('cfg:') ? id.slice(4) : id) : null);
 
 const invView = (t, inv, detail) => {
-  const { activity, origin, assignee, ...out } = inv;
+  const { activity, origin, assignee, kept, unkept, archived_at, archived_by, ...out } = inv;
   const indexed = inv.event_ids.map(t.localById).filter(Boolean);
   if (detail) {
     out.events = indexed.map(summaryOf).sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
@@ -632,6 +648,13 @@ const invView = (t, inv, detail) => {
   if (ROUND8) {
     Object.assign(out, { origin: origin || null, assignee: assignee || null, assignee_name: principalName(assignee), event_count: inv.event_ids.length, max_severity: invSummaryOf(indexed).max_severity });
     if (detail) Object.assign(out, { activity: activity.map((a) => ({ ...a })), summary: invSummaryOf(indexed, inv.event_ids) });
+  }
+  if (ROUND11) {
+    const evidence = evidenceOf(inv, (id) => Boolean(t.localById(id)));
+    const counts = evidenceCounts(evidence);
+    Object.assign(out, { archived_at, archived_by });
+    if (detail) { out.evidence = evidence; Object.assign(out.summary, counts); }
+    else Object.assign(out, { kept_events: counts.kept_events, indexed_only_events: counts.indexed_only_events, gone_events: counts.gone_events });
   }
   return out;
 };
@@ -655,6 +678,8 @@ function send(res, status, body, headers = {}) {
 }
 
 const ERR_STATUS = { invalid_argument: 400, unauthenticated: 401, forbidden: 403, not_found: 404, conflict: 409, rate_limited: 429, unavailable: 503, internal: 500 };
+// A refusal with a reason of its own ("last_copy", "archived").
+const refuse = (res, status, code, message) => send(res, status, { error: { code, message } });
 const fail = (res, code, message, headers, status) => send(res, status || ERR_STATUS[code], { error: { code, message } }, headers);
 
 function readBody(req, allowed) {
@@ -729,6 +754,14 @@ function sourceSummaries(list) {
   return [...map.values()].map((s) => ({ ...s, sensors: [...s.sensors], kinds: [...s.kinds] })).sort((a, b) => b.events - a.events);
 }
 
+// What a window's figures cover. The mock's index is complete unless
+// `--readable short`; a hub that accepts forwarded copies cannot tell.
+// `sn`: the figures read the newest events of that snapshot only.
+const coverOf = (t, since, until, sn = null) => (sn?.bounds.scan_truncated
+  ? coverage({ since, until, events: sn.events, cut: true, limit: 'analysis_sample' })
+  : coverage({ since, until, events: t.events, cut: SHORT, limit: 'index_byte_budget', history: t.fleet.accepting && !SHORT ? 'unavailable' : 'complete' }));
+const visitorsIn = (list) => list.filter((e) => e.classification !== 'correlation_signal').length;
+
 function overview(t, w) {
   const end = Date.now();
   const span = WINDOW_MS[w];
@@ -782,6 +815,10 @@ function overview(t, w) {
     recent_signals: inWin.filter((e) => e.classification === 'correlation_signal').slice(0, 10).map(summaryOf),
     open_investigations: [...t.investigations.values()].filter((i) => i.status === 'open').length,
     index: indexStats(t),
+    ...(ROUND11 ? {
+      visitor_events: visitorsIn(inWin), tool_signals: inWin.length - visitorsIn(inWin), previous_visitor_events: visitorsIn(prev),
+      window_coverage: coverOf(t, end - span, end), previous_window_coverage: coverOf(t, end - 2 * span, end - span),
+    } : {}),
     ...(t.fleet.accepting ? { by_node: byNode(inWin) } : {}),
   };
 }
@@ -792,7 +829,7 @@ function overview(t, w) {
 // nonzero index with zero window totals is a quiet window.
 function indexStats(t) {
   const ev = t.events;
-  return { events: ev.length, capacity: 50000, oldest: ev.length ? ev[ev.length - 1].time : '', history: t.fleet.accepting ? 'unavailable' : 'complete' };
+  return { events: ev.length, capacity: 50000, oldest: ev.length ? ev[ev.length - 1].time : '', history: SHORT ? 'truncated' : t.fleet.accepting ? 'unavailable' : 'complete' };
 }
 
 function byNode(list) {
@@ -1141,7 +1178,8 @@ async function api(req, res, url) {
       summary: summaryOf(e), envelope: envelope(e), integrity, findings, related,
       session_id: session ? session.id : '',
       // Investigations annotate bare ids that resolve to local observations only.
-      investigations: e.node ? [] : [...T.investigations.values()].filter((i) => i.event_ids.includes(e.id)).map((i) => ({ id: i.id, title: i.title, status: i.status })),
+      investigations: e.node ? [] : [...T.investigations.values()].filter((i) => i.event_ids.includes(e.id)).map((i) => ({ id: i.id, title: i.title, status: i.status, ...(ROUND11 ? { archived: Boolean(i.archived_at), kept: Boolean(i.kept[e.id]) } : {}) })),
+      ...(ROUND11 ? { evidence_source: 'index' } : {}),
     });
   }
 
@@ -1150,8 +1188,25 @@ async function api(req, res, url) {
     if (!w) return;
     const limit = Number(url.searchParams.get('limit') || 50);
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) return fail(res, 'invalid_argument', 'limit must be 1..200');
-    const list = sourceSummaries(events.filter((e) => Date.parse(e.time) > Date.now() - WINDOW_MS[w]));
-    return send(res, 200, { sources: list.slice(0, limit) });
+    if (!ROUND11) {
+      if (['sort', 'cursor'].some((k) => url.searchParams.has(k))) return fail(res, 'invalid_argument', 'unknown parameter');
+      return send(res, 200, { sources: sourceSummaries(events.filter((e) => Date.parse(e.time) > Date.now() - WINDOW_MS[w])).slice(0, limit) });
+    }
+    const sort = url.searchParams.get('sort') || 'events';
+    if (!Object.hasOwn(SOURCE_SORTS, sort)) return fail(res, 'invalid_argument', 'sort must be events, severity, last_seen or canary_touches');
+    let offset = 0;
+    let asOf = new Date().toISOString();
+    if (url.searchParams.get('cursor')) {
+      try {
+        const c = JSON.parse(Buffer.from(url.searchParams.get('cursor'), 'base64url').toString());
+        if (c.s !== 'sources' || c.w !== w || c.by !== sort || !Number.isInteger(c.o) || c.o < 0) throw new Error('scope');
+        offset = c.o;
+        asOf = c.t;
+      } catch { return fail(res, 'invalid_argument', 'invalid cursor'); }
+    }
+    const until = Date.parse(asOf);
+    const list = sourceSummaries(events.filter((e) => Date.parse(e.time) > until - WINDOW_MS[w] && Date.parse(e.time) <= until));
+    return send(res, 200, sourcePage(list, { sort, window: w, offset, limit, asOf, cover: coverOf(T, until - WINDOW_MS[w], until) }));
   }
 
   if (m === 'GET' && (mm = /^\/sources\/([^/]+)$/.exec(p))) {
@@ -1228,8 +1283,26 @@ async function api(req, res, url) {
     res.end(body);
   };
 
+  // The one grouping /visit-groups and /digest share.
+  const groupsOf = (w, withhold = false) => {
+    const sn = snap();
+    const now = Date.now();
+    const list = sessionsOf(T.name, sn.events).filter((x) => Date.parse(x.last_seen) >= now - WINDOW_MS[w]).map((x) => withInsight(x, sn));
+    return visitGroups({ window: w, asOf: new Date(now).toISOString(), sessions: list, rules: CATALOG_RULES, cover: coverOf(T, now - WINDOW_MS[w], now, sn), bounds: sn.bounds, withhold });
+  };
+  if (ROUND11 && m === 'GET' && p === '/visit-groups') {
+    if (!strictQuery(['window'])) return;
+    const w = analysisWindow();
+    return w && send(res, 200, groupsOf(w));
+  }
+
   if (m === 'GET' && p === '/sessions') {
-    if (!strictQuery(['window', 'source', 'limit', 'cursor'])) return;
+    const FILTERS = ['severity', 'reading', 'rule', 'group'];
+    if (!strictQuery(['window', 'source', 'limit', 'cursor', ...(ROUND11 ? FILTERS : [])])) return;
+    const picked = Object.fromEntries(FILTERS.map((k) => [k, url.searchParams.get(k) || '']));
+    const scope = JSON.stringify(picked);
+    const matches = sessionFilter(picked, CATALOG_RULES);
+    if (typeof matches === 'string') return fail(res, 'invalid_argument', `invalid ${matches}`);
     const w = analysisWindow();
     if (!w) return;
     const source = url.searchParams.get('source') ?? '';
@@ -1242,17 +1315,17 @@ async function api(req, res, url) {
     if (raw) {
       try {
         const c = JSON.parse(Buffer.from(raw, 'base64url').toString());
-        if (c.s !== 'attacker_sessions' || c.w !== w || c.src !== source || !Number.isInteger(c.o) || c.o < 0) throw new Error('scope');
+        if (c.s !== 'attacker_sessions' || c.w !== w || c.src !== source || c.f !== scope || !Number.isInteger(c.o) || c.o < 0) throw new Error('scope');
         offset = c.o;
         asOf = c.t;
       } catch { return fail(res, 'invalid_argument', 'invalid cursor'); }
     }
     const sn = snap();
     const end = Date.parse(asOf);
-    const all = sessionsOf(T.name, sn.events).filter((x) => Date.parse(x.last_seen) >= end - WINDOW_MS[w] && Date.parse(x.first_seen) <= end && (!source || x.source === source));
+    const all = sessionsOf(T.name, sn.events).filter((x) => Date.parse(x.last_seen) >= end - WINDOW_MS[w] && Date.parse(x.first_seen) <= end && (!source || x.source === source)).map((x) => withInsight(x, sn)).filter(matches);
     const page = all.slice(offset, offset + limit);
-    const next = offset + limit < all.length ? Buffer.from(JSON.stringify({ s: 'attacker_sessions', w, src: source, o: offset + limit, t: asOf })).toString('base64url') : '';
-    return send(res, 200, { sessions: page.map((x) => withInsight(x, sn)), total_matched: all.length, next_cursor: next, as_of: asOf, window: w, bounds: sn.bounds });
+    const next = offset + limit < all.length ? Buffer.from(JSON.stringify({ s: 'attacker_sessions', w, src: source, f: scope, o: offset + limit, t: asOf })).toString('base64url') : '';
+    return send(res, 200, { sessions: page, total_matched: all.length, next_cursor: next, as_of: asOf, window: w, bounds: sn.bounds, ...(ROUND11 ? { window_coverage: coverOf(T, end - WINDOW_MS[w], end, sn) } : {}) });
   }
 
   const reportMatch = p.match(/^\/sessions\/([^/]+)\/report$/);
@@ -1266,11 +1339,20 @@ async function api(req, res, url) {
     return attachment(body, 'text/markdown; charset=utf-8', 'aegismesh-observation-report.md', found.sn);
   }
 
+  // The source's other visits, and the open cases that hold events of this one.
+  const relatedTo = (x, sn) => {
+    const others = sessionsOf(T.name, sn.events).filter((y) => y.source === x.source && y.id !== x.id).map((y) => visitSummary(withInsight(y, sn)));
+    const ids = new Set(x._events.filter((e) => !e.node).map((e) => e.id));
+    return {
+      other_visits: { count: others.length, max_severity: others.reduce((b, y) => (SEV.indexOf(y.max_severity) > SEV.indexOf(b) ? y.max_severity : b), ''), latest: others[0] || null, visits: others.slice(0, 10) },
+      cases: perms.includes('investigations.read') ? [...T.investigations.values()].filter((i) => i.status !== 'closed' && !i.archived_at).map((i) => ({ id: i.id, title: i.title, status: i.status, events: i.event_ids.filter((id) => ids.has(id)).length })).filter((i) => i.events) : null,
+    };
+  };
   const sessionMatch = p.match(/^\/sessions\/([^/]+)$/);
   if (m === 'GET' && sessionMatch) {
     if (!strictQuery([])) return;
     const found = findSession(decodeURIComponent(sessionMatch[1]));
-    return found && send(res, 200, { ...sessionDetail(found.session), ...(ROUND4 ? insightOf(found.session, found.sn) : {}), bounds: found.sn.bounds });
+    return found && send(res, 200, { ...sessionDetail(found.session), ...(ROUND4 ? insightOf(found.session, found.sn) : {}), bounds: found.sn.bounds, ...(ROUND11 ? relatedTo(found.session, found.sn) : {}) });
   }
 
   // ---- Round 4: campaigns, actor profiles, posture -------------------------------
@@ -1326,6 +1408,7 @@ async function api(req, res, url) {
     const attach = memberEvents(lists, b.max_events || MAX_EVIDENCE);
     const title = b.title?.trim() || (kind === 'campaign' ? `Campaign: ${d.label || d.id}` : `Session from ${d.source}`);
     const inv = newInv(T, title, b.priority || 'medium', attach.map((e) => e.id), who.name, 'open', { byId: s.account_id, origin: { kind, id: d.id } });
+    for (const e of attach) inv.kept[e.id] = { at: inv.created_at };
     pushActivity(inv, { at: inv.created_at, actorId: s.account_id, actorName: who.name, kind: 'attach', detail: `${attach.length} events from the ${kind}` });
     inv.notes.push({ id: hex(8), time: inv.created_at, author: who.name, text: originNote(kind, d, attach.length) });
     pushActivity(inv, { at: inv.created_at, actorId: s.account_id, actorName: who.name, kind: 'note', detail: '' });
@@ -1402,17 +1485,26 @@ async function api(req, res, url) {
     const w = catalogWindow(DIGEST_WINDOWS);
     if (!w) return;
     const sn = snap();
-    return send(res, 200, digestOf({
+    const body = digestOf({
       window: w, snap: sn, sessions: sessionsOf(T.name, sn.events), rules: CATALOG_RULES,
-      investigations: [...T.investigations.values()],
-    }));
+      investigations: [...T.investigations.values()].filter((i) => !i.archived_at),
+    });
+    if (ROUND11) {
+      const now = Date.now();
+      Object.assign(body, {
+        visitor_events: body.totals.events - body.totals.correlation_signal, previous_visitor_events: body.previous_totals.events - body.previous_totals.correlation_signal,
+        visit_groups: groupsOf(w, !perms.includes('evidence.read')),
+        window_coverage: coverOf(T, now - WINDOW_MS[w], now, sn), previous_window_coverage: coverOf(T, now - 2 * WINDOW_MS[w], now - WINDOW_MS[w], sn),
+      });
+    }
+    return send(res, 200, body);
   }
 
   if (m === 'GET' && p === '/export/events') {
-    if (!strictQuery(['session', 'source', 'investigation', 'window', 'format'])) return;
+    if (!strictQuery(['session', 'source', 'investigation', ...(ROUND11 ? ['campaign'] : []), 'window', 'format'])) return;
     const format = url.searchParams.get('format');
     if (!EXPORT_FORMATS.includes(format)) return fail(res, 'invalid_argument', 'format must be cef, syslog-rfc5424, otlp-json or ecs');
-    const scopes = ['session', 'source', 'investigation', 'window'].filter((k) => url.searchParams.has(k));
+    const scopes = ['session', 'source', 'investigation', 'campaign', 'window'].filter((k) => url.searchParams.has(k));
     if (scopes.length !== 1 || !url.searchParams.get(scopes[0])) return fail(res, 'invalid_argument', 'exactly one scope is required');
     if (!need('evidence.export', 'export.events', scopes[0] === 'source' ? '' : url.searchParams.get(scopes[0]))) return;
     const sn = snap();
@@ -1431,6 +1523,11 @@ async function api(req, res, url) {
       const inv = T.investigations.get(v);
       if (!inv) return fail(res, 'not_found', 'investigation not found');
       scoped = inv.event_ids.map((id) => T.localById(id)).filter(Boolean);
+      target = inv.id;
+    } else if (scopes[0] === 'campaign') {
+      const hit = campaignsOf(sessionsOf(T.name, sn.events)).find((c) => c.id === v);
+      if (!hit) return fail(res, 'not_found', 'campaign is not present in the retained analysis sample');
+      scoped = hit._members.flatMap((mem) => mem.session._events);
       target = v;
     } else {
       if (!WINDOW_MS[v]) return fail(res, 'invalid_argument', 'window must be 1h, 24h or 7d');
@@ -1441,10 +1538,10 @@ async function api(req, res, url) {
   }
 
   if (m === 'GET' && p === '/export/indicators') {
-    if (!strictQuery(['session', 'source', 'investigation', 'window', 'format'])) return;
+    if (!strictQuery(['session', 'source', 'investigation', ...(ROUND11 ? ['campaign'] : []), 'window', 'format'])) return;
     const format = url.searchParams.get('format');
     if (!['stix', 'csv', 'txt'].includes(format)) return fail(res, 'invalid_argument', 'format must be stix, csv or txt');
-    const scopes = ['session', 'source', 'investigation', 'window'].filter((k) => url.searchParams.has(k));
+    const scopes = ['session', 'source', 'investigation', 'campaign', 'window'].filter((k) => url.searchParams.has(k));
     if (scopes.length !== 1 || !url.searchParams.get(scopes[0])) return fail(res, 'invalid_argument', 'exactly one scope is required');
     if (!need('evidence.export', 'export.indicators', scopes[0] === 'source' ? '' : url.searchParams.get(scopes[0]))) return;
     const sn = snap();
@@ -1463,16 +1560,24 @@ async function api(req, res, url) {
       const inv = T.investigations.get(v);
       if (!inv) return fail(res, 'not_found', 'investigation not found');
       scoped = inv.event_ids.map((id) => T.localById(id)).filter(Boolean);
+      target = inv.id;
+    } else if (scopes[0] === 'campaign') {
+      const hit = campaignsOf(sessionsOf(T.name, sn.events)).find((c) => c.id === v);
+      if (!hit) return fail(res, 'not_found', 'campaign is not present in the retained analysis sample');
+      scoped = hit._members.flatMap((mem) => mem.session._events);
       target = v;
     } else {
       if (!WINDOW_MS[v]) return fail(res, 'invalid_argument', 'window must be 1h, 24h or 7d');
       scoped = sn.events.filter((e) => Date.parse(e.time) >= Date.now() - WINDOW_MS[v]);
     }
-    const ind = indicatorsOf(scoped);
+    const left = excluded(ROUND11 ? scoped : []);
+    const ind = indicatorsOf(ROUND11 ? scoped.filter(left.keep) : scoped);
+    // STIX is far larger than the lists: a busy window does not fit.
+    if (ROUND11 && format === 'stix' && scoped.length > 2500) return fail(res, 'unavailable', 'indicator download exceeds limits; choose csv or txt, which are far smaller than stix, or narrow the scope');
     audit(who.name, who.role, 'export.indicators', target, 'ok', remote);
     const name = { stix: 'aegismesh-indicators.json', csv: 'aegismesh-indicators.csv', txt: 'aegismesh-indicators.txt' }[format];
     const type = { stix: 'application/json', csv: 'text/csv; charset=utf-8', txt: 'text/plain; charset=utf-8' }[format];
-    return attachment(renderIndicators(format, ind), type, name, sn, { 'X-AegisMesh-Skipped-Non-IP-Sources': String(ind.skippedSources), 'X-AegisMesh-Skipped-Non-IP-Events': String(ind.skippedEvents) });
+    return attachment(renderIndicators(format, ind), type, name, sn, { 'X-AegisMesh-Skipped-Non-IP-Sources': String(ind.skippedSources), 'X-AegisMesh-Skipped-Non-IP-Events': String(ind.skippedEvents), ...(ROUND11 ? { 'X-AegisMesh-Indicators': String(ind.list.length), 'X-AegisMesh-Excluded-Addresses': String(left.addresses), 'X-AegisMesh-Excluded-Events': String(left.events), 'X-AegisMesh-Excluded-Reasons': left.reasons } : {}) });
   }
 
   const invReport = p.match(/^\/investigations\/([^/]+)\/report$/);
@@ -1536,7 +1641,8 @@ async function api(req, res, url) {
     if (status && !['open', 'monitoring', 'closed'].includes(status)) return fail(res, 'invalid_argument', 'bad status');
     const assignee = ROUND8 ? url.searchParams.get('assignee') || '' : '';
     const target = assignee === 'me' ? s.account_id : assignee === 'none' ? null : assignee;
-    const list = [...T.investigations.values()].filter((i) => (!status || i.status === status) && (!assignee || (i.assignee || null) === target)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    const archived = ROUND11 && url.searchParams.get('archived') === 'true';
+    const list = [...T.investigations.values()].filter((i) => Boolean(i.archived_at) === archived && (!status || i.status === status) && (!assignee || (i.assignee || null) === target)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     return send(res, 200, { investigations: list.map((i) => invView(T, i, false)) });
   }
   if (p === '/investigations' && m === 'POST') {
@@ -1548,13 +1654,33 @@ async function api(req, res, url) {
     if (ids.length > 200 || ids.some((x) => !/^[0-9a-f]{32}$/.test(x))) return fail(res, 'invalid_argument', 'bad event_ids');
     if (ids.some((x) => !T.localById(x))) return fail(res, 'not_found', 'event not in index');
     const inv = newInv(T, b.title.trim(), b.priority || 'medium', ids, who.name, 'open', { byId: s.account_id });
+    for (const id of ids) inv.kept[id] = { at: inv.created_at };
     if (ids.length) pushActivity(inv, { at: inv.created_at, actorId: s.account_id, actorName: who.name, kind: 'attach', detail: `${ids.length} event${ids.length === 1 ? '' : 's'}` });
     audit(who.name, who.role, 'investigation.create', inv.id, 'ok', remote);
     return send(res, 201, invView(T, inv, true));
   }
+  // Round 11: archive, restore and, for an archived case only, delete.
+  if (ROUND11 && (mm = /^\/investigations\/([A-Za-z0-9_.-]+)(\/archive|\/restore)?$/.exec(p)) && m === (mm[2] ? 'POST' : 'DELETE')) {
+    const inv = T.investigations.get(mm[1]);
+    if (!inv) return fail(res, 'not_found', 'no such investigation');
+    const verb = mm[2] ? mm[2].slice(1) : 'delete';
+    if (!need(verb === 'delete' ? 'investigations.delete' : 'investigations.write', `investigation.${verb}`, inv.id)) return;
+    if (verb === 'archive' && inv.archived_at) return refuse(res, 409, 'archived', 'investigation is archived');
+    if (verb !== 'archive' && !inv.archived_at) return refuse(res, 409, 'not_archived', 'investigation is not archived');
+    audit(who.name, who.role, `investigation.${verb}`, inv.id, 'ok', remote);
+    if (verb === 'delete') {
+      T.investigations.delete(inv.id);
+      const n = Object.keys(inv.kept).length;
+      return send(res, 200, { deleted: true, id: inv.id, released: { events: inv.event_ids.length, kept_events: n, kept_bytes: n * 640, notes: inv.notes.length } });
+    }
+    Object.assign(inv, verb === 'archive' ? { archived_at: stamp(), archived_by: who.name } : { archived_at: null, archived_by: null });
+    pushActivity(inv, { at: stamp(), actorId: s.account_id, actorName: who.name, kind: verb, detail: '' });
+    return send(res, 200, invView(T, inv, true));
+  }
   if ((mm = /^\/investigations\/([A-Za-z0-9_.-]+)(\/notes|\/events\/([0-9a-f]{32}))?$/.exec(p))) {
     const inv = T.investigations.get(mm[1]);
     if (!inv) return fail(res, 'not_found', 'no such investigation');
+    if (inv.archived_at && m !== 'GET') return refuse(res, 409, 'archived', 'investigation is archived; restore it to change it');
     const touch = () => { inv.updated_at = new Date().toISOString().replace(/\.\d+Z$/, 'Z'); };
     const act = (kind, detail = '') => pushActivity(inv, { at: stamp(), actorId: s.account_id, actorName: who.name, kind, detail });
     if (!mm[2] && m === 'GET') return send(res, 200, invView(T, inv, true));
@@ -1598,7 +1724,15 @@ async function api(req, res, url) {
           inv.event_ids.push(mm[3]);
           act('attach', mm[3]);
         }
+        // A copy is stored now, also for one that had none.
+        inv.kept[mm[3]] ||= { at: stamp() };
+        delete inv.unkept[mm[3]];
       } else if (inv.event_ids.includes(mm[3])) {
+        // The mock's store still has what its index holds. An altered copy, or
+        // one of an event that is nowhere else, is the last trace.
+        const k = inv.kept[mm[3]];
+        if (ROUND11 && k && (k.altered || !T.localById(mm[3])) && !perms.includes('investigations.delete')) return refuse(res, 403, 'last_copy', 'no other lasting copy of this event could be confirmed in the stored evidence or in another investigation; detaching would destroy it and needs investigations.delete');
+        delete inv.kept[mm[3]];
         inv.event_ids = inv.event_ids.filter((x) => x !== mm[3]);
         act('detach', mm[3]);
       }

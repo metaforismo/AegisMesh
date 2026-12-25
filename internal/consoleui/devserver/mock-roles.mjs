@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 
-// ---- Permission catalogue (version 1) -------------------------------------------
+// ---- Permission catalogue (version 2) -------------------------------------------
 
 export const PERMISSIONS = Object.freeze([
   { id: 'evidence.read', group: 'Evidence', label: 'Read events, sources, sessions, campaigns, decoys, honeytokens and rules', risk: 'low' },
@@ -18,6 +18,7 @@ export const PERMISSIONS = Object.freeze([
   { id: 'reports.download', group: 'Evidence', label: 'Download session and investigation reports', risk: 'elevated' },
   { id: 'investigations.read', group: 'Investigations', label: 'Read investigations and their notes', risk: 'low' },
   { id: 'investigations.write', group: 'Investigations', label: 'Open, update and annotate investigations, attach evidence', risk: 'elevated' },
+  { id: 'investigations.delete', group: 'Investigations', label: 'Permanently delete archived investigations and the evidence kept with them', risk: 'high' },
   { id: 'audit.read', group: 'Audit', label: 'Read and verify the audit trail', risk: 'elevated' },
   { id: 'audit.export', group: 'Audit', label: 'Export the audit trail as a file', risk: 'elevated' },
   { id: 'fleet.read', group: 'Fleet', label: 'Read fleet nodes and their status', risk: 'low' },

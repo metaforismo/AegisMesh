@@ -6,7 +6,7 @@
 
 export const ACTIVITY_CAP = 200;
 export const MAX_EVIDENCE = 200;
-export const ACTIVITY_KINDS = Object.freeze(['created', 'status', 'priority', 'title', 'assignee', 'note', 'attach', 'detach']);
+export const ACTIVITY_KINDS = Object.freeze(['created', 'status', 'priority', 'title', 'assignee', 'note', 'attach', 'detach', 'archive', 'restore']);
 const SEV = ['info', 'low', 'medium', 'high', 'critical'];
 
 export function pushActivity(inv, { at, actorId, actorName, kind, detail = '' }) {
@@ -65,7 +65,7 @@ const sentenceList = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).
 export function originNote(kind, d, attached) {
   if (kind === 'campaign') {
     const basis = (d.basis || []).map((b) => b.replace(/_/g, ' '));
-    return `Opened from campaign ${d.id}${d.label ? ` (${d.label})` : ''}: ${d.source_count} sources and ${d.session_count} sessions followed the same steps${basis.length ? ` (${sentenceList(basis)})` : ''}. ${attached} of ${d.event_count} member events attached, newest per session first.\nShared behaviour does not prove a shared operator: public tools and copied playbooks produce the same steps.`;
+    return `Opened from campaign ${d.id}. Basis: ${sentenceList(basis) || 'none'}. ${d.session_count} sessions from ${d.source_count} sources, ${d.event_count} events in the retained sample; ${attached} attached, newest per session first, limit 200.\nShared behaviour does not prove a shared operator: public tools and copied playbooks produce the same steps.`;
   }
-  return `Opened from session ${d.id} (source ${d.source}): ${d.event_count} events from ${d.first_seen} to ${d.last_seen}. ${attached} attached, newest first.\nA source key is what the sensors recorded, not a verified identity.`;
+  return `Opened from session ${d.id} (source ${d.source}). ${d.event_count} events between ${d.first_seen} and ${d.last_seen}; ${attached} attached, newest first, limit 200.\nA source key is what the sensors recorded, not a verified identity.`;
 }
