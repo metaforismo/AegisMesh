@@ -110,7 +110,7 @@ type VisitCase struct {
 	Events int `json:"events"`
 }
 
-// visitCases lists the investigations that are not closed and hold any of the
+// visitCases lists the investigations, neither closed nor archived, that hold any of the
 // visit's local events, most recently updated first. It returns nil, sent as
 // null, to callers whose role does not grant investigations.read.
 func (s *Server) visitCases(session *evidenceview.Session, credentials caller) *[]VisitCase {

@@ -1699,7 +1699,7 @@ permission, audit and bounds.
 the digest and the session filter use the same code. Responses state how far back
 their data reaches, whether that covers the window and what limits it. Totals
 separate visitor events from the tool's own signals. Nothing new is cached: the
-grouping costs about 2 ms on the memoised sessions of the large seed.
+grouping costs 2 to 3 ms on the memoised sessions of the large seed.
 
 **Decision — who sees what.** Counts follow `analysis.read`, anything naming a
 source or a visit follows `evidence.read`, case titles follow

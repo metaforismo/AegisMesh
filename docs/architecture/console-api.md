@@ -1662,7 +1662,7 @@ window only when `previous_window_coverage.status` is `full`.
 `GET /sessions/{id}` adds `other_visits`: the same source's other visits in the
 analysis sample, with `count`, `max_severity`, `latest` (a visit summary or
 `null`) and up to ten `visits`, newest first. `cases` lists the investigations
-that are not closed and hold events of this visit,
+that are neither closed nor archived and hold events of this visit,
 `[{"id":"inv_…","title":"Session from 192.0.2.157: 16 events","status":"open","events":16}]`,
 or `null` when the caller lacks `investigations.read`. `null` means withheld,
 `[]` means none.
