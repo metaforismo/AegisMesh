@@ -9,7 +9,7 @@
 
 import { INVESTIGATION_STATUSES, PRIORITIES, SEVERITIES, severityRank } from './taxonomy.js';
 import { isOpaqueId, isSessionId } from './route.js';
-import { isCampaignId } from './insight.js';
+import { isCampaignId, plural } from './insight.js';
 
 export const MAX_EVIDENCE = 200;
 // The status flow the API supports, in order. "Monitoring" is the
@@ -194,9 +194,17 @@ export function detachAsks(inv, eventId) {
 
 // "All 16 events are kept with this case." or "12 kept with this case, 3
 // only in memory and 1 gone."
-export function ledgerText(l) {
+// "10 events and 5 signals": what visitors did and what AegisMesh wrote about
+// it are two things. Without every event at hand the two are not told apart.
+export function tallyText(events, total) {
+  const list = Array.isArray(events) ? events : [];
+  const signals = list.length === total ? list.filter((e) => e?.classification === 'correlation_signal').length : 0;
+  return [total - signals ? plural(total - signals, 'event') : '', signals ? plural(signals, 'signal') : ''].filter(Boolean).join(' and ');
+}
+
+export function ledgerText(l, words = '') {
   if (!l || !l.total) return '';
-  if (l.by.kept.length === l.total) return l.total === 1 ? 'The event is kept with this case.' : `All ${l.total} events are kept with this case.`;
+  if (l.by.kept.length === l.total) return l.total === 1 ? 'The event is kept with this case.' : `All ${words || `${l.total} events`} are kept with this case.`;
   const parts = ['kept', 'indexed', 'gone', 'altered'].filter((k) => l.by[k].length).map((k) => `${l.by[k].length} ${EVIDENCE_STATES[k].short}`);
   return `${parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`}.`;
 }
@@ -368,6 +376,15 @@ export function evidenceTrack(group, id = '') {
 
 // The newest attached event per source, latest first: where to look for
 // what came after.
+// What the deletion check says (GET /investigations/{id}/deletion): how many
+// copies would be destroyed that were found nowhere else, or could not be
+// looked for. Both are as serious. Null when it is not that answer.
+export function readDeletion(raw) {
+  const n = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+  if (!raw || n(raw.only_here) === null || n(raw.unconfirmed) === null) return null;
+  return { only: raw.only_here, unsure: raw.unconfirmed, note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 800) : '', asOf: isTime(raw.as_of) ? raw.as_of : '', grave: raw.only_here + raw.unconfirmed > 0 };
+}
+
 export function newestPerSource(events) {
   const by = new Map();
   for (const e of Array.isArray(events) ? events : []) {
@@ -386,7 +403,15 @@ export function nextSteps(inv, { status = inv?.status, assignee = inv?.assignee,
   if (status !== 'closed') {
     if (canWrite && meId && 'assignee' in (inv || {}) && !assignee) out.push({ key: 'take' });
     if (canWrite && !notes) out.push({ key: 'note' });
-    const mine = new Set(summaryOf(inv).ruleIds);
+    // Round 12: the server writes the steps for this case itself, the
+    // reader's own logs first. Older ones: the guidance of the rules it cites.
+    // A step without a rule after the first is about the record itself: not
+    // for somebody who cannot write in it, or in an archived case.
+    const own = (Array.isArray(inv?.next_steps) ? inv.next_steps : []).filter((x, i) => typeof x?.text === 'string' && x.text.trim() && (canWrite || !i || x.rule_id));
+    if (own.length) {
+      out.splice(0, out.length, ...own.slice(0, 8).map((x) => ({ key: 'check', rule: typeof x.rule_id === 'string' ? x.rule_id : '', text: x.text.trim() })), ...out.filter((x) => x.key !== 'note'));
+    }
+    const mine = new Set(own.length ? [] : summaryOf(inv).ruleIds);
     const told = new Set();
     for (const r of Array.isArray(rules) ? rules : []) {
       if (out.filter((x) => x.key === 'check').length >= 3) break;
@@ -408,13 +433,13 @@ const clip = (s, n) => (Array.from(s).length > n ? `${Array.from(s).slice(0, n -
 // The dialog's prefilled title and the count it states. A campaign's
 // title comes from its label (server-composed words); a session's from its
 // source key, which the operator can change before saving.
-export function investigationDraft({ kind, label = '', source = '', id = '', eventCount = null } = {}) {
+export function investigationDraft({ kind, label = '', source = '', id = '', eventCount = null, signals = 0 } = {}) {
   const count = Number.isInteger(eventCount) && eventCount >= 0 ? Math.min(eventCount, MAX_EVIDENCE) : null;
   const title = kind === 'campaign'
     ? clip(`Campaign: ${text(label, 160) || id}`, 200)
     : clip(`Visit from ${text(source, 160) || id}`, 200);
   const capped = Number.isInteger(eventCount) && eventCount > MAX_EVIDENCE;
-  const what = count === null ? 'The member events will be attached' : `${count === 1 ? 'One event' : `${count} events`} will be attached`;
+  const what = count === null ? 'The member events will be attached' : signals > 0 && !capped && signals < count ? `${plural(count - signals, 'event')} and the ${plural(signals, 'signal')} AegisMesh wrote about ${count - signals === 1 ? 'it' : 'them'} will be attached` : `${count === 1 ? 'One event' : `${count} events`} will be attached`;
   return {
     title,
     count,

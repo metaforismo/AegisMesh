@@ -24,6 +24,7 @@ import { visitBrief, visitFacts, readingOf, readGroups, groupClause } from '../l
 import { readCoverage, coveredWhen, coverageNote, sinceText, isPartial } from '../lib/coverage.js';
 import { readMemory, visitSeen, sinceDay, memoryNotes } from '../lib/memory.js';
 import { seenNote } from '../ui/memory.js';
+import { caseMark, casesOf } from '../ui/case-mark.js';
 import { visitCaseActions, visitCaseLine } from '../ui/open-investigation.js';
 
 const PAGE = 50;
@@ -33,7 +34,7 @@ const WIDE = '(min-width: 72rem)';
 
 export const sessionHref = (s) => href('sessions', s.id);
 
-function row(s, target, mem) {
+function row(s, target, mem, res) {
   const reading = readingOf(s);
   return h('li', { class: 'vrow', 'data-visit-row': '', 'data-id': s.id },
     h('a', { class: 'vrow__link', href: target(s), 'data-row-link': '' },
@@ -41,7 +42,8 @@ function row(s, target, mem) {
       h('span', { class: 'vrow__main' },
         h('span', { class: 'vrow__src' }, sourceName(s.source, { max: 34 })),
         h('span', { class: 'vrow__facts' }, visitBrief(s)),
-        seenNote(visitSeen(s.visitor, mem))),
+        seenNote(visitSeen(s.visitor, mem)),
+        caseMark(casesOf(res, s.source), { linked: false })),
       h('span', { class: 'vrow__side' },
         sevChip(s.max_severity),
         h('span', { class: 'vrow__when', title: formatDateTime(s.last_seen) }, formatRelative(s.last_seen))),
@@ -115,7 +117,7 @@ export default {
     const wide = () => Boolean(media?.matches);
     const target = (s) => (wide() ? withQuery(route, { open: s.id }) : sessionHref(s));
 
-    const list = h('ol', { class: 'vrows', 'aria-label': 'Visits, most recent first' }, rows.map((s) => row(s, target, mem)));
+    const list = h('ol', { class: 'vrows', 'aria-label': 'Visits, most recent first' }, rows.map((s) => row(s, target, mem, res)));
     const pagerSlot = h('div', { class: 'vrows__foot' });
     const pane = h('section', { class: 'pane', 'aria-labelledby': 'pane-title' });
     const paintPager = () => {
@@ -126,7 +128,7 @@ export default {
           const next = await ctx.api.sessions(query, cursor, PAGE, { signal: ctx.signal });
           const more = next.sessions || [];
           rows.push(...more);
-          list.append(...more.map((s) => row(s, target, mem)));
+          list.append(...more.map((s) => row(s, target, mem, next)));
           cursor = next.next_cursor || '';
           paintPager();
         },

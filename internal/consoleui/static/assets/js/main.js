@@ -168,8 +168,8 @@ const CURSOR_ARG = { events: 1, source: 1, sources: 1, sessions: 1 }; // later p
 // Account and administration reads are never cached either: they change
 // with every write on the settings screens and must show the server's state.
 const PASS = new Set(['request', 'hasCsrf', 'forgetSession', 'meta', 'session', 'switchTenant', 'audit', 'verifyAudit', 'enrollmentTokens',
-  'investigationNow', 'postureNow',
-  'exportIndicators', 'sessionReport', 'investigationReport', 'exportEvents',
+  'investigationNow', 'investigationDeletion', 'postureNow',
+  'exportPlan', 'exportIndicators', 'sessionReport', 'investigationReport', 'exportEvents',
   'me', 'preferences', 'mySessions', 'myKeys', 'accounts', 'account', 'allSessions', 'adminSettings', 'system', 'exportAudit',
   'permissions', 'roles', 'role', 'settingsHistory',
   // Round 8: the inbox and its read state are per principal and change

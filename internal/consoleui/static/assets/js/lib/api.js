@@ -225,6 +225,8 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
     // deleted, and that is permanent.
     archiveInvestigation: (id) => request('POST', `/investigations/${seg(id)}/archive`),
     restoreInvestigation: (id) => request('POST', `/investigations/${seg(id)}/restore`),
+    // What deleting it would destroy, looked up now. Writes nothing.
+    investigationDeletion: (id, opts) => get(`/investigations/${seg(id)}/deletion`, undefined, opts),
     deleteInvestigation: (id) => request('DELETE', `/investigations/${seg(id)}`),
     audit: (filters, cursor, limit, opts) => get('/audit', { ...filters, cursor, limit }, opts),
     verifyAudit: (opts) => get('/audit/verify', undefined, opts),

@@ -25,6 +25,7 @@ import { trackGlyph, trackKey, carryGlyph } from '../ui/track.js';
 import { visitsView } from '../ui/presence.js';
 import { eventLog } from '../ui/eventlog.js';
 import { seenNote } from '../ui/memory.js';
+import { caseLines, casesOf } from '../ui/case-mark.js';
 import { originContext, ruleChips } from './shared.js';
 
 const FIRST_PAGE = 200;
@@ -161,6 +162,7 @@ export default {
         h('div', { class: 'area__head' }, h('h2', { id: 'gone-title' }, 'Its events can no longer be opened here')),
         h('p', null, 'They have left the console’s copy in memory. Still known is a summary of each visit: when, on which decoys, how severe, which rules fired and how it read. What was sent, step by step, is not.'),
         h('p', null, 'The evidence may still be on disk: ', h('code', null, 'aegismesh inspect'), ' reads it.')) : null,
+      caseLines(casesOf(res, key)),
       drawing,
       h('div', { class: 'story-layout' },
         h('div', { class: 'source-main' },

@@ -158,7 +158,7 @@ export function readGroups(raw, memory = null) {
     examples: (Array.isArray(g.examples) ? g.examples : []).filter((s) => s && typeof s.source === 'string'),
   }));
   return { groups, visitors: natural(raw.visitors), visits: natural(raw.visits), withheld: raw.examples_withheld === true, coverage: readCoverage(raw.window_coverage), memory: mem, seen: seenSplit(raw.seen, mem),
-    whole: readWhole(raw.whole_window), local: readLocal(raw.local), period: readPeriod(raw.window_visitors?.period) };
+    cases: raw.cases ?? null, whole: readWhole(raw.whole_window), local: readLocal(raw.local), period: readPeriod(raw.window_visitors?.period) };
 }
 
 // What stands under a group's count: from when it counts, how many of them

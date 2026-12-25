@@ -21,6 +21,7 @@ import { readCoverage, readVisitors, coverageNote, isPartial, sinceText } from '
 import { readMemory, visitSeen, unknownNote, memoryNotes } from '../lib/memory.js';
 import { addressScope } from '../lib/address.js';
 import { seenNote } from '../ui/memory.js';
+import { caseMark, casesOf } from '../ui/case-mark.js';
 import { postureCounts, plural } from '../lib/insight.js';
 import { eventHref } from './shared.js';
 
@@ -55,10 +56,10 @@ function leadLine(ov, since, window, quals) {
 
 // One visitor inside a group: the group already says why. `known` has the
 // visits read for the drawing, which say whether the visitor came before.
-function visitRow(s, known, mem) {
+function visitRow(s, known, mem, res = null) {
   return h('li', null, h('a', { class: 'look', href: href('sessions', s.id) },
     trackGlyph(s),
-    h('span', { class: 'look__who' }, sourceName(s.source, { max: 32 }), h('span', null, `${readingOf(s).short}, ${visitBrief(s)}`), seenNote(visitSeen(s.visitor || known.get(s.id), mem))),
+    h('span', { class: 'look__who' }, sourceName(s.source, { max: 32 }), h('span', null, `${readingOf(s).short}, ${visitBrief(s)}`), seenNote(visitSeen(s.visitor || known.get(s.id), mem)), caseMark(casesOf(res, s.source), { linked: false })),
     h('span', { class: 'look__side' }, sevChip(s.max_severity), h('span', { class: 'look__when' }, formatRelative(s.last_seen)))));
 }
 
@@ -74,7 +75,7 @@ function hereSection(groups, drawn, known, mem) {
   return h('section', { class: ['look-group', 'look-group--here'] },
     h('h3', null, 'From this machine itself'),
     h('p', { class: 'look-group__first' }, 'It can be a test or a health check, or something running here that should not be.'),
-    visits.length ? h('ul', { class: 'looks' }, visits.slice(0, 3).map((s) => visitRow(s, known, mem))) : null,
+    visits.length ? h('ul', { class: 'looks' }, visits.slice(0, 3).map((s) => visitRow(s, known, mem, groups))) : null,
     visits.length > 3 ? h('p', { class: 'note' }, `The newest 3 of ${formatCount(visits.length)} visits.`) : null);
 }
 
@@ -99,7 +100,7 @@ function lookSection(ctx, groups, ov, known = new Map(), drawn = []) {
         h('h3', null, h('a', { class: 'look-group__all', href: href('sessions', { window: ov.window, group: g.code }), 'aria-label': `${g.text}: see all` }, g.text, h('span', { class: 'look-group__see', 'aria-hidden': 'true' }, 'See all'))),
         groupFacts(g, groups) ? h('p', { class: 'look-group__first' }, groupFacts(g, groups)) : null,
         i ? null : beginNote(ctx, g, ov.window),
-        g.examples.some((s) => !isHere(s)) ? h('ul', { class: 'looks' }, g.examples.filter((s) => !isHere(s)).slice(0, i ? 2 : 3).map((s) => visitRow(s, known, mem))) : null)),
+        g.examples.some((s) => !isHere(s)) ? h('ul', { class: 'looks' }, g.examples.filter((s) => !isHere(s)).slice(0, i ? 2 : 3).map((s) => visitRow(s, known, mem, groups))) : null)),
       hereSection(groups, drawn, known, mem),
       h('p', { class: 'quiet' }, [shown.length > 1 ? 'Someone who did two of these counts in both.' : '', groups.period?.note || '', coverageNote(groups.coverage, 'The visits that can be opened'), unknownNote(groups.seen, mem)].filter(Boolean).join(' '))];
   } else if (groups === undefined) body = h('div', { class: 'looks looks--wait', 'aria-hidden': 'true' }, Array.from({ length: 4 }, () => h('span', { class: 'skeleton' })));

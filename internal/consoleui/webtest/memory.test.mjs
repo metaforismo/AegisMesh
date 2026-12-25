@@ -48,8 +48,8 @@ test('split: a count divides only as far as the memory reaches', () => {
 });
 
 test('place: which visit this is, unless it cannot be told', () => {
-  assert.match(M.visitPlace({ seen: 'before', visits: 5, earlier_visits: 4, previous_visit: at(3) }, NOW), /^Visit 5 of 5, the one before on /);
-  assert.match(M.visitPlace({ seen: 'before', visits: 5, earlier_visits: null, previous_visit: at(3) }, NOW), /^The one before on /);
+  assert.match(M.visitPlace({ seen: 'before', visits: 5, earlier_visits: 4, previous_visit: at(3) }, NOW), /^Visit 5 of 5, the previous one was on /);
+  assert.match(M.visitPlace({ seen: 'before', visits: 5, earlier_visits: null, previous_visit: at(3) }, NOW), /^The previous one was on /);
   assert.equal(M.visitPlace({ seen: 'first_time', visits: 1, earlier_visits: 0 }, NOW), '');
 });
 
@@ -140,7 +140,7 @@ test('visit: its place among the others, drawn from the memory', async () => {
   const v = visit(1, { source: EVIL });
   const detail = { ...v, timeline: [], visitor: { seen: 'before', first_seen: at(5), visits: 2, earlier_visits: 1, previous_visit: at(5) }, memory: { ...M1, visits: 2, visit_list: [{ first_seen: v.first_seen, last_seen: v.last_seen, event_count: 9, sensors: ['web'], sensor_kinds: ['http'], rule_ids: [], reading: null, session_id: v.id }, { first_seen: at(5), last_seen: at(4.99), event_count: 4, max_severity: 'low', sensors: ['web'], sensor_kinds: ['http'], rule_ids: [], reading: null, session_id: null }] }, visitor_memory: STATUS, other_visits: { count: 0, visits: [] }, cases: [] };
   const root = await show(story, ctx({ attackSession: async () => detail }, { params: { id: v.id } }));
-  assert.match(root.textContent, /Visit 2 of 2, the one before on /);
+  assert.match(root.textContent, /Visit 2 of 2, the previous one was on /);
   assert.equal(all(root, has('history')).length > 0, true);
   assertEvidence(root);
   const old = await show(story, ctx({ attackSession: async () => ({ ...v, timeline: [] }) }, { params: { id: v.id } }));

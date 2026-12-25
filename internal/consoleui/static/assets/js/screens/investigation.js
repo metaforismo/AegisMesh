@@ -12,17 +12,20 @@
 // page draws what it has and computes the summary from the events.
 
 import { h, mount } from '../lib/dom.js';
-import { href } from '../lib/route.js';
+import { href, isSessionId } from '../lib/route.js';
 import { PRIORITIES } from '../lib/taxonomy.js';
 import { formatCount, formatDateTime, formatRelative } from '../lib/format.js';
 import {
   STATUS_FLOW, STATUS_WORDS, MAX_EVIDENCE, normalizeOrigin, workspaceFeatures, summaryOf, groupEvidence, mergeFeed,
   activityWords, assigneeOptions, eligibleAssignees, assigneeName, readCaseSeen, writeCaseSeen, isNews, evidenceTrack, nextSteps,
-  evidenceLedger, detachAsks, ledgerText, EVIDENCE_STATES, EVIDENCE_REASONS, isArchived,
+  evidenceLedger, readDeletion, tallyText, detachAsks, ledgerText, EVIDENCE_STATES, EVIDENCE_REASONS, isArchived,
 } from '../lib/workspace.js';
-import { isMissingEndpoint, plural } from '../lib/insight.js';
+import { basisWords, isMissingEndpoint, plural } from '../lib/insight.js';
+import { describeError } from '../lib/api.js';
+import { readingOf } from '../lib/visit.js';
+import { onDay, visitPlace } from '../lib/memory.js';
 import { BUILTIN_PERMS } from '../lib/perms.js';
-import { pageHead, kv, sevChip, sourceName, toast, openDialog, inputField, timeEl, labelFor, copyable, segmented, chip } from '../ui/components.js';
+import { banner, pageHead, kv, sevChip, sourceName, toast, openDialog, inputField, timeEl, labelFor, copyable, segmented, chip } from '../ui/components.js';
 import { confirmAction } from '../ui/settings-kit.js';
 import { openSummary } from '../ui/summary.js';
 import { caseSummary, lastConclusion } from '../lib/summary.js';
@@ -72,6 +75,19 @@ const detachRefusal = (err) => (err?.reason === 'last_copy' ? LAST_COPY : err?.r
 
 const section = (id, title, aside, ...body) => h('section', { class: ['casesec', `casesec--${id}`], 'aria-labelledby': `case-${id}` },
   h('div', { class: 'area__head' }, h('h2', { id: `case-${id}` }, title), aside), body);
+
+// The visit the case is about: how it reads and whether its visitor had been
+// here before. Null for a campaign, for several addresses, and for a role
+// that may not read the evidence.
+function visitView(v) {
+  if (!v || typeof v !== 'object') return null;
+  const r = readingOf({ actor: v.reading });
+  const why = basisWords(v.reading);
+  const who = v.visitor?.seen === 'before' && v.visitor.first_seen ? `Its visitor had been here before, first ${onDay(v.visitor.first_seen)}.${visitPlace(v.visitor) ? ` ${visitPlace(v.visitor)}.` : ''}` : v.visitor?.seen === 'first_time' ? 'It was the first visit of this address that is remembered.' : '';
+  return h('div', { class: 'casevisit' },
+    h('p', null, !v.reading ? 'How the visit reads was not worked out before its events were gone. ' : r.key === 'plain' ? 'The visit has no clear reading. ' : [h('strong', null, `The visit ${r.phrase.replace(/^R/, 'r')}${why ? `, because ${why}` : ''}. `), h('span', { class: 'muted' }, 'A reading, not a verdict. ')], who),
+    isSessionId(v.id) ? h('p', null, h('a', { href: href('sessions', v.id) }, 'Read the visit step by step')) : h('p', { class: 'note' }, 'Its steps can no longer be opened; a summary is remembered.'));
+}
 
 export default {
   title: 'Case',
@@ -142,7 +158,8 @@ export default {
     const paintKnown = () => {
       const s = summaryOf(inv);
       mount(knownSlot,
-        h('p', { class: 'known' }, s.maxSeverity ? [sevChip(s.maxSeverity), ' '] : null, knownText({ ...inv, event_ids: eventIds, event_count: eventIds.length })),
+        h('p', { class: 'known' }, s.maxSeverity ? ['Highest severity ', sevChip(s.maxSeverity), ' '] : null, knownText({ ...inv, event_ids: eventIds, event_count: eventIds.length })),
+        visitView(inv.visit),
         s.ruleIds.length ? h('p', { class: 'known__rules' }, ruleChips(s.ruleIds, undefined, { max: 12 })) : null,
         ledgerView(evidenceLedger(inv)));
     };
@@ -182,7 +199,7 @@ export default {
         reopen: () => ['Its sources came back after it was closed.', act('Reopen it', () => setField('status', 'open'))],
         take: () => ['Nobody has it.', act('Assign it to me', () => setField('assignee', meId))],
         note: () => ['Nothing is written down yet.', act('Write a note', () => root.querySelector('#note-text')?.focus())],
-        check: (x) => [[h('code', { class: 'nextup__rule' }, x.rule), x.text], null],
+        check: (x) => [[x.rule ? h('code', { class: 'nextup__rule' }, x.rule) : null, x.text], null],
         watch: () => ['Read through, and only waiting for more?', act('Set to monitoring', () => setField('status', 'monitoring'))],
         close: () => ['Nothing newer has come in.', act('Close it', () => setField('status', 'closed'))],
       };
@@ -290,7 +307,7 @@ export default {
     function ledgerView(l) {
       if (!l?.total) return null;
       const troubled = ['altered', 'gone', 'indexed'].filter((k) => l.by[k].length);
-      if (!troubled.length) return h('p', { class: 'ledger' }, icon('lock', { size: 'sm' }), h('span', null, ledgerText(l), l.total === 1 ? ' It stays readable here when the console forgets older events.' : ' They stay readable here when the console forgets older ones.'));
+      if (!troubled.length) return h('p', { class: 'ledger' }, icon('lock', { size: 'sm' }), h('span', null, ledgerText(l, tallyText(inv.events, eventIds.length)), l.total === 1 ? ' It stays readable here when the console forgets older events.' : ' They stay readable here when the console forgets older ones.'));
       const reasons = (list) => [...new Set(list.map((e) => e.reason).filter(Boolean))].map((r) => EVIDENCE_REASONS[r]);
       let retry = null;
       if (l.retry.length && canWrite) {
@@ -385,7 +402,7 @@ export default {
       return h('section', { class: 'evgroup', 'aria-label': `Evidence from ${g.source || 'an unknown source'}` },
         h('div', { class: 'evgroup__head' },
           h('h3', null, g.source ? h('a', { href: href('sources', g.source), title: 'Everything this source did' }, sourceName(g.source, { max: 48 })) : 'No source recorded'),
-          h('span', { class: 'note' }, plural(g.events.length, 'event')), sevChip(g.maxSeverity)),
+          h('span', { class: 'note' }, tallyText(g.events, g.events.length)), sevChip(g.maxSeverity)),
         track ? h('div', { class: 'here' }, track.el) : null,
         log.el, more);
     };
@@ -485,27 +502,46 @@ export default {
     }
     if (archived && ctx.can('investigations.delete')) {
       deleteBtn = act('Delete for good', 'btn--danger', async () => {
-        // What will be destroyed is named, so it has to be what is there now.
-        const now = await readNow();
-        if (!now) { toast('error', 'The case could not be read as it is now, so nothing was deleted. Try again.'); return; }
-        if (!isArchived(now)) { toast('error', 'Someone restored this case in the meantime. Nothing was deleted.'); ctx.api.forgetReads?.(); ctx.rerender(); return; }
-        const ledger = evidenceLedger(now);
-        const kept = ledger?.by.kept.length ?? 0;
-        const alone = ledger ? ledger.by.altered.length : 0;
-        const done = await confirmAction({
-          title: 'Delete this case for good?',
-          consequence: `Nobody can bring it back. ${[kept ? `The copies of ${plural(kept, 'event')} kept with it` : '', notesKept() ? plural(notesKept(), 'note') : ''].filter(Boolean).join(' and ') || 'Its record'} will be destroyed.`,
-          details: kept || alone ? h('p', { class: 'note' }, 'Events that are still in the stored evidence stay there. An event whose only copy is in this case is lost.') : null,
-          targetLabel: 'Case', target: state.title, typed: 'delete', confirmLabel: 'Delete for good',
-          onConfirm: () => ctx.api.deleteInvestigation(id),
-          refuse: (err) => (err?.reason === 'not_archived' ? 'Someone restored it in the meantime. Archive it again to delete it.' : ''),
-          refusal: { what: 'deleting this case' },
-        });
-        if (!done) return;
-        const gone = done.released || {};
-        toast('ok', `Case deleted, with ${plural(Number(gone.kept_events) || 0, 'kept event')} and ${plural(Number(gone.notes) || 0, 'note')}.`);
-        ctx.navigate(href('investigations', { archived: '1' }));
+        // Two requests come before the dialog. Not disabled: focus returns here.
+        if (deleteBtn.getAttribute('aria-busy')) return;
+        deleteBtn.setAttribute('aria-busy', 'true');
+        try { await askDelete(); } finally { deleteBtn.removeAttribute('aria-busy'); }
       });
+    }
+    async function askDelete() {
+      // What will be destroyed is named, so it has to be what is there now.
+      const now = await readNow();
+      if (!now) { toast('error', 'The case could not be read as it is now, so nothing was deleted. Try again.'); return; }
+      if (!isArchived(now)) { toast('error', 'Someone restored this case in the meantime. Nothing was deleted.'); ctx.api.forgetReads?.(); ctx.rerender(); return; }
+      // Which copies are the last ones is looked up now, for this dialog.
+      let check = null;
+      let unchecked = '';
+      if (ctx.api.investigationDeletion) {
+        try {
+          check = readDeletion(await ctx.api.investigationDeletion(id, { signal: ctx.signal }));
+        } catch (err) {
+          if (err?.name === 'AbortError') throw err;
+          if (err?.status !== 404) unchecked = describeError(err).detail;
+        }
+      }
+      const ledger = evidenceLedger(now);
+      const kept = ledger?.by.kept.length ?? 0;
+      const alone = ledger ? ledger.by.altered.length : 0;
+      const done = await confirmAction({
+        title: 'Delete this case for good?',
+        consequence: `Nobody can bring it back. ${[kept ? `The copies of ${plural(kept, 'event')} kept with it` : '', notesKept() ? plural(notesKept(), 'note') : ''].filter(Boolean).join(' and ') || 'Its record'} will be destroyed.`,
+        details: check ? (check.grave ? banner('danger', 'Not all of it exists elsewhere', check.note, check.asOf ? ` Checked ${formatDateTime(check.asOf)}.` : '') : check.note ? h('p', { class: 'note' }, check.note, check.asOf ? ` Checked ${formatDateTime(check.asOf)}.` : '') : null)
+          : unchecked ? banner('danger', 'It was not checked whether other copies exist', `${unchecked} Treat the copies in this case as the only ones, or close this and try again.`)
+            : kept || alone ? h('p', { class: 'note' }, 'Events that are still in the stored evidence stay there. An event whose only copy is in this case is lost.') : null,
+        targetLabel: 'Case', target: state.title, typed: 'delete', confirmLabel: 'Delete for good',
+        onConfirm: () => ctx.api.deleteInvestigation(id),
+        refuse: (err) => (err?.reason === 'not_archived' ? 'Someone restored it in the meantime. Archive it again to delete it.' : ''),
+        refusal: { what: 'deleting this case' },
+      });
+      if (!done) return;
+      const gone = done.released || {};
+      toast('ok', `Case deleted, with ${plural(Number(gone.kept_events) || 0, 'kept event')} and ${plural(Number(gone.notes) || 0, 'note')}.`);
+      ctx.navigate(href('investigations', { archived: '1' }));
     }
     const summaryBtn = act('Short summary', archived ? '' : 'btn--primary', () => openSummary({
       conclusion: lastConclusion(inv),
@@ -525,6 +561,7 @@ export default {
         lead: [archived ? h('strong', null, `Archived ${formatRelative(inv.archived_at)}${inv.archived_by ? ` by ${inv.archived_by}` : ''}, read-only. `) : null, `Opened by ${inv.created_by || 'unknown'} ${formatRelative(inv.created_at)}`, from, '.'],
         actions: [restoreBtn, summaryBtn, renameBtn, archiveBtn, deleteBtn],
         about: [
+          ['Severity and priority', 'Severity is what the rules gave the events, up to critical. Priority is what your team chose for the work, up to high. Neither follows the other.'],
           ['Changes', 'They apply at once and are audited. There is no edit lock: if two people change the same field, the last change wins, and the activity shows both.'],
           ['What is known', `From the attached events that can be read, ${summaryOf(inv).computed ? 'worked out in your browser' : 'worked out by the server'}. The drawing shows attached evidence only, not everything the source did.`],
           ['What is new', 'Events its sources sent after the newest one attached from each. They join the case only when someone attaches them. “New” on a note or a change means someone else added it after you last opened the case in this browser.'],

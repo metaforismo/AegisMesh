@@ -118,6 +118,7 @@ html:has(.drawer[open], .palette[open]) { overflow: hidden; }
 .page-head__title .evidence { font-size: 0.8em; font-weight: var(--weight-medium); letter-spacing: 0; }
 .page-head__lead { display: flow-root; margin-top: var(--space-2); max-width: 90ch; color: var(--color-ink-2); font-size: 1.0625rem; line-height: var(--leading-normal); letter-spacing: -0.01em; word-spacing: -0.04em; text-wrap: pretty; }
 .page-head__lead .sev { margin-right: var(--space-3); font-size: var(--text-sm); }
+.page-head__lead .seen { margin-left: var(--space-3); }
 .page-head__qual { color: var(--color-ink-3); font-size: var(--text-sm); }
 .page-head__sub { margin-top: var(--space-2); max-width: 80ch; color: var(--color-ink-2); font-size: var(--text-sm); }
 .page-head__actions { padding-top: 0.25rem; }

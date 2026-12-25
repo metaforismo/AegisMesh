@@ -19,6 +19,7 @@ import { pageHead, segmented, growingTable, sevChip, sourceName, timeEl, empty, 
 import { downloadMenu } from '../ui/download-menu.js';
 import { visitStrip } from '../ui/presence.js';
 import { seenNote } from '../ui/memory.js';
+import { caseMark, casesOf } from '../ui/case-mark.js';
 import { trackKey } from '../ui/track.js';
 import renderRemembered from './remembered.js';
 
@@ -130,8 +131,11 @@ export default {
     // outside, in the same columns; the lead links to them.
     const outside = sources.filter((s) => !isLocal(s));
     const inside = sources.filter(isLocal);
+    const caseOf = new Map();
+    const learnCases = (r) => { for (const s of r.sources || []) caseOf.set(s.source, casesOf(r, s.source)); };
+    learnCases(res);
     const columns = [
-        { label: 'Source', className: 'nowrap', lead: true, cell: (s) => [h('a', { href: href('sources', s.source), 'data-row-link': '' }, sourceName(s.source, { max: 40 })), seenNote(seenBrief(s, mem, Date.now(), new Date(start).toISOString()))] },
+        { label: 'Source', className: 'nowrap', lead: true, cell: (s) => [h('a', { href: href('sources', s.source), 'data-row-link': '' }, sourceName(s.source, { max: 40 })), seenNote(seenBrief(s, mem, Date.now(), new Date(start).toISOString())), caseMark(caseOf.get(s.source) || [])] },
         { label: 'Severity', cell: (s) => sevChip(s.max_severity) },
         { label: `Visits ${WHEN[window]}`, className: 'col-strip', cell: (s) => { const slot = h('span', { class: 'strip-slot' }, strip(s)); slots.set(s.source, slot); return slot; } },
         { label: 'Events and signals', num: true, className: 'col-tight', cell: (s) => formatCount(s.events) },
@@ -160,6 +164,7 @@ export default {
           const fresh = (Array.isArray(next.sources) ? next.sources : []).filter((s) => !seen.has(s.source));
           for (const s of fresh) seen.add(s.source);
           sources.push(...fresh);
+          learnCases(next);
           list?.append(fresh.filter((s) => !isLocal(s)));
           if (fresh.some(isLocal)) { inside.push(...fresh.filter(isLocal)); paintNear(); }
           cursor = next.next_cursor || '';
