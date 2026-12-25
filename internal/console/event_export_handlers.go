@@ -2,13 +2,14 @@ package console
 
 import (
 	"net/http"
+	"net/url"
 	"unicode/utf8"
 
 	"github.com/metaforismo/aegismesh/internal/eventexport"
 )
 
 func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request, credentials caller) {
-	values, ok := query(w, r, "session", "source", "investigation", "window", "format")
+	values, ok := query(w, r, "session", "source", "investigation", "campaign", "window", "format")
 	if !ok {
 		return
 	}
@@ -31,10 +32,7 @@ func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request, credential
 		fail(w, 503, "unavailable", "event export exceeds limits or evidence is invalid; narrow scope")
 		return
 	}
-	target := values.Get("session")
-	if target == "" {
-		target = values.Get("investigation")
-	}
+	target := exportTarget(values)
 	if s.record(r, credentials.session.Principal, "export.events", target, "ok") != nil {
 		fail(w, 503, "unavailable", "audit trail is unavailable")
 		return
@@ -52,9 +50,20 @@ func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request, credential
 	attachment(w, body, contentType, "aegismesh-events-"+format+"."+extension)
 }
 
+// exportTarget names the exported object in the audit trail. A source export
+// has none, as before; a window is a fixed word.
+func exportTarget(values url.Values) string {
+	for _, key := range []string{"session", "investigation", "campaign", "window"} {
+		if value := values.Get(key); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 func validExportScope(values map[string][]string) bool {
 	count := 0
-	for _, key := range []string{"session", "source", "investigation", "window"} {
+	for _, key := range []string{"session", "source", "investigation", "campaign", "window"} {
 		if v, ok := values[key]; ok {
 			if len(v) != 1 || v[0] == "" {
 				return false
