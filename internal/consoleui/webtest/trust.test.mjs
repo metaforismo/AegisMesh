@@ -29,6 +29,7 @@ test('visitors: the server’s total is used as it is, and its parts are never a
   assert.deepEqual([v.total, v.gone, v.local.machine, v.period.complete], [1076, 545, 1, true]);
   assert.equal(localWords(v.local), '1 of them this machine');
   assert.equal(readVisitors(undefined), null);
+  assert.match(readPeriod({ note: 'Events before 2026-12-23T15:44:11Z may be missing.' }).note, /^Events before Dec 23 .*15:44 UTC may be missing\.$/);
   assert.equal(readPeriod({ note: 'a\u202eb' }).note.includes('\u202e'), false);
 });
 
@@ -209,4 +210,14 @@ test('audit: the server’s words, also for an attempt; a deleted case leads bac
   assert.match(root.textContent, /It held 16 events .*and 1 note\. Highest severity critical\. Priority medium\./);
   assert.ok(hrefs(root).includes(`#/sessions/${sid(7)}`));
   assert.match(root.textContent, /future\.thing/);
+});
+
+test('sources: where the window is as long as the memory, a visitor of several visits is counted, not called a first visit', async () => {
+  const { seenBrief, readMemory } = await import('../static/assets/js/lib/memory.js');
+  const mem = readMemory({ state: 'on', complete_since: iso(NOW - 7 * DAY - 1200e3), limited_by: 'counting_start' });
+  const s = { seen: 'first_time', memory: { first_seen: iso(NOW - 3 * DAY), visits: 3 } };
+  assert.match(seenBrief(s, mem, NOW, iso(NOW - 7 * DAY)).text, /^3 visits since /);
+  assert.equal(seenBrief(s, mem, NOW, iso(NOW - 7 * DAY)).key, 'before', 'the mark says several too');
+  assert.match(seenBrief(s, mem, NOW, iso(NOW - DAY)).text, /^First visits since .*, 3 so far$/);
+  assert.match(seenBrief({ ...s, memory: { ...s.memory, visits: 1 } }, mem, NOW, iso(NOW - 7 * DAY)).text, /^First visit since /);
 });

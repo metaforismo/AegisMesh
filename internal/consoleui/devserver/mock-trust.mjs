@@ -248,7 +248,7 @@ export function foldedNotice(rule, kind, severity, events) {
   for (const e of mine) if (e.source) by.set(e.source, (by.get(e.source) || 0) + 1);
   const [since, until] = [mine[0].time, mine.at(-1).time];
   return {
-    kind, severity, overflow: true, rule_id: rule, at: ms(until), title: FOLDED[rule](mine.length), link: null,
+    kind, severity, overflow: true, rule_id: rule, at: ms(until), title: FOLDED[rule](mine.length), link: { route: 'event', id: mine.at(-1).id },
     summary: `Between ${when(since)} and ${when(until)} UTC, ${mine.length} events match rule ${rule}, from ${by.size} addresses. They came faster than the inbox lists them, so they are counted together; some may also have a notice of their own.`,
     events: { rule, since, until, count: mine.length, source_count: by.size, sources: [...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([source, n]) => ({ source, locality: localityOf(source), events: n })), period: { since, until, covers_since: since, complete: true, limited_by: '', note: '' } },
   };

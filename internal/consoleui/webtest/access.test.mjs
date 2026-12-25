@@ -218,5 +218,11 @@ test('tour placement never covers its target or the key content beside it (1440 
   const p3 = tourPlacement(b375, { width: 320, height: 220 }, { width: 375, height: 812 }, [{ left: 16, top: 908, right: 359, bottom: 1166 }]);
   assert.equal(ov(rect(p3, { width: 320, height: 220 }), b375), 0);
   assert.equal(p3.side, 'above');
-  for (const p of [p1, p2, p3]) assert.ok(p.left >= 8 && p.top >= 8);
+  // A field with no room beside it: a corner of it is covered, never the headline.
+  const field = { left: 24, top: 212, right: 1416, bottom: 835 };
+  const headline = [{ left: 24, top: 64, right: 981, bottom: 101 }, { left: 24, top: 109, right: 1019, bottom: 160 }];
+  const p4 = tourPlacement(field, box, { width: 1440, height: 1000 }, headline);
+  for (const a of headline) assert.equal(ov(rect(p4, box), a), 0);
+  assert.ok(ov(rect(p4, box), field) < 0.05 * 1392 * 623);
+  for (const p of [p1, p2, p3, p4]) assert.ok(p.left >= 8 && p.top >= 8);
 });

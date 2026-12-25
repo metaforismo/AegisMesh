@@ -196,7 +196,7 @@ export function observationNotice(e, ruleTitle = '') {
 export function seedNotifications(store, { events = [], campaigns = [], posture = null, investigations = [], ruleTitle = () => '', now = Date.now(), principals = {}, folded = [], seen = null }) {
   const seeds = [];
   // Round 12: one notice for many of a kind, with the events it stands for.
-  for (const f of folded) seeds.push({ kind: f.kind, severity: f.severity, at: f.at, title: f.title, summary: f.summary, count: f.events.count, more: { overflow: true, rule_id: f.rule_id, events: f.events } });
+  for (const f of folded) seeds.push({ kind: f.kind, severity: f.severity, at: f.at, title: f.title, summary: f.summary, count: f.events.count, link: f.link, more: { overflow: true, rule_id: f.rule_id, events: f.events } });
   for (const e of events) {
     if (e.node) continue;
     const n = observationNotice(e, ruleTitle(e.rule_ids?.[0]));

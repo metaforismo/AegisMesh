@@ -56,9 +56,9 @@ export function seenWords(seen, { first = '', visits = null, approx = false, at 
 // is as long as the memory: then everybody is one, and the day says more.
 export function seenBrief(s, mem, now = Date.now(), from = '') {
   const words = sourceSeen(s, mem, now);
-  const plain = words?.key === 'first_time' && Number(s.memory?.visits) > 1 && !reachesPast(mem, from);
+  const plain = words?.key === 'first' && Number(s.memory?.visits) > 1 && !reachesPast(mem, from);
   if ((words?.key !== 'before' && !plain) || !time(s.memory?.first_seen)) return words;
-  return { ...words, text: `${visitsText(Number(s.memory.visits) || 1, s.memory.visits_approximate === true)} since ${sinceDay(s.memory.first_seen, now)}` };
+  return { key: 'before', text: `${visitsText(Number(s.memory.visits) || 1, s.memory.visits_approximate === true)} since ${sinceDay(s.memory.first_seen, now)}` };
 }
 
 // The same, from the objects the server sends: a session's `visitor`, or a

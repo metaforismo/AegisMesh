@@ -55,7 +55,9 @@ export function mayCompare(raw, fallback = false) {
 const natural = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
 const stamp = (v) => (typeof v === 'string' && parseTime(v) ? v : '');
 const NOTE_MAX = 400;
-const sentence = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').trim().slice(0, NOTE_MAX) : '');
+// A machine's timestamp inside a sentence is written as the console writes one.
+const moments = (s) => s.replace(/\b\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, (t) => (parseTime(t) ? formatMoment(t) : t));
+const sentence = (v) => (typeof v === 'string' ? moments(v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').trim().slice(0, NOTE_MAX)) : '');
 
 // The time a figure stands for. `note` is the server's finished sentence and
 // is there when something is missing.
