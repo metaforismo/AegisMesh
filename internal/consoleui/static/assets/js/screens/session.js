@@ -23,7 +23,7 @@ import { seenNote } from '../ui/memory.js';
 import { historyStrip } from '../ui/history.js';
 import { readMemory, visitSeen, visitPlace, rememberedVisits, memoryNotes } from '../lib/memory.js';
 import { classificationMeta } from '../lib/taxonomy.js';
-import { keyOfEntry, readingLine, observationList, stepList, stageLabel, surfaceChips } from '../ui/visit.js';
+import { keyOfEntry, readingLine, plantedLine, observationList, stepList, stageLabel, surfaceChips } from '../ui/visit.js';
 import { downloadActions } from '../ui/downloads.js';
 import { visitCaseActions, visitCaseLine } from '../ui/open-investigation.js';
 import { scopeMeta } from '../lib/address.js';
@@ -32,8 +32,8 @@ import { createDrawer } from '../ui/event-drawer.js';
 import { renderEventDetail } from './event.js';
 import { tenantInfo } from '../lib/tenant.js';
 import { actorProfileView, signalNotes } from '../ui/insight.js';
-import { isCampaignId, plural } from '../lib/insight.js';
-import { storyAnswer, surfacesText, visitBrief, readingOf, tellingClause } from '../lib/visit.js';
+import { clientName, isCampaignId, plural } from '../lib/insight.js';
+import { storyAnswer, surfacesText, visitCountsText, visitBrief, readingOf, tellingClause } from '../lib/visit.js';
 
 const side = (title, ...body) => h('section', { class: 'side' }, h('h2', null, title), body);
 
@@ -228,7 +228,7 @@ export default {
       pageHead({
         crumbs: [['Visits', href('sessions')], [evidence(d.source, { max: 28 }), href('sources', d.source)], ['Visit', null]],
         title: timeline.length ? answer.map((s) => (s.t === 'ev' ? evidence(s.v, { max: 80 }) : s.v)) : 'This visit can no longer be read here',
-        lead: [sevChip(d.max_severity), scopeChip(scopeMeta(d.source)), h('span', null, `${plural(total, 'event')} on ${surfacesText(d.sensor_kinds)}. Last seen ${formatRelative(d.last_seen)}.`), seenNote(visitSeen(d.visitor, mem))],
+        lead: [sevChip(d.max_severity), scopeChip(scopeMeta(d.source)), h('span', null, `${visitCountsText(d, surfacesText(d.sensor_kinds))}. Last seen ${formatRelative(d.last_seen)}.`), seenNote(visitSeen(d.visitor, mem))],
         about: [
           ['Who this is', 'The source is an address as the decoys recorded it, not a verified identity. NAT and proxies can combine several people in one.'],
           scopeMeta(d.source) ? [scopeMeta(d.source).label, scopeMeta(d.source).title] : null,
@@ -248,7 +248,7 @@ export default {
         h('div', { class: 'field__bar' },
           h('p', { class: 'field__note' }, d.timeline_truncated ? `First ${formatCount(timeline.length)} of ${formatCount(total)} events drawn. ` : null, 'Ringed steps matched a rule. Short gaps are stretched and long ones cut.'),
           h('div', { class: 'field__tools' }, trackKey()))),
-      h('section', { class: 'reads', 'aria-labelledby': 'reads-title' }, h('h2', { id: 'reads-title', class: 'visually-hidden' }, 'How it reads'), readingLine(d)),
+      h('section', { class: 'reads', 'aria-labelledby': 'reads-title' }, h('h2', { id: 'reads-title', class: 'visually-hidden' }, 'How it reads'), readingLine(d), plantedLine(d)),
       visitCaseLine(d),
       campaignLine(ctx, d),
       history(d, mem) || (mem ? null : otherVisits(d)),
@@ -266,6 +266,7 @@ export default {
             ['Last seen', formatDateTime(d.last_seen)],
             ['Decoys', h('span', { class: 'chip-row' }, surfaceChips(d), d.sensors_truncated ? chip('more not listed') : null)],
             ['Events', h('span', { class: 'chip-row' }, Object.entries(d.classification_counts || {}).map(([k, v]) => chip(`${v} ${classificationMeta(k).label.toLowerCase()}`)))],
+            Array.isArray(d.client_families) && d.client_families.length ? ['Called itself', h('span', { title: 'What its software claimed in its requests. Any client can claim to be another.' }, d.client_families.map((f) => clientName(String(f))).join(', '))] : null,
             ['Visit id', copyable(d.id, { label: 'visit id', display: `${String(d.id).slice(0, 12)}…` })],
           ])))));
 

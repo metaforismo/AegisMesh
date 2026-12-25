@@ -90,13 +90,17 @@ export default {
     const total = Number(m?.events) || Number(s.events) || rows.length;
     const held = Number.isInteger(res.indexed_events) ? res.indexed_events : total;
 
+    const signals = Number((m || s).signals) || 0;
+    const did = Math.max(0, total - signals);
+    const wrote = signals ? `, and ${plural(signals, 'signal')} AegisMesh wrote about ${did === 1 ? 'it' : 'them'}` : '';
+
     // ---- The answer: how often it came, else how much it sent ----
     const since = s.first_seen ? dayLabel(s.first_seen) : '';
     const sinceText = !since ? '' : since === 'Today' || since === 'Yesterday' ? ` since ${since.toLowerCase()}` : ` since ${since}`;
     const cover = m ? null : readCoverage(vis?.window_coverage);
     const often = m ? (made === 1 ? ` made one visit, ${onDay(m.first_seen)}` : ` made ${m.visits_approximate ? 'about ' : ''}${plural(made, 'visit')}${dayLabel(m.first_seen) === 'Today' ? ' today' : ` since ${onDay(m.first_seen).replace(/^on /, '')}`}`) : '';
     const when = coveredWhen(cover, 'in the last 7 days');
-    const title = m ? [evidence(key, { max: 80 }), often] : made ? [evidence(key, { max: 80 }), ` made ${plural(made, 'visit')} ${when}`] : total ? [evidence(key, { max: 80 }), ` sent ${plural(total, 'event')}${sinceText}`] : ['Nothing to read from ', evidence(key, { max: 80 })];
+    const title = m ? [evidence(key, { max: 80 }), often] : made ? [evidence(key, { max: 80 }), ` made ${plural(made, 'visit')} ${when}`] : total ? [evidence(key, { max: 80 }), ` sent ${plural(did, 'event')}${sinceText}`] : ['Nothing to read from ', evidence(key, { max: 80 })];
 
     // ---- The drawing ----
     let drawing = null;
@@ -142,7 +146,7 @@ export default {
       pageHead({
         crumbs: [['Sources', '#/sources'], ['Source', null]],
         title,
-        lead: total ? [sevChip(s.max_severity), scopeChip(scopeMeta(key)), m ? h('span', null, `${plural(total, 'event')} in all on ${surfacesText(realKinds(m.kinds))}${held < total && !gone ? `, of which ${formatCount(held)} can still be opened` : ''}. Last seen ${formatRelative(m.last_seen)}.`) : h('span', null, `${plural(total, 'event')} on ${surfacesText(realKinds(s.kinds))}${sinceText}. Last seen ${formatRelative(s.last_seen)}.`), seenNote(res.latest_visit?.seen === 'first_time' ? visitSeen(res.latest_visit, mem) : null), h('span', { class: 'page-head__qual' }, ` ${[coverageNote(cover), 'An address as recorded, not an identity.'].filter(Boolean).join(' ')}`)] : null,
+        lead: total ? [sevChip(s.max_severity), scopeChip(scopeMeta(key)), m ? h('span', null, `${plural(did, 'event')} in all on ${surfacesText(realKinds(m.kinds))}${wrote}. ${held < total && !gone ? `The last ${formatCount(held)} can still be opened. ` : ''}Last seen ${formatRelative(m.last_seen)}.`) : h('span', null, `${plural(did, 'event')} on ${surfacesText(realKinds(s.kinds))}${sinceText}${wrote}. Last seen ${formatRelative(s.last_seen)}.`), seenNote(res.latest_visit?.seen === 'first_time' ? visitSeen(res.latest_visit, mem) : null), h('span', { class: 'page-head__qual' }, ` ${[coverageNote(cover), 'An address as recorded, not an identity.'].filter(Boolean).join(' ')}`)] : null,
         actions: gone ? [] : [total ? downloadMenu(ctx, { label: 'Get its files', scope: { source: key }, covers: 'this source', source: key }) : null, h('a', { class: 'btn', href: href('events', { source: key }) }, 'All its events')],
         about: [
           ['Who this is', 'The value is what the decoys recorded, and whoever sent it can influence it. NAT and proxies can combine several people in one address, and one person can use several.'],
@@ -177,7 +181,7 @@ export default {
           gone ? null : side('Pace', paceSlot),
           side('Details', kv([
             ['Decoy tool calls', formatCount((m || s).canary_invocations)],
-            ['Links written by rules', formatCount((m || s).signals)],
+            ['Signals AegisMesh wrote', formatCount(signals)],
             m?.rule_ids?.length ? ['Rules', h('span', { class: 'chip-row' }, ruleChips(m.rule_ids, undefined, { max: 14 }))] : null,
             ['Decoys', chipList(realSensors(m || s), { max: 12 })],
             ['First seen', timeEl((m || s).first_seen)],

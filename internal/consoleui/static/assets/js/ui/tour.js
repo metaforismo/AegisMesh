@@ -10,7 +10,7 @@ import { TOUR_KEY, tourStepsFor, tourPlacement } from '../lib/viz.js';
 
 const STEPS = [
   // `avoid`: what the step talks about, which the popover must not cover.
-  { target: '.field__plot', avoid: ['.page-head__title'], title: 'This is the field', text: 'Each band is one of your decoys and time runs left to right. Every stroke is a visit, on the decoys it touched. Click one to read its story.' },
+  { target: '.field__plot', avoid: ['.page-head__title', '.page-head__lead'], title: 'This is the field', text: 'Each band is one of your decoys and time runs left to right. Every stroke is a visit, on the decoys it touched. Click one to read its story.' },
   { target: '.field__tools', avoid: ['.field__names'], title: 'Weight, texture, shape', text: 'A heavier line has a higher severity. Dashes read as automated. A yellow diamond called a decoy tool. The key is always here, and so is a table with the same visits.' },
   { target: '.vol', avoid: ['.field__names'], title: 'Choose the hours', text: 'The strip under the lanes counts every event, and in plum what AegisMesh linked. Click a bar to open its events, or drag across it to look closer at those hours.' },
   { target: '.area', title: 'Start here', text: 'What visitors did, the most telling first. Each heading opens everyone who did it. The console says what a decoy recorded, not who was behind it.' },
@@ -102,15 +102,22 @@ export function startTour() {
     target.scrollIntoView?.({ block: 'nearest' });
     // Make room for the popover beneath the target when scrolling can: the
     // page moves up by what is missing, as long as the target stays clear
-    // of the top bar. Otherwise tourPlacement finds the least covered spot.
+    // of the top bar and what the step must not cover stays on screen too: the
+    // headline is the answer people came for. Otherwise tourPlacement finds
+    // the least covered spot.
     const r0 = target.getBoundingClientRect();
     const topbar = document.querySelector('.shell__top')?.getBoundingClientRect().bottom || 0;
     const need = r0.bottom + 10 + (box.offsetHeight || 200) + 8 - window.innerHeight;
-    if (need > 0 && r0.top - need >= topbar + 8 && target.closest('.shell__main')) window.scrollBy?.(0, need);
+    const highest = Math.min(r0.top, ...avoidSel.map((sel) => document.querySelector(sel)?.getBoundingClientRect()).filter((a) => a && a.height && a.top >= topbar).map((a) => a.top));
+    if (need > 0 && highest - need >= topbar + 8 && target.closest('.shell__main')) window.scrollBy?.(0, need);
     place();
     title.focus({ preventScroll: true });
   };
-  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); finish(); } };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); finish(); }
+    // Each step starts on its title: Return there goes on, as on Next.
+    if (e.key === 'Enter' && e.target === title) { e.preventDefault(); next.click(); }
+  };
   const onResize = () => target && place();
   const onScroll = () => target && place();
   back.addEventListener('click', () => show(Math.max(0, i - 1)));

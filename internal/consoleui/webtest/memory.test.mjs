@@ -115,7 +115,7 @@ test('remembered: totals of everybody, labelled as totals; an older server says 
   const c = ctx({ sources: async () => ({ scope: 'remembered', figures_from: 'memory', sources: [row({ indexed_events: 0 })], total: 1075, by_seen: {}, visitor_memory: STATUS, next_cursor: 'n', as_of: iso(NOW) }) }, { query: { scope: 'remembered' } });
   const root = await show(sources, c);
   assert.match(h1(root), /^1,075 visitors remembered since /);
-  assert.match(one(root, tag('table')).textContent, /Events in all/);
+  assert.match(one(root, tag('table')).textContent, /Events and signals/);
   assert.match(one(root, tag('table')).textContent, /Summary only/);
   assertEvidence(root);
   const refuse = async () => { throw Object.assign(new Error('unknown query parameter'), { status: 400, code: 'invalid_argument' }); };

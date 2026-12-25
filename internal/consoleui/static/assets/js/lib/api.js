@@ -18,7 +18,7 @@ export class ApiError extends Error {
   }
 }
 
-const KNOWN_CODES = new Set(['invalid_argument', 'unauthenticated', 'forbidden', 'not_found', 'conflict', 'rate_limited', 'unavailable', 'internal']);
+const KNOWN_CODES = new Set(['invalid_argument', 'unauthenticated', 'forbidden', 'not_found', 'conflict', 'rate_limited', 'too_many_requests', 'export_too_large', 'unavailable', 'internal']);
 // A server may answer a conflict with a specific reason in place of the
 // generic code (409 "last_admin", "not_managed", "name_taken",
 // "limit_reached"). The generic code still follows the status; the reason is
@@ -30,7 +30,7 @@ const MAX_ERROR_MESSAGE = 300;
 function codeForStatus(status) {
   return {
     400: 'invalid_argument', 401: 'unauthenticated', 403: 'forbidden', 404: 'not_found',
-    409: 'conflict', 429: 'rate_limited', 503: 'unavailable',
+    409: 'conflict', 413: 'export_too_large', 429: 'too_many_requests', 503: 'unavailable',
   }[status] ?? 'internal';
 }
 
@@ -56,6 +56,37 @@ async function toApiError(res) {
   return err;
 }
 
+// The server computes at most eight answers at a time for one person and
+// refuses the ninth, and a page asks for about that many when it opens. So
+// the console waits its own turn: a page never gets itself refused.
+const AT_ONCE = 6;
+function turns(limit) {
+  let going = 0;
+  const waiting = [];
+  const leave = () => {
+    going--;
+    waiting.shift()?.();
+  };
+  return (signal) => new Promise((resolve, reject) => {
+    const enter = () => {
+      signal?.removeEventListener('abort', drop);
+      going++;
+      let left = false;
+      resolve(() => { if (!left) { left = true; leave(); } });
+    };
+    const drop = () => {
+      const i = waiting.indexOf(enter);
+      if (i >= 0) waiting.splice(i, 1);
+      reject(new DOMException('The request was cancelled.', 'AbortError'));
+    };
+    if (going < limit) enter();
+    else {
+      waiting.push(enter);
+      signal?.addEventListener('abort', drop, { once: true });
+    }
+  });
+}
+
 export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base = '/api/v1', onUnauthenticated = () => {} } = {}) {
   let csrf = null;
   // A tenant switch rotates the session cookie and invalidates the old one.
@@ -64,6 +95,7 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
   // that started before (or during) a switch is an answer, not a sign-out.
   let epoch = 0;
   let switching = false;
+  const turn = turns(AT_ONCE);
 
   async function request(method, path, { query, body, signal, allow401 = false, raw = false } = {}) {
     const startedAt = epoch;
@@ -76,11 +108,15 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
     }
     if (method !== 'GET' && csrf) headers[CSRF_HEADER] = csrf;
     let res;
+    // Only reads wait: something a person just asked for goes first.
+    const done = method === 'GET' ? await turn(signal) : () => {};
     try {
       res = await fetchImpl(`${base}${path}${qs ? `?${qs}` : ''}`, init);
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
       throw new ApiError(0, 'unavailable', 'The console server could not be reached.');
+    } finally {
+      done();
     }
     if (res.status === 204) return null;
     if (!res.ok) {
@@ -205,6 +241,8 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
     visitGroups: (window, opts) => get('/visit-groups', { window }, opts),
     attackSession: (id, opts) => get(`/sessions/${seg(id)}`, undefined, opts),
     coverage: (window, opts) => get('/coverage', { window }, opts),
+    // What each file of a scope would hold, before one is asked for (round 12).
+    exportPlan: (scope, opts) => get('/export/plan', scope, opts),
     exportIndicators: (scope, format, opts) => get('/export/indicators', { ...scope, format }, { ...opts, raw: true }),
     sessionReport: (id, opts) => get(`/sessions/${seg(id)}/report`, undefined, { ...opts, raw: true }),
     investigationReport: (id, opts) => get(`/investigations/${seg(id)}/report`, undefined, { ...opts, raw: true }),
@@ -281,6 +319,15 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
   };
 }
 
+// The server's own sentence and how long to wait, for the refusals that say
+// both. Nothing is tried again by itself: that would only add to the queue.
+const upper = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+function waitDetail(err) {
+  const said = upper(String(err.message || '').trim()).replace(/[.\s]+$/, '');
+  const s = Math.ceil(err.retryAfter);
+  return `${said || 'The console is busy'}.${s ? ` Wait ${s === 1 ? 'a second' : `${s} seconds`}, then try again.` : ''}`;
+}
+
 // Plain-language explanation for an error, written for the operator.
 export function describeError(err) {
   if (!(err instanceof ApiError)) return { title: 'Something went wrong', detail: String(err?.message ?? err) };
@@ -289,7 +336,9 @@ export function describeError(err) {
     case 'forbidden': return { title: 'Not permitted', detail: 'Your role does not grant access to this. Ask an admin if you need it.' };
     case 'not_found': return { title: 'Not found', detail: 'It may have aged out of the in-memory index. Older evidence stays on disk; the aegismesh inspect command reads it.' };
     case 'rate_limited': return { title: 'Too many attempts', detail: err.retryAfter ? `Wait ${err.retryAfter}s and try again.` : 'Wait a moment and try again.' };
-    case 'unavailable': return { title: 'Console unavailable', detail: err.status === 0 ? 'The console server could not be reached. Check that AegisMesh is running.' : err.message };
+    case 'too_many_requests': return { title: 'Too much at once', detail: waitDetail(err) };
+    case 'export_too_large': return { title: 'Too large for one file', detail: `${upper(err.message)}`.replace(/([^.])$/, '$1.') };
+    case 'unavailable': return err.retryAfter ? { title: 'The console is busy', detail: waitDetail(err) } : { title: 'Console unavailable', detail: err.status === 0 ? 'The console server could not be reached. Check that AegisMesh is running.' : err.message };
     case 'invalid_argument': return { title: 'Request rejected', detail: err.message };
     case 'conflict': return { title: 'Conflict', detail: err.message };
     default: return { title: 'Server error', detail: err.message };

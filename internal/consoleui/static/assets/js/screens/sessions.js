@@ -21,7 +21,7 @@ import { ruleChips } from './shared.js';
 import { icon } from '../ui/icons.js';
 import { isCampaignId, plural } from '../lib/insight.js';
 import { visitBrief, visitFacts, readingOf, readGroups, groupClause } from '../lib/visit.js';
-import { readCoverage, coveredWhen, coverageNote } from '../lib/coverage.js';
+import { readCoverage, coveredWhen, coverageNote, sinceText, isPartial } from '../lib/coverage.js';
 import { readMemory, visitSeen, sinceDay, memoryNotes } from '../lib/memory.js';
 import { seenNote } from '../ui/memory.js';
 import { visitCaseActions, visitCaseLine } from '../ui/open-investigation.js';
@@ -219,17 +219,25 @@ export default {
     });
 
     const when = coveredWhen(cover, WHEN[f.window]);
+    // Past what can be opened, the memory still counts them.
+    const allSince = isPartial(cover) ? sinceText(groups?.period?.from) : '';
+    const more = !allSince ? '' : chosen?.whole ? `${plural(chosen.whole.visitors, 'visitor')} in all ${allSince}.` : !wanted && !f.source && groups?.whole ? `${plural(groups.whole.visits, 'visit')} in all ${allSince}; only these can still be opened.` : '';
+    // The export takes these filters, not whether they had been here before.
+    const narrowed = canFilter ? Object.fromEntries(['severity', 'reading', 'rule', 'group'].filter((k) => f[k]).map((k) => [k, f[k]])) : {};
+    const filters = Object.keys(narrowed).length ? narrowed : null;
+    const regardless = f.seen && canFilter ? ', whether or not they had been here before' : '';
     const did = [chosen ? `${plural(chosen.visitors, 'visitor')} ${chosen.clause}` : f.group && canFilter ? groupClause(f.group) : '', f.reading && canFilter ? `visits that ${DID[f.reading]}` : '', f.seen && canFilter ? (f.seen === 'before' ? 'visitors who had been here before' : `first visits${mem?.since ? ` since ${sinceDay(mem.since)}` : ''}`) : '', f.severity && canFilter ? (f.severity === 'critical' ? 'critical severity' : `${severityLabel(f.severity).toLowerCase()} severity or higher`) : ''].filter(Boolean);
     ctx.tools?.(segmented({ label: 'Time window', options: WINDOWS, value: f.window, onChange: (w) => go({ window: w }) }));
     mount(root,
       pageHead({
         title: visitsTitle(total, canFilter ? f : base, when),
-        lead: [did.length ? `${did.join(', ').replace(/^./, (x) => x.toUpperCase())}. ` : null, h('span', { class: 'page-head__qual' }, [coverageNote(cover), !cover && res.bounds?.scan_truncated ? 'Older events are past the scan limit.' : '', 'Most recent first.'].filter(Boolean).join(' '))],
+        lead: [did.length ? `${did.join(', ').replace(/^./, (x) => x.toUpperCase())}. ` : null, more ? `${more} ` : null, h('span', { class: 'page-head__qual' }, [coverageNote(cover), !cover && res.bounds?.scan_truncated ? 'Older events are past the scan limit.' : '', 'Most recent first.'].filter(Boolean).join(' '))],
         actions: [downloadMenu(ctx, f.source
-          ? { label: 'Get its files', scope: { source: f.source }, covers: 'this source', source: f.source }
-          : { label: 'Get the addresses', scope: { window: f.window }, covers: `everyone who came ${WHEN[f.window]}${wanted ? ', not only the visits filtered here' : ''}`, wide: true })],
+          ? { label: 'Get its files', scope: { source: f.source }, covers: `this source${wanted ? ', not only the visits filtered here' : ''}`, source: f.source }
+          : filters ? { label: 'Get these addresses', scope: { window: f.window }, filters, covers: `the visits filtered here${regardless}`, coversAll: `everyone who came ${WHEN[f.window]}, not only the visits filtered here` }
+            : { label: 'Get the addresses', scope: { window: f.window }, covers: `everyone who came ${WHEN[f.window]}${regardless}` })],
         about: [
-          ['What a visit is', 'What one source did, until it went quiet for more than 30 minutes. Counts cover the whole visit, even the part before this window.'],
+          ['What a visit is', 'What one source did, until it went quiet for more than 30 minutes. Counts cover the whole visit, even the part before this window, and leave out the signals AegisMesh wrote about it.'],
           ['What it is built from', boundsNote(res.bounds)],
           ...memoryNotes(mem),
           ['How a visit reads', ['The reading comes from pace and from the rules that fired. It is an observation, never a verdict about who is behind it. ', h('a', { href: '#/guide?t=automation' }, 'More in the guide')]],

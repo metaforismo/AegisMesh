@@ -13,6 +13,8 @@ import { SEVERITIES, severityRank } from './taxonomy.js';
 import { isSectionId } from './settings.js';
 import { dayKey, dayLabel } from './format.js';
 
+const isRuleId = (v) => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(v);
+
 export const NOTIFICATION_KINDS = Object.freeze(['critical_observation', 'honeytoken_replay', 'agent_canary', 'new_campaign', 'posture_attention', 'account_security', 'assignment']);
 
 // Words for each kind: a short label (list rows, filters), the preference
@@ -78,6 +80,17 @@ const OVERFLOW_LISTS = Object.freeze({
 
 const timeOf = (v) => (typeof v === 'string' && RFC3339.test(v) ? v : '');
 
+// What a folded notice counts: a list of events that finds exactly those, and
+// the addresses behind them. The times keep their fractions of a second.
+function foldedEvents(e) {
+  if (!e || typeof e !== 'object' || !isRuleId(e.rule) || !timeOf(e.since) || !timeOf(e.until)) return null;
+  const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+  return {
+    href: href('events', { rule: e.rule, since: e.since, until: e.until }), count: n(e.count), sourceCount: n(e.source_count), note: e.period?.complete === false ? cleanText(e.period.note, SUMMARY_MAX) : '',
+    sources: (Array.isArray(e.sources) ? e.sources : []).filter((s) => s && typeof s.source === 'string' && s.source).slice(0, 5).map((s) => ({ source: s.source.slice(0, 128), events: n(s.events) })),
+  };
+}
+
 // One item from the server (or a live event) → a validated item, or null.
 // `last_at` is when the newest thing it counts happened: a notice that keeps
 // counting repeats would otherwise carry the time of the first one.
@@ -85,6 +98,7 @@ const timeOf = (v) => (typeof v === 'string' && RFC3339.test(v) ? v : '');
 export function normalizeNotification(raw) {
   if (!raw || typeof raw !== 'object' || !isNotificationId(raw.id) || !isNotificationKind(raw.kind)) return null;
   const count = Number(raw.group_count);
+  const events = raw.overflow === true ? foldedEvents(raw.events) : null;
   return {
     id: raw.id,
     kind: raw.kind,
@@ -95,7 +109,8 @@ export function normalizeNotification(raw) {
     last_at: timeOf(raw.updated_at) || timeOf(raw.created_at),
     read: raw.read === true,
     overflow: raw.overflow === true,
-    href: raw.overflow === true && OVERFLOW_LISTS[raw.kind] ? OVERFLOW_LISTS[raw.kind]() : notificationHref(raw.link),
+    events,
+    href: events ? events.href : raw.overflow === true && OVERFLOW_LISTS[raw.kind] ? OVERFLOW_LISTS[raw.kind]() : notificationHref(raw.link),
     group_count: Number.isInteger(count) && count > 1 ? count : 1,
   };
 }

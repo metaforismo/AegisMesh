@@ -171,6 +171,17 @@ export function expiryOptions(limits) {
   const def = Number.isInteger(limits?.default_key_days) && list.includes(limits.default_key_days) ? limits.default_key_days : (list.includes(EXPIRY_DEFAULT) ? EXPIRY_DEFAULT : list[list.length - 1]);
   return { presets: list, def };
 }
+// The same for a key somebody makes for their own account: it cannot last
+// longer than the key they signed in with (`latest`, null: no such limit).
+// `rest` is all the time that is left; no choice of days reaches that far.
+export function ownExpiryOptions(limits, latest, now = Date.now()) {
+  const all = expiryOptions(limits);
+  const end = Date.parse(latest ?? '');
+  if (!Number.isFinite(end)) return { ...all, rest: '' };
+  const presets = all.presets.filter((d) => now + d * 86400e3 <= end);
+  if (presets.length === all.presets.length) return { ...all, rest: '' };
+  return { presets, def: presets.includes(all.def) ? all.def : 0, rest: latest };
+}
 // Whether the console may change an account: the server's `editable` when
 // present, else the source rule.
 export const accountEditable = (a) => (typeof a?.editable === 'boolean' ? a.editable && a.source === 'managed' : a?.source === 'managed');

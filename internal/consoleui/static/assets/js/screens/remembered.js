@@ -47,7 +47,7 @@ export default async function renderRemembered(root, ctx, query) {
       { label: 'Highest severity', cell: (s) => sevChip(s.max_severity) },
       { label: `From first to last, since ${sinceDay(mem.countingSince || mem.since)}`, className: 'col-strip', cell: (s) => h('span', { class: 'strip-slot' }, visitStrip([], { start, end, first: s.first_seen, last: s.last_seen, ends: true })) },
       { label: 'Visits', num: true, cell: (s) => `${s.memory?.visits_approximate ? 'about ' : ''}${formatCount(s.memory?.visits)}` },
-      { label: 'Events in all', num: true, cell: (s) => formatCount(s.events) },
+      { label: 'Events and signals', num: true, cell: (s) => formatCount(s.events) },
       { label: 'First visit', className: 'nowrap', cell: (s) => timeEl(s.first_seen, { relative: true }) },
       { label: 'Last seen', className: 'nowrap', cell: (s) => timeEl(s.last_seen, { relative: true }) },
     ],

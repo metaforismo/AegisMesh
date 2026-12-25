@@ -6,7 +6,7 @@
 import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
 import { formatCount, formatDateTime, formatRelative } from '../lib/format.js';
-import { normalizeCampaign, basisText, spanText, plural, listJoin, isCampaignId } from '../lib/insight.js';
+import { normalizeCampaign, basisText, spanText, plural, listJoin, isCampaignId, clientName } from '../lib/insight.js';
 import { surfaceName, surfacesText, visitBrief, readingOf } from '../lib/visit.js';
 import { readMemory, rememberedVisits, sinceDay, memoryNotes } from '../lib/memory.js';
 import { stageMeta, boundsNote } from '../lib/story.js';
@@ -47,13 +47,37 @@ function stepsInWords(c, view) {
     const li = h('li', { class: 'step' },
       h('span', { class: 'step__n' }, String(i + 1)),
       h('span', { class: 'step__mark', 'aria-hidden': 'true' }, h('span', { class: ['rdot', n !== null && c.sessionCount && n < c.sessionCount ? 'rdot--some' : ''] })),
-      h('div', { class: 'step__body' }, evidence(s.shape || 'step', { max: 120 }), h('span', { class: 'step__meta' }, h('span', null, surfaceName(s.kind)), s.stage ? h('span', { title: stageMeta(s.stage).hint || null }, stageMeta(s.stage).label) : null)),
-      h('span', { class: 'step__when' }, n === null ? 'Not counted' : n >= c.sessionCount ? 'Every visit' : `${formatCount(n)} of ${formatCount(c.sessionCount)} visits`));
+      h('div', { class: 'step__body' }, evidence(s.shape || 'step', { max: 120 }), h('span', { class: 'step__meta' }, h('span', null, surfaceName(s.kind)), s.stage ? h('span', { title: stageMeta(s.stage).hint || null }, stageMeta(s.stage).label) : null, s.rules.length ? h('span', { class: 'chip-row' }, s.rules.slice(0, 4).map((r) => chip(r.sessions < (n ?? r.sessions) ? `${r.value}, ${formatCount(r.sessions)} of ${formatCount(n)}` : r.value, { mono: true }))) : null)),
+      h('span', { class: 'step__when' }, n === null ? 'Not counted' : n >= c.sessionCount ? 'Every visit' : [h('span', null, `${formatCount(n)} of ${formatCount(c.sessionCount)} visits`), s.unknown ? h('span', { class: 'note', title: 'They went on past the steps that were compared' }, `${formatCount(s.unknown)} not known`) : null]));
     li.addEventListener('pointerenter', () => view.hot(i, true));
     li.addEventListener('pointerleave', () => view.hot(i, false));
     return li;
   }));
   return list;
+}
+
+// What every visit has, apart from what only some have. A server before round
+// 12 sends unions, which are then called that.
+function sharedSide(raw, c) {
+  const ruleChip = (r, text = r) => h('a', { class: 'rule-link', href: href('events', { rule: r }), title: `Events citing ${r}` }, chip(text, { mono: true }));
+  const why = c.basis.length ? h('p', null, `${listJoin(c.basis.map(basisText)).replace(/^./, (x) => x.toUpperCase())}.`) : h('p', { class: 'quiet' }, 'The server did not say.');
+  if (!c.shared) {
+    const clients = Array.isArray(raw?.client_families) ? raw.client_families.filter((f) => typeof f === 'string') : [];
+    return [side('What they share', why), !c.ruleIds.length && !clients.length ? null : side('Found in at least one visit', h('p', { class: 'note' }, 'Rules that fired, and names the clients gave themselves. Not shared by all of them.'),
+      c.ruleIds.length ? h('p', { class: 'chip-row' }, c.ruleIds.map((r) => ruleChip(r))) : null,
+      clients.length ? h('p', null, listJoin(clients.map(clientName)), '.') : null)];
+  }
+  const every = (l) => l.filter((x) => x.sessions >= c.sessionCount);
+  const some = (l) => l.filter((x) => x.sessions < c.sessionCount);
+  const of = (x) => `${formatCount(x.sessions)} of ${formatCount(c.sessionCount)}`;
+  const { rules, clients } = c.shared;
+  return [
+    side('What they share', why,
+      every(rules).length ? h('p', { class: 'chip-row' }, every(rules).map((x) => ruleChip(x.value))) : null,
+      every(clients).length ? h('p', null, `All of them called themselves: ${every(clients).map((x) => clientName(x.value)).join(', ')}.`) : null),
+    some(rules).length || some(clients).length ? side('Only some of them',
+      some(rules).length ? h('p', { class: 'chip-row' }, some(rules).map((x) => ruleChip(x.value, `${x.value}, ${of(x)}`))) : null,
+      some(clients).length ? h('p', null, `Called themselves: ${some(clients).map((x) => `${clientName(x.value)} (${of(x)})`).join(', ')}.`) : null) : null];
 }
 
 // The same steps before the visits that are drawn: how many, since when.
@@ -178,11 +202,7 @@ export default {
           score ? h('details', { class: ['fold', 'route-table'] }, h('summary', null, 'Every visit and step as a table'), score) : null),
         h('div', { class: 'story-side' },
           side('How they read', mixView(raw?.automation_counts), h('p', { class: 'note' }, 'A reading, not a verdict.')),
-          side('What they share', c.basis.length ? h('p', null, `${listJoin(c.basis.map(basisText)).replace(/^./, (x) => x.toUpperCase())}.`) : h('p', { class: 'quiet' }, 'The server did not say.')),
-          !c.ruleIds.length && !(Array.isArray(raw?.client_families) && raw.client_families.length) ? null : side('Found in at least one visit', h('p', { class: 'note' }, 'Rules that fired, and names the clients gave themselves. Not shared by all of them.'),
-            c.ruleIds.length ? h('p', { class: 'chip-row' }, c.ruleIds.map((r) => h('a', { class: 'rule-link', href: href('events', { rule: r }), title: `Events citing ${r}` }, chip(r, { mono: true })))) : null,
-            // Client families the members announced: received names.
-            Array.isArray(raw?.client_families) && raw.client_families.length ? h('p', { class: 'chip-row' }, raw.client_families.slice(0, 8).map((f) => evidence(String(f), { max: 32 }))) : null),
+          sharedSide(raw, c),
           c.sources.every((x) => drawnSources.has(x)) && c.sourceCount <= drawnSources.size ? null : side(`The ${plural(c.sourceCount, 'source')}`, sourceChips(named, { total: c.sourceCount, max: 20 }), c.sourceCount > 20 ? h('p', { class: 'note' }, 'The address list has all of them.') : null),
           side('Details', kv([
             ['Events', c.eventCount === null ? '—' : formatCount(c.eventCount)],

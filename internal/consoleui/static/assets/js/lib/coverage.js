@@ -3,7 +3,7 @@
 // evidence out of reach. A window that is only partly readable is named by
 // where it really starts, never by its length. Pure.
 
-import { formatMoment, parseTime } from './format.js';
+import { dayLabel, formatCount, formatMoment, parseTime } from './format.js';
 
 const STATUSES = ['full', 'partial', 'unknown'];
 
@@ -11,7 +11,7 @@ const STATUSES = ['full', 'partial', 'unknown'];
 export const LIMITS = Object.freeze({
   index_event_limit: 'The console holds a set number of the newest events in memory, and that is full.',
   index_byte_budget: 'The console holds at most 64 MiB of the newest events in memory, and that is full.',
-  analysis_sample: 'Only the newest 8,192 events are read for this.',
+  analysis_sample: 'Only the newest events are read for this.',
   history_unavailable: 'Stored history cannot be read back, so it starts when the process did.',
 });
 
@@ -48,4 +48,42 @@ export function coverageNote(c, what = '') {
 export function mayCompare(raw, fallback = false) {
   const c = readCoverage(raw);
   return c ? c.status === 'full' : Boolean(fallback);
+}
+
+// ---- Who came in a window (contract r12) --------------------------------------------
+
+const natural = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+const stamp = (v) => (typeof v === 'string' && parseTime(v) ? v : '');
+const NOTE_MAX = 400;
+const sentence = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, ' ').trim().slice(0, NOTE_MAX) : '');
+
+// The time a figure stands for. `note` is the server's finished sentence and
+// is there when something is missing.
+export function readPeriod(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  return { since: stamp(raw.since), from: stamp(raw.covers_since) || stamp(raw.since), complete: raw.complete === true, note: sentence(raw.note) };
+}
+
+// Addresses that are not the internet's, which are part of every total.
+export function readLocal(raw) {
+  return { machine: natural(raw?.this_machine), other: natural(raw?.other), note: sentence(raw?.note) };
+}
+
+// Everybody who came in a window, also those whose events are gone: the one
+// number of visitors every page shows. Null from an older server.
+export function readVisitors(raw) {
+  if (!raw || typeof raw !== 'object' || !Number.isInteger(raw.total) || raw.total < 0) return null;
+  return { total: raw.total, bySeverity: raw.by_severity && typeof raw.by_severity === 'object' ? raw.by_severity : {}, gone: natural(raw.only_remembered), local: readLocal(raw.local), period: readPeriod(raw.period) };
+}
+
+// "1 of them this machine", or ''.
+export function localWords(local) {
+  return [local?.machine ? `${formatCount(local.machine)} of them this machine` : '', local?.other ? `${formatCount(local.other)} from your own networks` : ''].filter(Boolean).join(' and ');
+}
+
+// "since Dec 18", for a figure that covers another time than the ones beside
+// it. Within the last two days the clock is needed too.
+export function sinceText(time, now = Date.now()) {
+  if (!stamp(time)) return '';
+  return `since ${['Today', 'Yesterday'].includes(dayLabel(time, now)) ? formatMoment(time, now) : dayLabel(time, now)}`;
 }

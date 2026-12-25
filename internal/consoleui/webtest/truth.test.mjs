@@ -146,7 +146,7 @@ const DETAIL = {
 };
 test('visit: what the reading rests on, its pace without AegisMesh’s own signals, why a step matters', async () => {
   const { root } = await show(story, ctx({ attackSession: async () => DETAIL }, { params: { id: DETAIL.id } }));
-  assert.match(one(root, has('reading')).textContent, /^Reads as a possible AI agent, because it followed an instruction planted for AI agents\. 1 of 13 signals observed/);
+  assert.match(one(root, has('reading')).textContent, /^Reads as a possible AI agent, because it followed an instruction planted for AI agents\. 1 of 13 signs seen/);
   assert.doesNotMatch(root.textContent, /agent_canary_followed|later_code/, 'no raw codes');
   // Two gaps of two seconds; the signal 1 ms after a step is not one.
   assert.deepEqual(all(root, has('cadence__count')).map((n) => Number(n.textContent)).reduce((a, b) => a + b), 2);
@@ -184,7 +184,7 @@ test('campaign: the title counts the steps the list marks "Every visit"', async 
 test('readings: thirteen signals, each with words; the server’s label is what is shown', () => {
   const p = actorProfile(DETAIL.actor);
   assert.equal(p.checked, 13);
-  assert.equal(p.tally, '1 of 13 signals observed');
+  assert.equal(p.tally, '1 of 13 signs seen');
   for (const s of Object.values(SIGNALS)) assert.ok(s.because && s.looked, s.title);
   assert.equal(actorProfile({ assessment: 'inconclusive', basis: [], signals: [] }).basis, '');
 });
@@ -443,7 +443,7 @@ test('event log: a marked address uses a word that fits, and says the whole of i
   const { sourceName } = await import('../static/assets/js/ui/components.js');
   const chip = one(sourceName('127.0.0.1', { brief: true }), has('chip--scope'));
   assert.equal(chip.children[0].getAttribute('aria-hidden'), 'true');
-  assert.equal(chip.children[0].textContent, 'Local');
+  assert.equal(chip.children[0].textContent, 'Machine');
   assert.equal(chip.children[1].textContent, 'This machine');
   assert.match(chip.getAttribute('title'), /^This machine\. A loopback address/);
   for (const s of Object.values(SCOPES)) assert.ok(s.brief.length <= 8, `${s.brief} has to fit a log row`);

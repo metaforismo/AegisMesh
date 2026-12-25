@@ -357,7 +357,7 @@ test('sign out all other sessions: one that began after the page was drawn is in
 });
 
 test('accepting a risk: what the check found has changed, so it is read again first', async () => {
-  const check = { id: 'POS-006', area: 'access', status: 'attention', title: 'One admin', detail: '1 admin', recommendation: '', doc: '', accepted: null, acceptable: true };
+  const check = { id: 'POS-006', area: 'access', status: 'attention', title: 'One admin', detail: '1 admin', recommendation: 'Add a second one.', doc: '', accepted: null, acceptable: true };
   const body = (o = {}) => ({ checks: [{ ...check, ...o }], summary: {} });
   await withDialogs(async (dialogs) => {
     for (const [now, opens] of [[body(), 1], [body({ detail: '1 admin, and tokens never expire' }), 0], [body({ status: 'ok' }), 0], [new ApiError(503, 'unavailable', ''), 0]]) {

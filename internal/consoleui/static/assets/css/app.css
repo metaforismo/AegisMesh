@@ -158,6 +158,8 @@ html:has(.drawer[open], .palette[open]) { overflow: hidden; }
 .look-group h3 { font-size: var(--text-md); font-weight: var(--weight-semibold); unicode-bidi: isolate; }
 .look-group + .quiet { margin-top: var(--space-4); }
 .look-group__first { color: var(--color-ink-2); font-size: var(--text-sm); }
+.begin { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin-block: var(--space-3) var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-accent-soft); }
+.begin p { max-width: 75ch; }
 .look__who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); color: var(--color-ink-3); font-size: var(--text-sm); }
 .look__who .seen { flex-basis: 100%; }
 .look__side { display: flex; align-items: baseline; gap: var(--space-3); }
@@ -402,8 +404,12 @@ html:has(.drawer[open], .palette[open]) { overflow: hidden; }
 
 /* ---- Sources, one source, techniques ---------------------------------------------------------------- */
 .area--table { padding: var(--space-2) 0 var(--space-4); }
+.near { margin-top: var(--space-6); }
+.near .area__head { margin-bottom: var(--space-1); padding: var(--space-3) var(--space-5) 0; }
+.near__note { max-width: 75ch; padding: 0 var(--space-5) var(--space-3); color: var(--color-ink-2); font-size: var(--text-sm); }
 .area--table .vrows__foot { padding-top: var(--space-3); padding-bottom: 0; }
 .table .col-strip { width: 45%; min-width: 14rem; }
+.table thead th.col-tight { min-width: 5.5rem; white-space: normal; }
 .strip-slot { display: block; width: 100%; }
 .presence .field__name-sub { color: var(--color-ink-3); }
 .source-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }

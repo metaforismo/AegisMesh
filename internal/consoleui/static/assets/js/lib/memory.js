@@ -52,9 +52,12 @@ export function seenWords(seen, { first = '', visits = null, approx = false, at 
 }
 
 // In a table, where the mark says "before": "3 visits since Dec 21".
-export function seenBrief(s, mem, now = Date.now()) {
+// Also for a first-timer with several visits, where the window (from `from`)
+// is as long as the memory: then everybody is one, and the day says more.
+export function seenBrief(s, mem, now = Date.now(), from = '') {
   const words = sourceSeen(s, mem, now);
-  if (words?.key !== 'before' || !time(s.memory?.first_seen)) return words;
+  const plain = words?.key === 'first_time' && Number(s.memory?.visits) > 1 && !reachesPast(mem, from);
+  if ((words?.key !== 'before' && !plain) || !time(s.memory?.first_seen)) return words;
   return { ...words, text: `${visitsText(Number(s.memory.visits) || 1, s.memory.visits_approximate === true)} since ${sinceDay(s.memory.first_seen, now)}` };
 }
 
@@ -82,8 +85,15 @@ export function seenSplit(raw, mem) {
   return first + before + unknown ? { first, before, unknown, known: unknown === 0 } : null;
 }
 
-// "54 for the first time since Dec 18": beside a number of visitors.
-export const firstTimers = (split, mem, now) => (split?.first && mem?.since ? `${formatCount(split.first)} for the first time since ${sinceDay(mem.since, now)}` : '');
+// First or returning says something only where the memory reaches well past
+// the window. When both begin together nearly everybody is a first-timer, and
+// the number would tell the age of the memory and not anything about them.
+const REACH = 12 * 3600e3;
+export const reachesPast = (mem, from) => !from || !mem?.since || Date.parse(mem.since) < Date.parse(from) - REACH;
+
+// "54 for the first time since Dec 18": beside a number of visitors who came
+// in a window that starts at `from`.
+export const firstTimers = (split, mem, now, from = '') => (split?.first && reachesPast(mem, from) && mem?.since ? `${formatCount(split.first)} for the first time since ${sinceDay(mem.since, now)}` : '');
 
 // Why a window cannot be divided, where unknown is all or part of it.
 export function unknownNote(split, mem, now) {

@@ -6,7 +6,7 @@
 
 // `brief` is for a log row, where the full words do not fit.
 export const SCOPES = Object.freeze({
-  loopback: { label: 'This machine', brief: 'Local', title: 'A loopback address: the connection came from the machine AegisMesh runs on. A local test, a health check or a proxy in front of the decoy looks like this, and so does a process on that machine.' },
+  loopback: { label: 'This machine', brief: 'Machine', title: 'A loopback address: the connection came from the machine AegisMesh runs on. A local test, a health check or a proxy in front of the decoy looks like this, and so does a process on that machine.' },
   private: { label: 'Private network', brief: 'Private', title: 'A private address: the connection came from inside a network, not from the internet. Which machine it is, only that network can say.' },
   link: { label: 'Local link', brief: 'Link', title: 'A link-local address: the connection came from the same network segment.' },
   shared: { label: 'Carrier network', brief: 'Carrier', title: 'A shared address (100.64.0.0/10): a provider’s or an overlay network’s own range, not one machine on the internet.' },

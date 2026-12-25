@@ -3,12 +3,12 @@
 // Every received string stays evidence.
 
 import { h } from '../lib/dom.js';
-import { isEventId } from '../lib/route.js';
+import { href, isEventId } from '../lib/route.js';
 import { formatClock, formatCount, formatDateTime, zoneLabel } from '../lib/format.js';
 import { eventKey } from '../lib/origin.js';
 import { storyItems, stageMeta, formatDurationMs, assessmentOf, evidenceMeta } from '../lib/story.js';
 import { actorProfile } from '../lib/insight.js';
-import { readingOf, tellingClause } from '../lib/visit.js';
+import { readingOf, tellingClause, plantedIds } from '../lib/visit.js';
 import { decoysOf } from '../lib/taxonomy.js';
 import { pauseMs } from '../lib/track.js';
 import { eventSummary, glyph, chip, empty } from './components.js';
@@ -32,11 +32,24 @@ export function readingLine(d) {
   const r = readingOf(d);
   const p = actorProfile(d?.actor);
   if (p) {
-    const why = p.basis ? [`${r.phrase}, because ${p.basis}. `] : r.key === 'plain' ? 'No clear reading: the signals are too few, or point both ways. ' : [`${r.phrase}. `, p.summary && !Array.isArray(d?.actor?.basis) ? `${p.summary} ` : null];
+    const why = p.basis ? [`${r.phrase}, because ${p.basis}. `] : r.key === 'plain' ? 'No clear reading: the signs are too few, or point both ways. ' : [`${r.phrase}. `, p.summary && !Array.isArray(d?.actor?.basis) ? `${p.summary} ` : null];
     return h('p', { class: 'reading' }, h('strong', null, why), h('span', { class: 'muted' }, `${p.tally}; a reading, not a verdict.`));
   }
   const a = assessmentOf(d?.automation);
   return h('p', { class: 'reading' }, h('strong', null, `${a.label}. `), h('span', { class: 'muted' }, `${a.observations} observation${a.observations === 1 ? '' : 's'}; a reading, not a verdict.`));
+}
+
+// Which of the planted things came back, by the names they have in the
+// configuration. The values are never sent to the console.
+const bait = (id) => h('a', { href: href('honeytokens', { t: id }) }, h('code', null, id));
+const baits = (ids) => ids.map((id, i) => [i ? (i === ids.length - 1 ? ' and ' : ', ') : null, bait(id)]);
+export function plantedLine(d) {
+  const p = plantedIds(d);
+  if (!p.credentials.length && !p.instructions.length) return null;
+  return h('p', { class: 'reading' }, 'It ',
+    p.credentials.length ? [`used the planted credential${p.credentials.length > 1 ? 's' : ''} `, baits(p.credentials)] : null,
+    p.credentials.length && p.instructions.length ? ' and ' : null,
+    p.instructions.length ? [`followed the planted instruction${p.instructions.length > 1 ? 's' : ''} `, baits(p.instructions)] : null, '.');
 }
 
 // Older servers: the automation observations with the server's detail.
@@ -111,7 +124,8 @@ export function stepList(d, { rowHref, onHot }) {
         h('div', { class: 'step__meta' },
           signal ? h('span', null, 'Linked by a rule') : h('code', null, ev.sensor || '—'),
           ev.node_id && ev.node_id !== 'local' ? h('span', null, `forwarded, ${String(ev.node_id).slice(0, 8)}`) : null,
-          (ev.rule_ids || []).length ? ruleChips(ev.rule_ids) : null)),
+          (ev.rule_ids || []).length ? ruleChips(ev.rule_ids) : null,
+          plantedIds(ev).all.length ? h('span', null, 'planted: ', baits(plantedIds(ev).all)) : null)),
       h('div', { class: 'step__when' },
         h('time', { datetime: ev.time, title: formatDateTime(ev.time) }, clockMs(ev.time)),
         it.gap === null ? null : h('span', { class: ['step__gap', it.gap < 1000 ? 'step__gap--fast' : ''] }, `+${formatDurationMs(it.gap)}`)));

@@ -16,9 +16,10 @@ import { pageHead, aboutData, segmented, sevChip, evidence, sourceName, eventSum
 import { fieldView, trackGlyph, carryGlyph } from '../ui/track.js';
 import { downloadMenu } from '../ui/download-menu.js';
 import { rankByNode, describeOrigin } from '../lib/origin.js';
-import { comparable, fieldAnswer, fieldLead, whatChanged, readGroups, visitBrief, readingOf } from '../lib/visit.js';
-import { readCoverage, coverageNote, isPartial } from '../lib/coverage.js';
-import { readMemory, visitSeen, firstTimers, unknownNote, memoryNotes } from '../lib/memory.js';
+import { comparable, fieldAnswer, fieldLead, whatChanged, readGroups, groupFacts, whereToBegin, visitBrief, readingOf } from '../lib/visit.js';
+import { readCoverage, readVisitors, coverageNote, isPartial, sinceText } from '../lib/coverage.js';
+import { readMemory, visitSeen, unknownNote, memoryNotes } from '../lib/memory.js';
+import { addressScope } from '../lib/address.js';
 import { seenNote } from '../ui/memory.js';
 import { postureCounts, plural } from '../lib/insight.js';
 import { eventHref } from './shared.js';
@@ -61,9 +62,33 @@ function visitRow(s, known, mem) {
     h('span', { class: 'look__side' }, sevChip(s.max_severity), h('span', { class: 'look__when' }, formatRelative(s.last_seen)))));
 }
 
+// Visits from the machine AegisMesh runs on: a test and an intruder's own
+// process look the same here, so they are told apart from everybody else's
+// and never left out. `drawn` are the visits read for the drawing.
+const isHere = (s) => (typeof s?.locality === 'string' ? s.locality === 'this_machine' : addressScope(s?.source) === 'loopback');
+function hereSection(groups, drawn, known, mem) {
+  const by = new Map([...drawn, ...groups.groups.flatMap((g) => g.examples)].filter(isHere).map((s) => [s.id, s]));
+  const visits = [...by.values()].sort((a, b) => Date.parse(b.last_seen) - Date.parse(a.last_seen));
+  const n = groups.local.machine;
+  if (!n && !visits.length) return null;
+  return h('section', { class: ['look-group', 'look-group--here'] },
+    h('h3', null, 'From this machine itself'),
+    h('p', { class: 'look-group__first' }, 'It can be a test or a health check, or something running here that should not be.'),
+    visits.length ? h('ul', { class: 'looks' }, visits.slice(0, 3).map((s) => visitRow(s, known, mem))) : null,
+    visits.length > 3 ? h('p', { class: 'note' }, `The newest 3 of ${formatCount(visits.length)} visits.`) : null);
+}
+
+// The first group is the most telling one. When it asks for something to be
+// done, that is said there, with the file it takes.
+function beginNote(ctx, g, window) {
+  const text = whereToBegin(g.code);
+  return text ? h('div', { class: 'begin' }, h('p', null, h('strong', null, 'Begin here. '), text),
+    h('div', { class: 'btn-row' }, downloadMenu(ctx, { label: 'Get their addresses', scope: { window }, filters: { group: g.code }, covers: `the visitors who ${g.clause}`, coversAll: `everyone who came in ${WHEN[window]}, not only this group` }))) : null;
+}
+
 // `groups` is the server's own grouping: null when it has none, undefined
 // while it is on its way. Each heading opens the whole group.
-function lookSection(groups, ov, known = new Map()) {
+function lookSection(ctx, groups, ov, known = new Map(), drawn = []) {
   const mem = groups?.memory || null;
   const signals = Array.isArray(ov.recent_signals) ? ov.recent_signals : [];
   const shown = (groups?.groups || []).filter((g) => g.adds).slice(0, GROUPS);
@@ -72,9 +97,11 @@ function lookSection(groups, ov, known = new Map()) {
     body = [
       shown.map((g, i) => h('section', { class: 'look-group' },
         h('h3', null, h('a', { class: 'look-group__all', href: href('sessions', { window: ov.window, group: g.code }), 'aria-label': `${g.text}: see all` }, g.text, h('span', { class: 'look-group__see', 'aria-hidden': 'true' }, 'See all'))),
-        firstTimers(g.seen, mem) ? h('p', { class: 'look-group__first' }, firstTimers(g.seen, mem)) : null,
-        g.examples.length ? h('ul', { class: 'looks' }, g.examples.slice(0, i ? 2 : 3).map((s) => visitRow(s, known, mem))) : null)),
-      h('p', { class: 'quiet' }, [shown.length > 1 ? 'Someone who did two of these counts in both.' : '', coverageNote(groups.coverage, 'Visits'), unknownNote(groups.seen, mem)].filter(Boolean).join(' '))];
+        groupFacts(g, groups) ? h('p', { class: 'look-group__first' }, groupFacts(g, groups)) : null,
+        i ? null : beginNote(ctx, g, ov.window),
+        g.examples.some((s) => !isHere(s)) ? h('ul', { class: 'looks' }, g.examples.filter((s) => !isHere(s)).slice(0, i ? 2 : 3).map((s) => visitRow(s, known, mem))) : null)),
+      hereSection(groups, drawn, known, mem),
+      h('p', { class: 'quiet' }, [shown.length > 1 ? 'Someone who did two of these counts in both.' : '', groups.period?.note || '', coverageNote(groups.coverage, 'The visits that can be opened'), unknownNote(groups.seen, mem)].filter(Boolean).join(' '))];
   } else if (groups === undefined) body = h('div', { class: 'looks looks--wait', 'aria-hidden': 'true' }, Array.from({ length: 4 }, () => h('span', { class: 'skeleton' })));
   else if (!groups && signals.length) {
     // No grouping on this server: the newest links made by rules are the
@@ -109,7 +136,7 @@ function realSection(ctx, window) {
     h('div', { class: 'area__head' }, h('h2', { id: 'real-title' }, 'Was anything real reached?'), h('a', { href: '#/guide?t=realsystems' }, 'How to find out')),
     h('p', null, h('strong', null, 'AegisMesh cannot tell you.'), ' Everything counted here happened on a decoy, where nothing is real. It does not watch your own systems, so the same visitors may have tried those too.'),
     h('p', null, 'To find out, look for these addresses in your firewall, proxy and sign-in logs.'),
-    h('div', { class: 'btn-row' }, downloadMenu(ctx, { label: 'Get the addresses', scope: { window }, covers: `everyone who came in ${WHEN[window]}`, wide: true })));
+    h('div', { class: 'btn-row' }, downloadMenu(ctx, { label: 'Get the addresses', scope: { window }, covers: `everyone who came in ${WHEN[window]}` })));
 }
 
 // ---- When there is nothing to draw ---------------------------------------------------------
@@ -148,12 +175,14 @@ export default {
     const history = node?.index?.history;
     const cover = readCoverage(ov.window_coverage);
     const signals = Number.isInteger(ov.tool_signals) ? ov.tool_signals : 0;
+    const who = readVisitors(ov.visitors);
 
     // Limits that change how the title reads stay beside it, in a few words;
     // the panel has the rest.
     const quals = [
       answer.kind === 'busy' && ov.generated_at ? `As of ${formatMoment(ov.generated_at)}.` : '',
       isPartial(cover) ? coverageNote(cover) : '',
+      who?.period?.note || '',
       !cover && history === 'truncated' ? 'Counts cover the newest events only.' : '',
       history === 'unavailable' && !(forwarded && node?.storage?.encrypted !== true) ? 'Since process start only.' : '',
       forwarded && answer.kind === 'busy' ? 'Includes forwarded copies.' : '',
@@ -162,7 +191,9 @@ export default {
       ['Events are observations, not incidents', ['Each one is something a decoy recorded. ', h('a', { href: '#/guide?t=classification' }, 'What the three kinds of event mean')]],
       signals ? ['What the title counts', `What visitors did, which is what the lanes add up to. AegisMesh also wrote ${plural(signals, 'signal')} of its own, linking those events. They are not counted in the title; the strip at the bottom shows them in plum.`] : null,
       ['Where the counts come from', [isPartial(cover) ? `${coverageNote(cover, 'The counts')} ` : 'The console’s copy in memory, which holds the newest events. Older evidence stays on disk. ', h('code', null, 'aegismesh inspect'), ' reads it.']],
-      ['Where the visits come from', 'A visit is what one source did until it went quiet for 30 minutes. Visits are rebuilt from the newest 8,192 events. A source is an address as recorded: several people can share one, and one person can use several.'],
+      ['Where the visits come from', 'A visit is what one source did until it went quiet for 30 minutes. Visits are rebuilt from the newest events. A source is an address as recorded: several people can share one, and one person can use several.'],
+      who && isPartial(cover) ? ['Why two dates', `The console remembers every visitor ${sinceText(who.period?.from)}, but holds only the newest events. So visitors are counted over the whole window, and events only as far back as they can be read. ${plural(who.gone, 'visitor')} can no longer be opened event by event.`] : null,
+      who?.local.note ? ['Addresses that are not from outside', who.local.note] : null,
       ...memoryNotes(readMemory(ov.visitor_memory)),
       ['Which visits are drawn', 'All that fit, the most telling first: highest severity, then planted credentials and decoy tools. A visit that would cover another is left out and counted. The pale band behind each lane counts every event, drawn or not.'],
       history === 'unavailable' && node?.storage?.encrypted === true ? ['Evidence is encrypted at rest', 'The runtime holds no key to read it back, so stored history from before this start cannot be shown.'] : null,
@@ -204,14 +235,15 @@ export default {
     const changeSlot = h('div');
     // Whether a visitor came before is said by the visits read for the drawing.
     const known = new Map();
-    const learn = (list) => { for (const s of list) if (s?.visitor) known.set(s.id, s.visitor); };
+    const drawn = [];
+    const learn = (list) => { drawn.push(...list); for (const s of list) if (s?.visitor) known.set(s.id, s.visitor); };
     learn(sessions);
     let groupsNow;
     let lacking = false;
     const paintLook = (groups) => {
       groupsNow = groups;
       lacking = Boolean(groups?.memory) && groups.groups.some((g) => g.examples.some((s) => !known.has(s.id)));
-      mount(lookSlot, lookSection(groups, ov, known));
+      mount(lookSlot, lookSection(ctx, groups, ov, known, drawn));
     };
     const paintChange = (digest, campaigns, posture) => {
       const pc = posture && Array.isArray(posture.checks) ? postureCounts(posture) : null;
@@ -231,7 +263,7 @@ export default {
     mount(root, head, past, field.el,
       h('div', { class: 'split' }, lookSlot, h('div', { class: 'split__side' }, changeSlot, realSection(ctx, window))),
       h('div', { class: 'band' },
-        sources.length ? column('Busiest visitors', link(href('sources', { window, sort: 'events' }), 'All sources'), barList(sources.map((s) => ({
+        sources.length ? column('Busiest visitors', link(href('sources', { window, sort: 'events' }), 'All sources'), h('p', { class: 'note' }, isPartial(cover) ? `Events and signals ${sinceText(cover.oldest)}` : 'Events and signals'), barList(sources.map((s) => ({
           label: sourceName(s.source, { max: 32 }), value: s.events, valueText: formatCount(s.events), href: href('sources', s.source),
         })))) : null,
         rules.length ? column('Rules that fired most', link(href('rules'), 'All rules'), barList(rules.map((r) => ({

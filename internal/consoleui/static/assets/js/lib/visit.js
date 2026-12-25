@@ -7,8 +7,8 @@ import { severityLabel, isSeverity, isDecoyKind, surfacesOf, decoysOf } from './
 import { formatCount, formatDurationMs, formatChangeRatio, truncate } from './format.js';
 import { trackTexture } from './track.js';
 import { plural } from './insight.js';
-import { readCoverage, coveredWhen, isPartial, mayCompare } from './coverage.js';
-import { readMemory, seenSplit, sinceDay } from './memory.js';
+import { readCoverage, coveredWhen, isPartial, mayCompare, readVisitors, readLocal, readPeriod, localWords, sinceText } from './coverage.js';
+import { readMemory, seenSplit, sinceDay, firstTimers, reachesPast } from './memory.js';
 
 const READINGS = {
   auto: { short: 'Likely automated', phrase: 'Reads as automated' },
@@ -34,19 +34,44 @@ export const surfacesText = (kinds) => {
 
 const list = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
 
+// What the visitor did, without what AegisMesh wrote about it: a signal is a
+// conclusion drawn from those events, not one more thing that happened. A
+// remembered visit only has the two added up, so it says that.
+export function visitCounts(s) {
+  const all = Number(s?.event_count) || 0;
+  const signals = s?.classification_counts ? Number(s.classification_counts.correlation_signal) || 0 : null;
+  if (signals !== null) return { events: Math.max(0, all - signals), signals };
+  return { events: all, signals: null, mixed: (Array.isArray(s?.rule_ids) ? s.rule_ids : []).some((r) => /^COR-/.test(r)) };
+}
+const eventsText = (s) => {
+  const c = visitCounts(s);
+  return c.mixed ? `${formatCount(c.events)} events and signals` : plural(c.events, 'event');
+};
+
+// "11 events on HTTP, MCP and 5 signals AegisMesh wrote about them"
+export function visitCountsText(s, surfaces) {
+  const c = visitCounts(s);
+  return `${eventsText(s)} on ${surfaces}${c.signals ? `, and ${plural(c.signals, 'signal')} AegisMesh wrote about ${c.events === 1 ? 'it' : 'them'}` : ''}`;
+}
+
+// Which planted things a visit gave back: ids from the configuration, never
+// the values. Null from a server that does not say.
+const PLANTED = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && PLANTED.test(x)) : []);
+export const plantedIds = (s) => ({ credentials: ids(s?.planted_credential_ids), instructions: ids(s?.planted_instruction_ids), all: ids(s?.planted_ids) });
+
 // "24 events on HTTP and SSH over 3.2 h"
 export function visitFacts(s) {
-  const n = Number(s?.event_count) || 0;
   const kinds = surfacesOf(s).map(surfaceName);
   const dur = Number(s?.duration_ms) || 0;
-  return `${plural(n, 'event')}${kinds.length ? ` on ${list(kinds)}` : ''}${dur > 0 ? ` over ${formatDurationMs(dur)}` : ''}`;
+  return `${eventsText(s)}${kinds.length ? ` on ${list(kinds)}` : ''}${dur > 0 ? ` over ${formatDurationMs(dur)}` : ''}`;
 }
 
 // The same facts in a few words, for rows that already show the shape.
 export function visitBrief(s) {
   const kinds = surfacesOf(s);
   const dur = Number(s?.duration_ms) || 0;
-  return [plural(Number(s?.event_count) || 0, 'event'), kinds.length > 1 ? `${kinds.length} protocols` : kinds.map(surfaceName)[0], dur > 0 ? formatDurationMs(dur) : ''].filter(Boolean).join(', ');
+  return [eventsText(s), kinds.length > 1 ? `${kinds.length} protocols` : kinds.map(surfaceName)[0], dur > 0 ? formatDurationMs(dur) : ''].filter(Boolean).join(', ');
 }
 
 // The whole visit as one sentence, for assistive technology.
@@ -114,6 +139,10 @@ export function groupClause(code, label = '') {
 
 const natural = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 
+// The same count over the whole window, from the memory of visitors; null
+// where the memory cannot tell who did it.
+const readWhole = (w) => (w && typeof w === 'object' && natural(w.visitors) !== null ? { visitors: w.visitors, visits: natural(w.visits), undecided: natural(w.undecided) || 0 } : null);
+
 // The grouping as the screens use it, or null when the server has none. A
 // group that adds no visitor to the ones before it is kept but marked, so a
 // list can leave it out and a filter can still offer it.
@@ -123,12 +152,40 @@ export function readGroups(raw, memory = null) {
   const groups = raw.groups.filter((g) => g && isGroupCode(g.code) && natural(g.visitors) !== null).map((g) => ({
     code: g.code, visitors: g.visitors, visits: natural(g.visits), adds: natural(g.new_visitors) !== 0,
     clause: groupClause(g.code, typeof g.label === 'string' ? g.label : ''),
-    text: `${plural(g.visitors, 'visitor')} ${groupClause(g.code, typeof g.label === 'string' ? g.label : '')}`,
+    text: `${plural(readWhole(g.whole_window)?.visitors ?? g.visitors, 'visitor')} ${groupClause(g.code, typeof g.label === 'string' ? g.label : '')}`,
+    whole: readWhole(g.whole_window), local: readLocal(g.local),
     lastSeen: typeof g.last_seen === 'string' ? g.last_seen : '', seen: seenSplit(g.seen, mem),
     examples: (Array.isArray(g.examples) ? g.examples : []).filter((s) => s && typeof s.source === 'string'),
   }));
-  return { groups, visitors: natural(raw.visitors), visits: natural(raw.visits), withheld: raw.examples_withheld === true, coverage: readCoverage(raw.window_coverage), memory: mem, seen: seenSplit(raw.seen, mem) };
+  return { groups, visitors: natural(raw.visitors), visits: natural(raw.visits), withheld: raw.examples_withheld === true, coverage: readCoverage(raw.window_coverage), memory: mem, seen: seenSplit(raw.seen, mem),
+    whole: readWhole(raw.whole_window), local: readLocal(raw.local), period: readPeriod(raw.window_visitors?.period) };
 }
+
+// What stands under a group's count: from when it counts, how many of them
+// can still be opened, and who they were as far as that is known.
+export function groupFacts(g, all, now = Date.now()) {
+  const cut = isPartial(all?.coverage);
+  const parts = [
+    cut ? (g.whole ? sinceText(all.period?.from, now) : `only ${coveredWhen(all.coverage, '')}`) : '',
+    g.whole && g.whole.visitors > g.visitors ? `${formatCount(g.visitors)} can still be opened` : '',
+    firstTimers(g.seen, all?.memory, now, all?.period?.since),
+    localWords(g.local),
+    g.whole?.undecided ? `${formatCount(g.whole.undecided)} more could not be judged` : '',
+  ].filter(Boolean);
+  return parts.length ? upper(parts.join(', ')) : '';
+}
+
+// Where to begin when something came back that only a decoy could have given
+// away, or when somebody was after credentials. It says what to do next, not
+// what happened: whether anything real was reached is not known here.
+const BEGIN = Object.freeze({
+  planted_credential_reused: 'A planted credential exists only inside a decoy, so whoever used one had read it. Look for their addresses in your own sign-in and proxy logs.',
+  planted_credential_returned: 'A planted credential exists only inside a decoy, so whoever sent one back had read it. Look for their addresses in your own sign-in and proxy logs.',
+  planted_instruction_followed: 'They read text planted in a decoy and did what it said. Look for their addresses in your own proxy and API logs.',
+  many_credentials_tried: 'They were guessing credentials. Look for their addresses in your own sign-in logs.',
+  credential_collection: 'They asked for credentials. Look for their addresses in your own sign-in and proxy logs.',
+});
+export const whereToBegin = (code) => (Object.hasOwn(BEGIN, code) ? BEGIN[code] : '');
 
 // How many visitors a group has, or null when it is not in the answer (which
 // means none: the server leaves empty groups out).
@@ -200,13 +257,21 @@ export function fieldAnswer(ov, window) {
 // clauses that each carry the route behind them.
 export function fieldLead(ov, { since = '', window = '' } = {}) {
   const out = [];
-  const who = ov?.totals?.sources;
-  if (isCount(who) && who > 0) out.push({ id: 'visitors', segments: [{ t: 'num', v: formatCount(who) }, { t: 'text', v: who === 1 ? ' visitor' : ' visitors' }], route: { name: 'sources', query: { window } } });
+  // Visitors are known for the whole window, events only as far back as they
+  // can be read. When the two differ, each says from when it counts.
+  const cover = readCoverage(ov?.window_coverage);
+  const cut = isPartial(cover);
+  const all = readVisitors(ov?.visitors);
+  const who = all ? all.total : ov?.totals?.sources;
+  const mine = localWords(all?.local);
+  if (isCount(who) && who > 0) out.push({ id: 'visitors', segments: [{ t: 'num', v: formatCount(who) }, { t: 'text', v: `${who === 1 ? ' visitor' : ' visitors'}${all && cut ? ` ${sinceText(all.period?.from)}` : ''}${mine ? `, ${mine}` : ''}` }], route: { name: 'sources', query: { window } } });
   const by = ov?.by_severity || {};
   const top = ['critical', 'high'].find((s) => isCount(by[s]) && by[s] > 0);
   if (top) out.push({ id: 'severity', segments: [{ t: 'num', v: formatCount(by[top]) }, { t: 'text', v: ` ${top} ${by[top] === 1 ? 'event' : 'events'}` }], route: { name: 'events', query: { severity: top, since } } });
   const tools = ov?.totals?.canary_invocation;
   if (isCount(tools) && tools > 0) out.push({ id: 'canary', segments: [{ t: 'num', v: formatCount(tools) }, { t: 'text', v: ` decoy tool ${tools === 1 ? 'call' : 'calls'}` }], route: { name: 'events', query: { classification: 'canary_invocation', since } } });
+  const last = out.at(-1);
+  if (cut && all && last && last.id !== 'visitors') last.segments.push({ t: 'text', v: ` ${coveredWhen(cover, '')}` });
   return out;
 }
 
@@ -230,7 +295,7 @@ export function whatChanged({ ov, digest = null, campaigns = null, window, since
   const started = !whole && !reach ? NaN : (Array.isArray(campaigns?.items) ? campaigns.items : []).filter((c) => since && startOf(c) >= Date.parse(since)).length;
   add(started, 'campaign started', 'campaigns started', { name: 'campaigns' });
   const split = seenSplit(ov?.sources_seen, mem);
-  if (split?.known) add(split.first, `visitor came for the first time since ${sinceDay(mem.since)}`, `visitors came for the first time since ${sinceDay(mem.since)}`, { name: 'sources', query: { window, seen: 'first_time' } }, split.before ? `${formatCount(split.before)} had been here before` : '');
+  if (split?.known && reachesPast(mem, since)) add(split.first, `visitor came for the first time since ${sinceDay(mem.since)}`, `visitors came for the first time since ${sinceDay(mem.since)}`, { name: 'sources', query: { window, seen: 'first_time' } }, split.before ? `${formatCount(split.before)} had been here before` : '');
   else if (whole) add(d.new_sources, `source not seen ${before}`, `sources not seen ${before}`, { name: 'sources', query: { window } }, isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
   if (whole) add(Array.isArray(d.new_techniques) ? d.new_techniques.length : NaN, `technique not seen ${before}`, `techniques not seen ${before}`, { name: 'techniques', query: { window } });
   if (!rows.length) {
