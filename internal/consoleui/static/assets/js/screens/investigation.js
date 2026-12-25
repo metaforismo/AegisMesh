@@ -18,7 +18,7 @@ import { formatCount, formatDateTime, formatRelative } from '../lib/format.js';
 import {
   STATUS_FLOW, STATUS_WORDS, MAX_EVIDENCE, normalizeOrigin, workspaceFeatures, summaryOf, groupEvidence, mergeFeed,
   activityWords, assigneeOptions, eligibleAssignees, assigneeName, readCaseSeen, writeCaseSeen, isNews, evidenceTrack, nextSteps,
-  evidenceLedger, ledgerText, EVIDENCE_STATES, EVIDENCE_REASONS, isArchived,
+  evidenceLedger, detachAsks, ledgerText, EVIDENCE_STATES, EVIDENCE_REASONS, isArchived,
 } from '../lib/workspace.js';
 import { isMissingEndpoint, plural } from '../lib/insight.js';
 import { BUILTIN_PERMS } from '../lib/perms.js';
@@ -89,7 +89,32 @@ export default {
     const indexed = new Set(events.map((e) => e.id));
     let eventIds = [...(inv.event_ids || [])];
     const missing = eventIds.filter((eid) => !indexed.has(eid));
-    const ledger = evidenceLedger(inv);
+    // The state of each event is read from the record held now (`inv`), never
+    // kept beside it: what the page says and what a click decides come from
+    // the same place, also after a change made here or by someone else.
+    const stateSlots = [];
+    const paintStates = () => {
+      const l = evidenceLedger(inv);
+      for (const { eid, slot } of stateSlots) {
+        const e = l?.of.get(eid);
+        // Beside an event only when it is not kept: the usual case needs no mark.
+        mount(slot, e && e.state !== 'kept' ? h('span', { class: ['chip', `chip--ev-${e.state}`], title: EVIDENCE_STATES[e.state].text }, EVIDENCE_STATES[e.state].label) : null);
+      }
+    };
+    const stateChip = (eid) => { const slot = h('span', { class: 'evstate' }); stateSlots.push({ eid, slot }); return slot; };
+    // The case as the server has it now, past the page's cache; null when it
+    // could not be read, which every caller treats as "do not assume".
+    const readNow = async () => {
+      if (!ctx.api.investigationNow) return null;
+      try {
+        const now = await ctx.api.investigationNow(id, { signal: ctx.signal });
+        settle(now);
+        return now;
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+        return null;
+      }
+    };
     const state = { title: inv.title || '(untitled)', status: inv.status, priority: inv.priority, assignee: inv.assignee || '' };
     const pendingNotes = [];
     // When this account was last shown the case; now is remembered for next
@@ -168,6 +193,8 @@ export default {
     const settle = (res) => {
       if (!res || typeof res !== 'object') return;
       inv = res;
+      if (Array.isArray(res.event_ids)) { eventIds = [...res.event_ids]; paintEvidenceCount(); }
+      paintStates();
       if (res.updated_at) mount(updated, timeEl(res.updated_at));
       paintKnown();
       paintNew();
@@ -292,23 +319,33 @@ export default {
 
     // The case may hold the last copy, so nothing is removed before the
     // server agrees. Which events it would refuse cannot be known here.
-    const detachKept = async (eid, rowEl) => {
+    const detachAsking = async (eid, rowEl) => {
       const res = await confirmAction({
         title: 'Detach this event?',
-        consequence: 'The copy kept with this case is removed with it. If no other copy can be found, the event is gone for good, and the server allows that only to someone who may delete cases.',
+        consequence: evidenceLedger(inv)
+          ? 'Any copy of it kept with this case is removed too. If no other copy can be found, the event is gone for good, and the server allows that only to someone who may delete cases.'
+          : 'It leaves this case. It can be attached again only while the console can still read it.',
         targetLabel: 'Event', target: eid, confirmLabel: 'Detach', danger: true,
         onConfirm: () => ctx.api.detachEvent(id, eid),
         refuse: detachRefusal, refusal: { what: 'detaching it' },
       });
       if (!res) return;
-      eventIds = eventIds.filter((x) => x !== eid);
       rowEl?.remove();
       settle(res);
-      paintEvidenceCount();
       toast('ok', 'Evidence detached.');
     };
     const detach = async (eid, rowEl) => {
-      if (['kept', 'altered'].includes(ledger?.of.get(eid)?.state)) return detachKept(eid, rowEl);
+      // Without a question only when the record says there is no copy here,
+      // and says so again when asked now: one may have been stored since, by
+      // a retry, another tab or a colleague.
+      if (detachAsks(inv, eid)) return detachAsking(eid, rowEl);
+      const now = await readNow();
+      if (Array.isArray(now?.event_ids) && !now.event_ids.includes(eid)) {
+        rowEl?.remove();
+        toast('ok', 'Someone had already detached it.');
+        return undefined;
+      }
+      if (!now || detachAsks(now, eid)) return detachAsking(eid, rowEl);
       const index = eventIds.indexOf(eid);
       const parent = rowEl?.parentNode;
       const nextSibling = rowEl?.nextSibling;
@@ -319,7 +356,7 @@ export default {
         settle(await ctx.api.detachEvent(id, eid));
         toast('ok', 'Evidence detached. Attach it again from the event if you need it back.');
       } catch (err) {
-        eventIds.splice(Math.max(0, index), 0, eid);
+        if (!eventIds.includes(eid)) eventIds.splice(Math.max(0, index), 0, eid);
         if (parent && rowEl) parent.insertBefore(rowEl, nextSibling);
         paintEvidenceCount();
         const why = detachRefusal(err);
@@ -331,14 +368,16 @@ export default {
     const detachBtn = (eid, what) => {
       // Neutral, not danger red: detaching is undone by attaching again.
       const b = h('button', { class: ['btn', 'btn--ghost', 'btn--sm'], type: 'button', 'aria-label': `Detach ${what}` }, 'Detach');
-      b.addEventListener('click', () => detach(eid, b.closest('li')));
+      b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
+        try { await detach(eid, b.closest('li')); } catch (err) { if (err?.name !== 'AbortError') throw err; } finally { b.disabled = false; }
+      });
       return b;
     };
-    // Beside an event only when it is not kept: the usual case needs no mark.
-    const stateChip = (eid) => { const e = ledger?.of.get(eid); return e && e.state !== 'kept' ? h('span', { class: ['chip', `chip--ev-${e.state}`], title: EVIDENCE_STATES[e.state].text }, EVIDENCE_STATES[e.state].label) : null; };
     const groups = groupEvidence(events);
     const evidenceGroup = (g, i) => {
-      const log = eventLog(g.events.slice(0, LISTED), { label: `Events from ${g.source || 'an unknown source'}, newest first`, origin: false, source: false, hrefOf: eventPage, extra: canWrite || ledger ? (e) => [stateChip(e.id), canWrite ? detachBtn(e.id, `event ${e.id}`) : null] : null });
+      const log = eventLog(g.events.slice(0, LISTED), { label: `Events from ${g.source || 'an unknown source'}, newest first`, origin: false, source: false, hrefOf: eventPage, extra: canWrite || has.evidence ? (e) => [stateChip(e.id), canWrite ? detachBtn(e.id, `event ${e.id}`) : null] : null });
       const rest = g.events.slice(LISTED);
       const more = rest.length ? h('button', { class: ['btn', 'btn--quiet', 'btn--sm'], type: 'button' }, `Show all ${formatCount(g.events.length)}`) : null;
       more?.addEventListener('click', () => { log.append(rest); more.remove(); });
@@ -411,16 +450,17 @@ export default {
 
     // ---- The end of a case: archive, restore, delete ---------------------------
     const mayWrite = ctx.can('investigations.write');
-    const act = (label, cls, fn) => { const b = h('button', { class: ['btn', cls], type: 'button' }, label); b.addEventListener('click', fn); return b; };
+    const act = (label, cls, fn) => { const b = h('button', { class: ['btn', cls], type: 'button' }, label); b.addEventListener('click', () => Promise.resolve(fn()).catch((err) => { if (err?.name !== 'AbortError') throw err; })); return b; };
     const notesKept = () => (Array.isArray(inv.notes) ? inv.notes.length : 0);
     let archiveBtn = null;
     let restoreBtn = null;
     let deleteBtn = null;
     if (has.archive && mayWrite && !archived) {
       archiveBtn = act('Archive', 'btn--quiet', async () => {
+        await readNow(); // the sentence below is about the case as it is now
         const done = await confirmAction({
           title: 'Archive this case?',
-          consequence: `It leaves the list and becomes read-only. ${eventIds.length ? 'Its evidence and notes stay' : 'Its notes stay'}, and it can be restored.${state.status === 'closed' ? '' : ' It is not closed yet.'}`,
+          consequence: `It leaves the list and becomes read-only. ${eventIds.length ? 'Its evidence and notes stay' : 'Its notes stay'}, and it can be restored.${inv.status === 'closed' ? '' : ' It is not closed yet.'}`,
           targetLabel: 'Case', target: state.title, confirmLabel: 'Archive', danger: false,
           onConfirm: () => ctx.api.archiveInvestigation(id),
           refuse: (err) => (err?.status === 409 ? `The archive is full (${err.message}). Delete an archived case first.` : ''),
@@ -445,6 +485,11 @@ export default {
     }
     if (archived && ctx.can('investigations.delete')) {
       deleteBtn = act('Delete for good', 'btn--danger', async () => {
+        // What will be destroyed is named, so it has to be what is there now.
+        const now = await readNow();
+        if (!now) { toast('error', 'The case could not be read as it is now, so nothing was deleted. Try again.'); return; }
+        if (!isArchived(now)) { toast('error', 'Someone restored this case in the meantime. Nothing was deleted.'); ctx.api.forgetReads?.(); ctx.rerender(); return; }
+        const ledger = evidenceLedger(now);
         const kept = ledger?.by.kept.length ?? 0;
         const alone = ledger ? ledger.by.altered.length : 0;
         const done = await confirmAction({
@@ -510,5 +555,6 @@ export default {
             ['Updated', updated],
             origin ? [origin.kind === 'campaign' ? 'Campaign' : 'Visit', h('code', { class: 'hash' }, origin.id)] : null,
           ])))));
+    paintStates();
   },
 };

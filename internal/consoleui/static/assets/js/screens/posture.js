@@ -166,6 +166,23 @@ export default {
       }
       const b = h('button', { class: ['btn', 'btn--sm'], type: 'button' }, 'Accept risk…');
       b.addEventListener('click', async () => {
+        // A risk is accepted as it is described. If what the check found has
+        // changed since the page was drawn, it has to be read again first.
+        if (ctx.api.postureNow) {
+          let now;
+          try {
+            now = postureGroups((await ctx.api.postureNow({ signal: ctx.signal }))?.checks).attention.find((x) => x.id === c.id);
+          } catch (err) {
+            if (err?.name !== 'AbortError') toast('error', 'The review could not be read as it is now, so nothing was accepted. Try again.');
+            return;
+          }
+          if (!now || now.title !== c.title || now.detail !== c.detail) {
+            toast('error', now ? `What ${c.id} found has changed. Read it again before accepting it.` : `${c.id} no longer needs attention.`);
+            ctx.api.forgetReads?.();
+            ctx.rerender();
+            return;
+          }
+        }
         if (await acceptDialog(ctx, c)) {
           toast('ok', `${c.id} is accepted as a known risk. It stays listed under Accepted risk.`);
           ctx.rerender();

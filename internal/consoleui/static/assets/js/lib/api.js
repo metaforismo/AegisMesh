@@ -175,6 +175,11 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
     openCampaignInvestigation: (id, body) => request('POST', `/campaigns/${seg(id)}/investigation`, { body }),
     openSessionInvestigation: (id, body) => request('POST', `/sessions/${seg(id)}/investigation`, { body }),
     investigation: (id, opts) => get(`/investigations/${seg(id)}`, undefined, opts),
+    // The same reads, never answered from the page's cache (main.js PASS):
+    // for the moment before something that cannot be undone, or that is
+    // decided on what the record says.
+    investigationNow: (id, opts) => get(`/investigations/${seg(id)}`, undefined, opts),
+    postureNow: (opts) => get('/posture', undefined, opts),
     createInvestigation: (body) => request('POST', '/investigations', { body }),
     updateInvestigation: (id, body) => request('PATCH', `/investigations/${seg(id)}`, { body }),
     addNote: (id, text) => request('POST', `/investigations/${seg(id)}/notes`, { body: { text } }),

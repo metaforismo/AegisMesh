@@ -239,7 +239,7 @@ test('case: detaching a kept event asks first, and the last copy is explained', 
     all(root, (n) => n.tagName === 'button' && n.getAttribute('aria-label') === `Detach event ${sid(1)}`)[0].dispatch('click');
     await settle();
     assert.deepEqual(asked, [], 'nothing is removed before the answer');
-    assert.match(dialogs[0].textContent, /The copy kept with this case is removed with it/);
+    assert.match(dialogs[0].textContent, /Any copy of it kept with this case is removed too/);
     all(dialogs[0], (n) => n.tagName === 'form')[0].dispatch('submit', { preventDefault() {} });
     await settle();
     assert.deepEqual(asked, [sid(1)]);
@@ -337,4 +337,99 @@ test('was anything real reached: asked on the Field and answered with what is kn
   assert.match(real.textContent, /Was anything real reached\?.*AegisMesh cannot tell you\./);
   assert.ok(hrefs(real).includes('#/guide?t=realsystems'));
   assertEvidence(Object.assign((await show(sources, ctx({ sources: async (q) => ({ sort: q.sort, total: 1, sources: [{ source: EVIL, kinds: [] }] }) }))).root));
+});
+
+// ---- Decisions that cannot be undone are taken on what is true now -----------------
+
+// Dialogs open for real enough to be read and answered.
+async function withDialogs(run) {
+  const dialogs = [];
+  const was = doc.body.appendChild;
+  doc.body.appendChild = function appendChild(n) { if (n.tagName === 'dialog') { n.showModal = () => {}; n.close = () => n.dispatch('close'); dialogs.push(n); } return was.call(this, n); };
+  try { await run(dialogs); } finally { doc.body.appendChild = was; }
+}
+const detachOf = (root, id) => all(root, (n) => n.tagName === 'button' && n.getAttribute('aria-label') === `Detach event ${id}`)[0];
+const withState = (id, o, base = CASE) => ({ ...base, evidence: base.evidence.map((e) => (e.event_id === id ? KEPT(id, o) : e)) });
+const caseCtx = (first, now, o = {}) => {
+  const removed = [];
+  const c = ctx({ investigation: async () => first, investigationNow: now, events: async () => ({ total_matched: 0 }), assignees: async () => ({ assignees: [] }), detachEvent: async (id, e) => { removed.push(e); return { ...first, event_ids: first.event_ids.filter((x) => x !== e) }; }, ...o }, { params: { id: 'inv_1' } });
+  return { c, removed };
+};
+
+test('detach: a copy stored after the page opened is asked about, and the words beside it change with it', async () => {
+  const stored = withState(sid(2), {});
+  await withDialogs(async (dialogs) => {
+    // The server's record of the moment still says "indexed": only what the
+    // retry brought back can tell the page that a copy exists now.
+    const { c, removed } = caseCtx(CASE, async () => assert.fail('the page already knows'), { attachEvent: async () => stored });
+    const { root } = await show(casePage, c);
+    assert.equal(all(root, has('chip--ev-indexed')).length, 1);
+    button(root, 'Try to keep copies again').dispatch('click');
+    await settle();
+    assert.equal(all(root, has('chip--ev-indexed')).length, 0, 'the mark and the decision come from one record');
+    detachOf(root, sid(2)).dispatch('click');
+    await settle();
+    assert.equal(dialogs.length, 1);
+    assert.match(dialogs[0].textContent, /Detach this event\?/);
+    assert.deepEqual(removed, [], 'nothing is removed before the answer');
+  });
+});
+
+test('detach: the record changed on the server between loading and clicking', async () => {
+  await withDialogs(async (dialogs) => {
+    const { c, removed } = caseCtx(CASE, async () => withState(sid(2), {}));
+    const { root } = await show(casePage, c);
+    detachOf(root, sid(2)).dispatch('click');
+    await settle();
+    assert.equal(dialogs.length, 1, 'the server’s word wins over what the page believed');
+    assert.deepEqual(removed, []);
+    assert.equal(all(root, has('chip--ev-indexed')).length, 0);
+  });
+});
+
+test('detach: without a question only while the server still says there is no copy', async () => {
+  await withDialogs(async (dialogs) => {
+    const sure = caseCtx(CASE, async () => CASE);
+    const page = await show(casePage, sure.c);
+    detachOf(page.root, sid(2)).dispatch('click');
+    await settle();
+    assert.equal(dialogs.length, 0);
+    assert.deepEqual(sure.removed, [sid(2)]);
+    // Unreadable, unknown, missing or older: it asks.
+    const { evidence, ...older } = CASE;
+    const cases = [
+      ['the case could not be read again', CASE, async () => { throw new ApiError(0, 'unavailable', ''); }],
+      ['a state this console does not know', withState(sid(2), { state: 'parked' }), async () => CASE],
+      ['no entry for the event', { ...CASE, evidence: [] }, async () => CASE],
+      ['a server that predates kept evidence', older, undefined],
+    ];
+    for (const [why, first, now] of cases) {
+      const { c, removed } = caseCtx(first, now);
+      const { root } = await show(casePage, c);
+      const before = dialogs.length;
+      detachOf(root, sid(2)).dispatch('click');
+      await settle();
+      assert.equal(dialogs.length, before + 1, why);
+      assert.deepEqual(removed, [], why);
+    }
+    assert.match(dialogs.at(-1).textContent, /can be attached again only while the console can still read it/, 'and says nothing of copies a server does not keep');
+  });
+});
+
+test('delete a case: what will be lost is counted now, not when the page opened; a restored one is left alone', async () => {
+  const archived = { ...CASE, archived_at: iso(NOW - 60e3), archived_by: 'ada' };
+  await withDialogs(async (dialogs) => {
+    const grown = { ...withState(sid(2), {}, archived), notes: [{ time: iso(NOW), author: 'ada', text: 'x' }] };
+    const one1 = await show(casePage, caseCtx(archived, async () => grown).c);
+    button(one1.root, 'Delete for good').dispatch('click');
+    await settle();
+    assert.match(dialogs[0].textContent, /The copies of 2 events kept with it and 1 note will be destroyed/);
+    for (const now of [async () => CASE, async () => { throw new ApiError(503, 'unavailable', ''); }]) {
+      const { c } = caseCtx(archived, now);
+      const { root } = await show(casePage, c);
+      button(root, 'Delete for good').dispatch('click');
+      await settle();
+    }
+    assert.equal(dialogs.length, 1, 'restored, or unreadable: no question, and nothing deleted');
+  });
 });

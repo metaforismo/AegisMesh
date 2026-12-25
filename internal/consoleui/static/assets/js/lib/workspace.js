@@ -184,6 +184,14 @@ export function evidenceLedger(inv) {
   return { items, by, total: items.length, retry: by.indexed.filter((e) => RETRY.has(e.reason)).map((e) => e.id), of: new Map(items.map((e) => [e.id, e])) };
 }
 
+// Whether detaching an event has to be confirmed: always, unless the record
+// says outright that this case holds no copy of it. An unknown state, a
+// missing entry and an older server ask.
+export function detachAsks(inv, eventId) {
+  const state = evidenceLedger(inv)?.of.get(eventId)?.state;
+  return state !== 'indexed' && state !== 'gone';
+}
+
 // "All 16 events are kept with this case." or "12 kept with this case, 3
 // only in memory and 1 gone."
 export function ledgerText(l) {

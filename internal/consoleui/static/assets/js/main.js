@@ -167,6 +167,7 @@ const CURSOR_ARG = { events: 1, source: 1, sources: 1, sessions: 1 }; // later p
 // Account and administration reads are never cached either: they change
 // with every write on the settings screens and must show the server's state.
 const PASS = new Set(['request', 'hasCsrf', 'forgetSession', 'meta', 'session', 'switchTenant', 'audit', 'verifyAudit', 'enrollmentTokens',
+  'investigationNow', 'postureNow',
   'exportIndicators', 'sessionReport', 'investigationReport', 'exportEvents',
   'me', 'preferences', 'mySessions', 'myKeys', 'accounts', 'account', 'allSessions', 'adminSettings', 'system', 'exportAudit',
   'permissions', 'roles', 'role', 'settingsHistory',
@@ -238,6 +239,8 @@ function buildApis(raw) {
       };
     }
   }
+  // Someone else changed what a screen shows: read it again, not from here.
+  api.forgetReads = () => swr.invalidate();
   return { api, prefetch };
 }
 
