@@ -244,6 +244,9 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Fixed
 
+- COR-008 (decoy credential presented after contact with another sensor) was
+  missed when the earlier contact reached the correlation engine after the
+  replay. Event time decides now, not the order of arrival.
 - Credential-stuffing visits no longer read as a person, one visit no longer
   shows two median gaps, and a steady pace is not claimed where it was not
   measured (ADR-0030).

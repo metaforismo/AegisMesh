@@ -362,6 +362,10 @@ func TestMCPSecretReadThenCrossSensorReplay(t *testing.T) {
 			if err != nil || !bytes.Contains(content, []byte(token.Value)) {
 				t.Fatal("synthetic read failed", err)
 			}
+			// The parent stamps the time of an isolated sensor's event when it
+			// receives it (ADR-0015), so the order is only defined once the read
+			// has been delivered.
+			waitForRule(t, sys, "MCP-001")
 			request, _ := http.NewRequest("GET", "http://"+addresses["http"]+"/", nil)
 			request.Header.Set("Authorization", "Bearer "+token.Value)
 			response, err = client.Do(request)
@@ -391,4 +395,22 @@ func TestMCPSecretReadThenCrossSensorReplay(t *testing.T) {
 			}
 		})
 	}
+}
+
+// waitForRule returns once an observation with the rule is in the store.
+func waitForRule(t *testing.T, sys *System, rule string) {
+	t.Helper()
+	marker := []byte(`"rule_id":"` + rule + `"`)
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		found := false
+		// A record still being written is not an error here; the next look sees it.
+		_ = sys.store.Reader().ForEach(func(e event.Envelope) error {
+			found = found || bytes.Contains(e.Observation, marker)
+			return nil
+		}, func(string, error) {})
+		if found {
+			return
+		}
+	}
+	t.Fatalf("no observation with rule %s was stored", rule)
 }
