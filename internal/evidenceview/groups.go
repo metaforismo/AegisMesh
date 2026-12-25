@@ -88,7 +88,23 @@ type VisitGroups struct {
 	// Ungrouped counts visits in no group; its visitors may be in one
 	// through another visit.
 	Ungrouped Unmatched `json:"ungrouped"`
-	Note      string    `json:"note"`
+	// ExamplesWithheld is true when example visits exist but the caller may
+	// not read evidence; Note then says so.
+	ExamplesWithheld bool   `json:"examples_withheld"`
+	Note             string `json:"note"`
+}
+
+// CountsOnly returns the groups without anything that points at a visitor, for
+// a caller that may not read evidence. The receiver is not changed.
+func (g VisitGroups) CountsOnly() VisitGroups {
+	groups := make([]VisitGroup, len(g.Groups))
+	for i, group := range g.Groups {
+		group.Examples, group.LastSeen = []VisitSummary{}, ""
+		groups[i] = group
+	}
+	g.Groups, g.ExamplesWithheld = groups, true
+	g.Note += " Example visits are left out: this role does not grant evidence.read."
+	return g
 }
 
 type groupRule struct {

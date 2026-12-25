@@ -68,6 +68,10 @@ func TestGroupVisitsByCountsVisitorsAndVisits(t *testing.T) {
 			t.Errorf("%q names a group", code)
 		}
 	}
+	counts := got.CountsOnly()
+	if !counts.ExamplesWithheld || len(counts.Groups[0].Examples) != 0 || counts.Groups[0].Visitors != 1 || got.ExamplesWithheld || len(got.Groups[0].Examples) != 1 {
+		t.Errorf("counts only: %+v, from %+v", counts, got)
+	}
 	if empty := GroupVisitsBy(nil, actorEpoch, actorEpoch); empty.Groups == nil || len(empty.Groups) != 0 {
 		t.Fatalf("%+v", empty)
 	}

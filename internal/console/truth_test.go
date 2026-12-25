@@ -75,15 +75,25 @@ func largeServer(t *testing.T) *Server {
 	return s
 }
 
-func call(t *testing.T, s *Server, role, method, path, body string, want int) *httptest.ResponseRecorder {
-	t.Helper()
+func bearer(s *Server, token, method, path, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "http://"+s.Addr()+path, strings.NewReader(body))
-	r.Header.Set("Authorization", "Bearer synthetic-"+role)
+	r.Header.Set("Authorization", "Bearer "+token)
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
+	return w
+}
+
+func callKey(t *testing.T, s *Server, key, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	return bearer(s, key, "GET", path, "")
+}
+
+func call(t *testing.T, s *Server, role, method, path, body string, want int) *httptest.ResponseRecorder {
+	t.Helper()
+	w := bearer(s, "synthetic-"+role, method, path, body)
 	if w.Code != want {
 		t.Fatalf("%s %s: %d, want %d: %.300s", method, path, w.Code, want, w.Body)
 	}
