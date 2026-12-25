@@ -1,5 +1,5 @@
 {
-  "id": "bundle--e9f5cbee-dea4-5076-bd34-1f72b630b6ee",
+  "id": "bundle--be68e83f-6abb-5363-b288-cce3f9b4ef0d",
   "objects": [
     {
       "created": "2026-01-01T00:00:00.000000000Z",
@@ -95,10 +95,10 @@
       "type": "relationship"
     },
     {
-      "content": "Proposed indicators for operator review; never applied. Confidence 15/100. Skipped non-IP sources: 0; events: 0. Retained redacted observations only; bounded index or local read, at most 8192 events. No incident or completeness claim.",
+      "content": "Proposed indicators for operator review; never applied. Confidence 15/100. Skipped non-IP sources: 0; events: 0. Left out, not globally reachable: 0 address(es), 0 event(s) (none). Retained redacted observations only; bounded index or local read, at most 8192 events. No incident or completeness claim.",
       "created": "2026-01-01T00:00:00.000000000Z",
       "created_by_ref": "identity--a14528e0-c505-5a3a-b54d-3762fb869d99",
-      "id": "note--f5f582c0-07ff-50f0-ad90-8028bc0f7c1d",
+      "id": "note--b210e93b-8ded-580d-be80-ba3dbbf8170d",
       "modified": "2026-01-01T00:00:00.000000000Z",
       "object_refs": [
         "identity--a14528e0-c505-5a3a-b54d-3762fb869d99"

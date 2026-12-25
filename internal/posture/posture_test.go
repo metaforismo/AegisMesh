@@ -86,6 +86,16 @@ func TestChecks(t *testing.T) {
 		{"POS-006", "all admin", func(f *Facts, _ *Evidence) { f.OperatorRoles = map[string]int{"admin": 3} }, StatusAttention, "Every token operator"},
 		{"POS-006", "single viewer", func(f *Facts, _ *Evidence) { f.OperatorRoles = map[string]int{"viewer": 1} }, StatusAttention, "single shared token"},
 		{"POS-006", "single viewer with oidc", func(f *Facts, _ *Evidence) { f.OperatorRoles, f.OIDC = map[string]int{"viewer": 1}, true }, StatusOK, "OIDC enabled"},
+		{"POS-006", "managed viewer", func(f *Facts, _ *Evidence) {
+			f.OperatorRoles, f.ManagedKnown, f.ManagedRoles = map[string]int{"admin": 1}, true, map[string]int{"viewer": 1}
+		}, StatusOK, "1 viewer (1 managed in the console)"},
+		{"POS-006", "managed admins only", func(f *Facts, _ *Evidence) {
+			f.OperatorRoles, f.ManagedKnown, f.ManagedRoles = map[string]int{"admin": 1}, true, map[string]int{"admin": 2}
+		}, StatusAttention, "Every token operator"},
+		{"POS-006", "managed custom role", func(f *Facts, _ *Evidence) {
+			f.OperatorRoles, f.ManagedKnown, f.ManagedRoles = map[string]int{"admin": 1}, true, map[string]int{"custom": 1}
+		}, StatusOK, "1 with a custom role"},
+		{"POS-006", "offline review", func(f *Facts, _ *Evidence) { f.OperatorRoles = map[string]int{"admin": 1} }, StatusAttention, "were not evaluated"},
 		{"POS-006", "console off", func(f *Facts, _ *Evidence) { f.ConsoleEnabled = false }, StatusInfo, "not evaluated"},
 		{"POS-007", "none", func(f *Facts, _ *Evidence) { f.Honeytokens = nil }, StatusAttention, "No honeytokens"},
 		{"POS-008", "no canary", func(f *Facts, _ *Evidence) { f.Honeytokens = f.Honeytokens[:1] }, StatusAttention, "none has kind agent_canary"},
@@ -219,5 +229,14 @@ func TestAcceptMarksAttentionChecks(t *testing.T) {
 	}
 	if ids := IDs(); len(ids) != 22 || ids[21] != "POS-022" {
 		t.Fatalf("ids = %v", ids)
+	}
+}
+
+// TestSaturationNeverAdvisesKeepingLess: the sample limit is ours, not a
+// reason for an operator to hold less evidence.
+func TestSaturationNeverAdvisesKeepingLess(t *testing.T) {
+	check := checkSampleSaturation(nil, Evidence{Available: true, Scanned: 8192, Limit: 8192, Truncated: true})
+	if check.Status != StatusAttention || strings.Contains(check.Recommendation, "lower retention") || !strings.Contains(check.Recommendation, "Keep the evidence") {
+		t.Fatalf("%+v", check)
 	}
 }

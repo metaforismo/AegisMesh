@@ -121,25 +121,7 @@ func Generate(profile Profile, cfg *config.Config, anchor time.Time, emit func(e
 	}
 
 	anchor = anchor.UTC()
-	plan := &planner{rng: rand.New(rand.NewPCG(profile.Seed, 0x6165_6769_736d)), anchor: anchor, span: profile.Span}
-	for _, token := range cfg.Honeytokens {
-		plan.tokens = append(plan.tokens, token.Value)
-	}
-	plan.buildTemplates(profile.Templates)
-	var steps []step
-	for len(steps) < profile.Events {
-		actor := plan.next()
-		steps = append(steps, actor[:min(len(actor), profile.Events-len(steps))]...)
-	}
-	sort.SliceStable(steps, func(i, j int) bool {
-		if !steps[i].at.Equal(steps[j].at) {
-			return steps[i].at.Before(steps[j].at)
-		}
-		if steps[i].actor != steps[j].actor {
-			return steps[i].actor < steps[j].actor
-		}
-		return steps[i].index < steps[j].index
-	})
+	steps := planSteps(profile, cfg, anchor)
 
 	r := &renderer{
 		cfg: cfg, sensors: found, enf: enf, http: httpGate, tcp: tcpGate,
@@ -191,6 +173,30 @@ func Generate(profile Profile, cfg *config.Config, anchor time.Time, emit func(e
 	}
 	out.Sources = len(sources)
 	return out, nil
+}
+
+// planSteps draws every visitor's steps, in the order Generate emits them.
+func planSteps(profile Profile, cfg *config.Config, anchor time.Time) []step {
+	plan := &planner{rng: rand.New(rand.NewPCG(profile.Seed, 0x6165_6769_736d)), anchor: anchor, span: profile.Span}
+	for _, token := range cfg.Honeytokens {
+		plan.tokens = append(plan.tokens, token.Value)
+	}
+	plan.buildTemplates(profile.Templates)
+	var steps []step
+	for len(steps) < profile.Events {
+		actor := plan.next()
+		steps = append(steps, actor[:min(len(actor), profile.Events-len(steps))]...)
+	}
+	sort.SliceStable(steps, func(i, j int) bool {
+		if !steps[i].at.Equal(steps[j].at) {
+			return steps[i].at.Before(steps[j].at)
+		}
+		if steps[i].actor != steps[j].actor {
+			return steps[i].actor < steps[j].actor
+		}
+		return steps[i].index < steps[j].index
+	})
+	return steps
 }
 
 func (r *renderer) envelope(at time.Time, ref event.SensorRef, class string, observation any, rules []string) (event.Envelope, error) {

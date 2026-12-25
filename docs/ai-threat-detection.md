@@ -250,26 +250,29 @@ see [siem-export.md](siem-export.md) and [console-api.md](architecture/console-a
 ## Actor profile
 
 Every session (`GET /api/v1/sessions`, `/sessions/{id}`, campaign detail)
-carries `actor: {assessment, summary, signals}`. It is a hedged observation
+carries `actor: {assessment, summary, basis, signals}`. It is a hedged observation
 derived from retained, redacted summaries; it never names a person, tool,
 model or organisation, and it does not replace the existing `automation`
 field, which keeps its earlier semantics. Signals are small pure functions in
-`internal/evidenceview/actor.go`; **all ten are always listed**, with
+`internal/evidenceview/actor.go`; **all thirteen are always listed**, with
 `present:false` when evaluated and not observed. Timing uses interactions
 only (correlation signals excluded), as for `automation`.
 
 | Code | Strength | Present when (constants in `actor.go`) |
 |---|---|---|
-| `regular_cadence` | moderate | >= 8 interactions, upper-median gap <= 30 s and at most 1 gap outside median ±25%; or COR-005 fired |
+| `regular_cadence` | moderate | >= 8 interactions, upper-median gap <= 30 s and at most 1 gap outside median ±25%, over the whole visit. COR-005 does not set it |
 | `sub_second_bursts` | moderate | >= 8 interactions and upper-median gap < 1 s |
 | `agent_canary_followed` | strong | AGT-001 fired (an `agent_canary` marker came back) |
 | `honeytoken_replayed` | moderate | HT-001 or COR-008 fired |
 | `tool_call_chaining` | strong | MCP `tools/list` before the first `tools/call`, >= 3 calls, >= 2 distinct tools, and at least one tool reused (a one-call-per-tool sweep does not qualify) |
 | `sdk_client_family` | moderate | an HTTP User-Agent self-identifies as an LLM SDK or agent framework (OpenAI, Anthropic, LangChain, LlamaIndex, LiteLLM, Ollama client, MCP client) |
-| `adaptive_after_error` | strong | a decoy 400/405/415/422 followed, within the next 3 interactions and <= 3 s, by a 2xx on the same sensor and path |
+| `adaptive_after_error` | strong | a decoy 400/405/415/422 followed, within the next 3 interactions and <= 3 s, by a 2xx on the same sensor and path. A rejected `HEAD` is not counted: falling back to `GET` is what ordinary clients do |
 | `human_think_time` | moderate | >= 8 interactions, upper-median gap 2 s..2 min, <= 50% of gaps within ±25% of it, <= 25% of gaps under 1 s |
-| `typo_corrections` | moderate | a 404 followed 1..60 s later, same sensor, by a path >= 4 characters within edit distance 2 |
+| `typo_corrections` | moderate | a 404 followed 1..60 s later, same sensor, by a path >= 4 characters within edit distance 2 that is not a 404 itself |
 | `multi_surface_sweep` | weak | COR-002 or COR-006 fired |
+| `fast_or_steady_run` | moderate | COR-005 fired; the rule judges a short run of events, not the whole visit |
+| `many_credentials_tried` | moderate | COR-007 fired |
+| `browser_client_family` | weak | every HTTP request that named a client named a browser (client-controlled) |
 
 Assessment rule, first match wins:
 
@@ -277,12 +280,45 @@ Assessment rule, first match wins:
    `tool_call_chaining`, `adaptive_after_error`. Fast or regular traffic alone
    never reaches this level.
 2. `inconclusive`: fewer than 8 interactions.
-3. `inconclusive`: automation signals (`regular_cadence`, `sub_second_bursts`,
-   `sdk_client_family`) and human signals both present.
-4. `likely_automated`: any automation signal.
-5. `likely_human`: `human_think_time` or `typo_corrections`. Absence of
-   automation is never enough.
+3. `inconclusive`: an automation signal (`regular_cadence`,
+   `sub_second_bursts`, `sdk_client_family`, `fast_or_steady_run`,
+   `many_credentials_tried`) and a complete human case (rule 5) together.
+4. `likely_automated`: any automation signal. Irregular pauses alone do not
+   cancel it.
+5. `likely_human`: `human_think_time` or `typo_corrections`, **plus** a second
+   human-like signal (the other one, or `browser_client_family`). Absence of
+   automation is never enough, and neither are irregular pauses alone: a script
+   with jitter has them too.
 6. `inconclusive` otherwise.
+
+`basis` lists the signals the assessment rests on; it is empty for
+`inconclusive`. A reading therefore never contradicts a stronger observation of
+the same visit: `likely_human` cannot appear where COR-005 or COR-007 fired.
+
+Until December 2026 one human-like signal was enough and COR-007 was not
+considered. Readings of the two seeded histories by the kind of visitor that was
+generated (newest 8,192-event sample, before → after):
+
+| Seed, visitor | possibly AI agent | likely automated | likely a person | inconclusive |
+|---|---:|---:|---:|---:|
+| large, scanner | 9 → 0 | 93 → 102 | 0 → 0 | 0 → 0 |
+| large, credential stuffing | 0 → 0 | 9 → 73 | **34 → 0** | 30 → 0 |
+| large, AI agent | 40 → 40 | 10 → 32 | 0 → 0 | 22 → 0 |
+| large, shared script | 0 → 0 | 42 → 42 | 0 → 0 | 74 → 74 |
+| large, person | 0 → 0 | 0 → 0 | 30 → 30 | 36 → 36 |
+| large, credential replay | 0 → 0 | 0 → 0 | 0 → 0 | 25 → 25 |
+| small, scanner | 3 → 0 | 32 → 35 | 0 → 0 | 0 → 0 |
+| small, credential stuffing | 0 → 0 | 4 → 13 | **4 → 0** | 5 → 0 |
+| small, AI agent | 7 → 7 | 4 → 10 | 0 → 0 | 7 → 1 |
+| small, shared script | 3 → 3 | 15 → 15 | 0 → 0 | 21 → 21 |
+| small, person | 0 → 0 | 0 → 0 | 9 → 9 | 5 → 5 |
+| small, credential replay | 0 → 0 | 0 → 0 | 0 → 0 | 6 → 6 |
+
+Two large-seed visits where two visitors drew one address are left out; their
+readings did not change. The remaining inconclusive visits are short (fewer than
+eight interactions). `TestSeededReadings` keeps these properties. The seeds are
+synthetic and were written with these behaviours in mind: this is a consistency
+check, not an accuracy figure for real traffic.
 
 Caveats. A source key is a peer address: NAT, proxies and shared egress can
 merge clients (making timing look irregular or fast) and one client can
@@ -349,7 +385,7 @@ other than `local_tenant`, only POS-017 is evaluated (`scope: evidence_only`).
 | POS-003 | exposure | info: console beyond loopback with TLS; attention without TLS (validation normally prevents it) |
 | POS-004 | exposure | attention: a sensor's LLM fallback sends attacker prompts to a non-loopback provider; info for loopback |
 | POS-005 | exposure | info: webhook or fleet evidence forwarding enabled (notes a hub without `hub_ca_file`) |
-| POS-006 | access | attention: every token operator is admin, or a single token without OIDC; info if console disabled |
+| POS-006 | access | attention: everyone who signs in with a token is admin, or there is a single token without OIDC. Counts config-file operators and managed people with a usable key; service accounts are not counted. Info if console disabled |
 | POS-007 | deception | attention: no honeytokens |
 | POS-008 | deception | attention: honeytokens but no `agent_canary` |
 | POS-009 | deception | attention: a token found in no inline decoy content (body files are not read) |
@@ -360,7 +396,7 @@ other than `local_tenant`, only POS-017 is evaluated (`scope: evidence_only`).
 | POS-014 | detection | attention: correlation disabled; info: rules disabled |
 | POS-015 | detection | info: a severity maps to throttle/isolate/refuse (decoy-only, but observable) |
 | POS-016 | evidence | info: a configured sensor has no local observations in the sample |
-| POS-017 | evidence | attention: the newest-8192 analysis sample is saturated, older evidence is not analysed |
+| POS-017 | evidence | attention: the newest-8192 analysis sample is saturated, so visits, campaigns and readings describe only the newest events. The advice is to keep the evidence and read those figures with the period they cover |
 | POS-018 | evidence | info: evidence encryption at rest is off, or its recipient is a classic X25519 key rather than a post-quantum one |
 | POS-019 | access | info: no config-file admin token can sign in, so recovery depends on managed accounts or OIDC (the CLI review cannot see managed accounts) |
 | POS-020 | access | info: `console.settings_editing` is `console`; names the roles holding `settings.manage` and what they can change |

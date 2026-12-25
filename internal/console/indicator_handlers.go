@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Server) exportIndicators(w http.ResponseWriter, r *http.Request, credentials caller) {
-	values, ok := query(w, r, "session", "source", "investigation", "window", "format")
+	values, ok := query(w, r, "session", "source", "investigation", "campaign", "window", "format")
 	if !ok {
 		return
 	}
@@ -33,13 +33,10 @@ func (s *Server) exportIndicators(w http.ResponseWriter, r *http.Request, creden
 	}
 	body, result, err := indicatorexport.Render(selected.events, format, s.instanceID+":"+s.tenantID)
 	if err != nil {
-		fail(w, 503, "unavailable", "indicator download exceeds limits; narrow scope")
+		fail(w, 503, "unavailable", "indicator download exceeds limits; choose csv or txt, which are far smaller than stix, or narrow the scope")
 		return
 	}
-	target := values.Get("session")
-	if target == "" {
-		target = values.Get("investigation")
-	}
+	target := exportTarget(values)
 	if s.record(r, credentials.session.Principal, "export.indicators", target, "ok") != nil {
 		fail(w, 503, "unavailable", "audit trail is unavailable")
 		return
@@ -47,6 +44,10 @@ func (s *Server) exportIndicators(w http.ResponseWriter, r *http.Request, creden
 	selected.setHeaders(w)
 	w.Header().Set("X-AegisMesh-Skipped-Non-IP-Sources", strconv.Itoa(result.SkippedSource))
 	w.Header().Set("X-AegisMesh-Skipped-Non-IP-Events", strconv.Itoa(result.SkippedEvents))
+	w.Header().Set("X-AegisMesh-Indicators", strconv.Itoa(len(result.Indicators)))
+	w.Header().Set("X-AegisMesh-Excluded-Addresses", strconv.Itoa(result.ExcludedSource))
+	w.Header().Set("X-AegisMesh-Excluded-Events", strconv.Itoa(result.ExcludedEvents))
+	w.Header().Set("X-AegisMesh-Excluded-Reasons", result.Excluded())
 	contentType := map[string]string{"stix": "application/stix+json", "csv": "text/csv; charset=utf-8", "txt": "text/plain; charset=utf-8"}[format]
 	ext := format
 	if format == "stix" {
@@ -119,6 +120,22 @@ func (s *Server) exportScope(w http.ResponseWriter, r *http.Request) (selection,
 			return selection{}, false
 		}
 		out.events, out.evidence = evidence.Summaries, &evidence
+	case values.Get("campaign") != "":
+		if !campaignIDPattern.MatchString(values.Get("campaign")) {
+			invalid(w)
+			return selection{}, false
+		}
+		found := false
+		for _, campaign := range analysis.Campaigns().Campaigns {
+			if campaign.ID == values.Get("campaign") {
+				out.events, found = campaign.Events(), true
+				break
+			}
+		}
+		if !found {
+			fail(w, 404, "not_found", "campaign is not present in the retained analysis sample")
+			return selection{}, false
+		}
 	case values.Get("source") != "":
 		for _, e := range out.snapshot.Events {
 			if e.Source == values.Get("source") {

@@ -178,7 +178,9 @@ func TestCaseEvidenceSurvivesEvictionRetentionAndRestart(t *testing.T) {
 			t.Fatalf("%s: export without kept evidence: %d %s", stage, export.status, export.body)
 		}
 		indicators := callAPI(t, base, "GET", "/api/v1/export/indicators?format=csv&investigation="+opened.ID, "synthetic-analyst", "", nil, "")
-		if indicators.status != 200 || !bytes.Contains(indicators.body, []byte("127.0.0.1")) {
+		// The kept event is covered, and its loopback visitor is counted but
+		// never offered for blocking.
+		if indicators.status != 200 || indicators.header.Get("X-AegisMesh-Excluded-Reasons") != "loopback 1" || bytes.Contains(indicators.body, []byte("127.0.0.1")) {
 			t.Fatalf("%s: indicators without kept evidence: %d %s", stage, indicators.status, indicators.body)
 		}
 		report := callAPI(t, base, "GET", "/api/v1/investigations/"+opened.ID+"/report", "synthetic-analyst", "", nil, "")

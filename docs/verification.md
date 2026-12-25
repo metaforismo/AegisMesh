@@ -16,6 +16,37 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-12-25 — true numbers: readings, exports, counts (local branch `feat/true-numbers`)
+
+ADR-0030, with `master` through #120 merged in. macOS on a host shared with
+other agents (1-minute load 12 to 34); golangci-lint is not installed.
+
+| Check | Result |
+|---|---|
+| `gofmt -l .` (toolchain), `make lint` | **PASS**; golangci-lint **BLOCKED**, vet+fmt fallback ran |
+| `GOFLAGS='-timeout=45m -p=3' make test` (`go test -race ./...`), first run on the merged tree | **FAIL**: `TestCaseEvidenceSurvivesEvictionRetentionAndRestart` still expected 127.0.0.1 in an indicator export, which is now left out by design; `TestCaseEvidencePerCaseLimit` hit its 5 s client timeout under load |
+| The second of those alone, `-race -count=2` | **PASS** |
+| `GOFLAGS='-timeout=45m -p=2' make test` after correcting the first test | **PASS**: 58 packages (56 from the cache of the first run; `internal/console` 354 s, `internal/runtime` 64 s) |
+| `TestSeededReadings -v` on both seeds, before and after | **PASS** after; the table is in [ai-threat-detection.md](ai-threat-detection.md#actor-profile) |
+| `go test -run '^$' -fuzz=FuzzEscapers ./internal/eventexport -fuzztime=15s` | **PASS**, about 320,000 executions |
+| `make ui-test` | **PASS**, 498; no console file changed |
+| `make secrets-scan` | **PASS** |
+| CEF and ECS files loaded into a real SIEM | **NOT RUN**: none available. Fields were checked against the ECS 9.4.0 definitions in the `elastic/ecs` repository and the CEF version 25 document; the vendor's current CEF page refused automated access |
+| The console on this API, in a browser | **NOT RUN**: the console is a separate change |
+
+`make perf`, large seed, same loaded host, so read these as an upper range:
+
+| Endpoint | p50 ms | p95 ms | B/op | allocs/op |
+|---|---:|---:|---:|---:|
+| visit groups 24h | 3.0 | 5.3 | 613,048 | 3,774 |
+| visit groups 24h, one append before each | 13.6 | 26.5 | 4,540,908 | 13,039 |
+| sessions 24h, `severity=critical` | 1.1 | 2.0 | 494,903 | 351 |
+| sources 24h, `sort=severity` | 4.4 | 6.6 | 448,701 | 2,480 |
+| session detail | 0.05 | 0.08 | 36,567 | 81 |
+
+A first version of the grouping copied whole sessions and allocated 2.7 MB per
+request; it now works on references and nothing is cached.
+
 ## 2026-12-25 — round 11: evidence that lasts, case lifecycle (local branch `feat/lasting-evidence`)
 
 ADR-0029. Run locally on macOS (Apple M3, 8 cores, Go 1.27.5) in the backend

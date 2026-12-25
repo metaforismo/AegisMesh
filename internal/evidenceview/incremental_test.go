@@ -132,6 +132,9 @@ func TestUpdateSessionsMatchesFullRecompute(t *testing.T) {
 				if string(gotJSON) != string(wantJSON) {
 					t.Fatalf("step %d: JSON differs", step)
 				}
+				if !reflect.DeepEqual(GroupVisitsBy(got, clock.Add(-6*time.Hour), clock), GroupVisitsBy(want, clock.Add(-6*time.Hour), clock)) {
+					t.Fatalf("step %d: visit groups differ", step)
+				}
 				campaigns := Campaigns("tenant-a", want)
 				if !reflect.DeepEqual(Campaigns("tenant-a", got), campaigns) {
 					t.Fatalf("step %d: campaigns differ", step)

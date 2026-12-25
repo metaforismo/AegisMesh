@@ -48,8 +48,18 @@ type Report struct {
 	AgentCanaryHits       int                            `json:"agent_canary_hits"`
 	OpenInvestigations    *int                           `json:"open_investigations"`
 	DryRunRecommendations int                            `json:"dry_run_recommendations"`
-	Bounds                evidenceindex.Snapshot         `json:"bounds"`
-	Limits                Limits                         `json:"limits"`
+	// VisitorEvents counts what visitors did: totals.events without the
+	// tool's own correlation signals.
+	VisitorEvents         int `json:"visitor_events"`
+	PreviousVisitorEvents int `json:"previous_visitor_events"`
+	// VisitGroups is the same grouping as GET /api/v1/visit-groups.
+	VisitGroups evidenceview.VisitGroups `json:"visit_groups"`
+	// WindowCoverage and PreviousWindowCoverage state how much of each window
+	// the sample behind every figure here reaches.
+	WindowCoverage         evidenceview.WindowCoverage `json:"window_coverage"`
+	PreviousWindowCoverage evidenceview.WindowCoverage `json:"previous_window_coverage"`
+	Bounds                 evidenceindex.Snapshot      `json:"bounds"`
+	Limits                 Limits                      `json:"limits"`
 }
 
 // Limits carries completeness and interpretation boundaries alongside the counts.
@@ -116,6 +126,10 @@ func Build(in Input) (Report, error) {
 	}
 	out.Totals = totals(current)
 	out.PreviousTotals = totals(previous)
+	out.VisitorEvents = out.Totals.Events - out.Totals.CorrelationSignal
+	out.PreviousVisitorEvents = out.PreviousTotals.Events - out.PreviousTotals.CorrelationSignal
+	out.WindowCoverage = evidenceview.SampleCoverage(in.Bounds, from, in.AsOf)
+	out.PreviousWindowCoverage = evidenceview.SampleCoverage(in.Bounds, from.Add(-duration), from)
 	oldSources := map[string]bool{}
 	for _, e := range previous {
 		if e.Source != "" {
@@ -133,6 +147,8 @@ func Build(in Input) (Report, error) {
 	if sessions == nil {
 		sessions = evidenceview.Sessions(in.Tenant, in.Bounds.Events)
 	}
+	// The digest window is half-open; a visit starting at as_of is not in it.
+	out.VisitGroups = evidenceview.GroupVisitsBy(sessions, from, in.AsOf.Add(-time.Nanosecond))
 	for _, s := range sessions {
 		if s.Automation.Assessment != "consistent_with_automation" {
 			continue
@@ -192,6 +208,21 @@ func Build(in Input) (Report, error) {
 	return out, nil
 }
 
+// visitLines is the grouping without its example visits.
+func visitLines(groups evidenceview.VisitGroups) map[string]any {
+	type line struct {
+		Code     string `json:"code"`
+		Label    string `json:"label"`
+		Visitors int    `json:"visitors"`
+		Visits   int    `json:"visits"`
+	}
+	lines := []line{}
+	for _, g := range groups.Groups {
+		lines = append(lines, line{g.Code, g.Label, g.Visitors, g.Visits})
+	}
+	return map[string]any{"visitors": groups.Visitors, "visits": groups.Visits, "groups": lines, "ungrouped": groups.Ungrouped, "note": groups.Note}
+}
+
 func totals(events []evidenceindex.Summary) evidenceindex.Totals {
 	out := evidenceindex.Totals{}
 	sources, sensors := map[string]bool{}, map[string]bool{}
@@ -247,12 +278,14 @@ func Render(report Report, format string) ([]byte, error) {
 		value any
 	}{
 		{"Window", map[string]string{"window": report.Window, "as_of": report.AsOf}},
-		{"Totals and preceding window", map[string]any{"totals": report.Totals, "previous_totals": report.PreviousTotals, "new_sources": report.NewSources, "returning_sources": report.ReturningSources}},
+		{"Totals and preceding window", map[string]any{"totals": report.Totals, "previous_totals": report.PreviousTotals, "visitor_events": report.VisitorEvents, "previous_visitor_events": report.PreviousVisitorEvents, "new_sources": report.NewSources, "returning_sources": report.ReturningSources}},
+		{"What visitors did", visitLines(report.VisitGroups)},
 		{"Automation observations", report.AutomationSessions},
 		{"Top rules", report.TopRules},
 		{"Newly observed technique relations", report.NewTechniques},
 		{"Planted markers", map[string]int{"honeytoken_hits": report.HoneytokenHits, "agent_canary_hits": report.AgentCanaryHits}},
 		{"Operator work", map[string]any{"open_investigations": report.OpenInvestigations, "dry_run_recommendations": report.DryRunRecommendations}},
+		{"What the numbers cover", map[string]any{"window": report.WindowCoverage, "previous_window": report.PreviousWindowCoverage}},
 		{"Limits", report.Limits},
 		{"Snapshot bounds", report.Bounds},
 	}

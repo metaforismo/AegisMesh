@@ -2,8 +2,6 @@ package evidenceview
 
 import (
 	"fmt"
-	"math"
-	"sort"
 	"strings"
 	"time"
 
@@ -76,63 +74,32 @@ type ActorSignal struct {
 
 // Actor is a hedged behavioural assessment with every evaluated signal.
 type Actor struct {
-	Assessment string        `json:"assessment"`
-	Summary    string        `json:"summary"`
-	Signals    []ActorSignal `json:"signals"`
+	Assessment string `json:"assessment"`
+	Summary    string `json:"summary"`
+	// Basis lists the present signals the assessment rests on, in signal
+	// order; it is empty when no assessment is made.
+	Basis   []string      `json:"basis"`
+	Signals []ActorSignal `json:"signals"`
 }
 
 // adaptiveStatuses are decoy responses that describe a malformed request
 // (not a missing resource), so a fast corrected retry implies reading them.
 var adaptiveStatuses = map[int]bool{400: true, 405: true, 415: true, 422: true}
 
-type gapStats struct {
-	count      int
-	median     time.Duration
-	outliers   int
-	regularity float64
-	fastShare  float64
-}
-
-func gaps(items []interaction) gapStats {
-	if len(items) < 2 {
-		return gapStats{}
-	}
-	values := make([]time.Duration, 0, len(items)-1)
-	for i := 1; i < len(items); i++ {
-		values = append(values, max(0, items[i].at.Sub(items[i-1].at)))
-	}
-	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
-	s := gapStats{count: len(values), median: values[len(values)/2]}
-	fast := 0
-	for _, gap := range values {
-		if math.Abs(float64(gap-s.median)) > RegularTolerance*float64(s.median) {
-			s.outliers++
-		}
-		if gap < time.Second {
-			fast++
-		}
-	}
-	s.regularity = float64(s.count-s.outliers) / float64(s.count)
-	s.fastShare = float64(fast) / float64(s.count)
-	return s
-}
-
 func ms(d time.Duration) string { return fmt.Sprintf("%d ms", d.Milliseconds()) }
 
-// signalRegularCadence: near-constant inter-request gaps, or COR-005.
-func signalRegularCadence(items []interaction, rules map[string]bool) ActorSignal {
+// signalRegularCadence: near-constant gaps over the whole visit. COR-005 is
+// not evidence of it: the rule judges its own last few events and also fires
+// on fast, irregular ones (see signalFastOrSteadyRun).
+func signalRegularCadence(items []interaction, _ map[string]bool) ActorSignal {
 	s := ActorSignal{Code: "regular_cadence", Label: "Requests arrive at a near-constant interval", Strength: StrengthModerate}
-	g := gaps(items)
 	if len(items) < MinActorEvents {
 		s.Detail = fmt.Sprintf("%d interactions; at least %d needed", len(items), MinActorEvents)
-	} else {
-		s.Detail = fmt.Sprintf("median gap %s, %d outlier(s) of %d", ms(g.median), g.outliers, g.count)
-		s.Present = g.median <= RegularMaxMedian && g.outliers <= RegularMaxOutliers
+		return s
 	}
-	if rules["COR-005"] {
-		s.Present = true
-		s.Detail += "; COR-005 fired"
-	}
+	g := gaps(items)
+	s.Detail = fmt.Sprintf("median gap %s, %d outlier(s) of %d", ms(g.median), g.outliers, g.count())
+	s.Present = g.median <= RegularMaxMedian && g.outliers <= RegularMaxOutliers
 	return s
 }
 
@@ -145,7 +112,7 @@ func signalSubSecondBursts(items []interaction, _ map[string]bool) ActorSignal {
 	}
 	g := gaps(items)
 	s.Present = g.median < SubSecondMedian
-	s.Detail = fmt.Sprintf("median gap %s over %d gaps", ms(g.median), g.count)
+	s.Detail = fmt.Sprintf("median gap %s over %d gaps", ms(g.median), g.count())
 	return s
 }
 
@@ -217,12 +184,14 @@ func signalSDKClient(items []interaction, _ map[string]bool) ActorSignal {
 }
 
 // signalAdaptiveAfterError: a request-shape error from the decoy (400/405/415/422)
-// followed within AdaptiveMaxGap by a successful request to the same path.
+// followed within AdaptiveMaxGap by a successful request to the same path. A
+// rejected HEAD is left out: retrying with GET is an ordinary client fallback
+// that takes no reading of the error.
 func signalAdaptiveAfterError(items []interaction, _ map[string]bool) ActorSignal {
 	s := ActorSignal{Code: "adaptive_after_error", Label: "A rejected request was corrected within seconds", Strength: StrengthStrong}
 	count := 0
 	for i, item := range items {
-		if item.kind != "http" || !adaptiveStatuses[item.status] {
+		if item.kind != "http" || item.method == "HEAD" || !adaptiveStatuses[item.status] {
 			continue
 		}
 		for _, next := range items[i+1 : min(len(items), i+1+AdaptiveLookahead)] {
@@ -252,14 +221,15 @@ func signalHumanThinkTime(items []interaction, _ map[string]bool) ActorSignal {
 }
 
 // signalTypoCorrections: a 404 followed after a typing-speed pause by a path
-// within TypoMaxDistance edits on the same sensor.
+// within TypoMaxDistance edits on the same sensor that was found. Walking
+// /item1, /item2 through one 404 after another corrects nothing.
 func signalTypoCorrections(items []interaction, _ map[string]bool) ActorSignal {
 	s := ActorSignal{Code: "typo_corrections", Label: "A not-found path was retried with a small spelling change", Strength: StrengthModerate}
 	count := 0
 	for i := 1; i < len(items); i++ {
 		prev, next := items[i-1], items[i]
 		gap := next.at.Sub(prev.at)
-		if prev.kind != "http" || next.kind != "http" || prev.sensor != next.sensor || prev.status != 404 ||
+		if prev.kind != "http" || next.kind != "http" || prev.sensor != next.sensor || prev.status != 404 || next.status == 404 ||
 			gap < TypoMinGap || gap > TypoMaxGap || prev.path == next.path ||
 			len([]rune(prev.path)) < TypoMinPathRunes || len([]rune(next.path)) < TypoMinPathRunes {
 			continue
@@ -269,7 +239,7 @@ func signalTypoCorrections(items []interaction, _ map[string]bool) ActorSignal {
 		}
 	}
 	s.Present = count > 0
-	s.Detail = fmt.Sprintf("%d near-identical retry(ies) 1 to 60 s after a 404", count)
+	s.Detail = fmt.Sprintf("%d near-identical retry(ies) found something 1 to 60 s after a 404", count)
 	return s
 }
 
@@ -286,6 +256,37 @@ func signalMultiSurfaceSweep(_ []interaction, rules map[string]bool) ActorSignal
 	s.Detail = "COR-002 and COR-006 not observed"
 	if s.Present {
 		s.Detail = strings.Join(found, ", ") + " observed"
+	}
+	return s
+}
+
+// signalFastOrSteadyRun: COR-005, whose own window can be a part of the visit.
+func signalFastOrSteadyRun(_ []interaction, rules map[string]bool) ActorSignal {
+	s := ActorSignal{Code: "fast_or_steady_run", Label: "A run of requests came fast or evenly spaced", Strength: StrengthModerate, Present: rules["COR-005"]}
+	s.Detail = "COR-005 not observed"
+	if s.Present {
+		s.Detail = "COR-005 observed; it judges a short run of events, not the whole visit"
+	}
+	return s
+}
+
+// signalManyCredentials: COR-007, many distinct credentials in one window.
+func signalManyCredentials(_ []interaction, rules map[string]bool) ActorSignal {
+	s := ActorSignal{Code: "many_credentials_tried", Label: "Many different credentials were presented", Strength: StrengthModerate, Present: rules["COR-007"]}
+	s.Detail = "COR-007 not observed"
+	if s.Present {
+		s.Detail = "COR-007 observed; consistent with credential stuffing"
+	}
+	return s
+}
+
+// signalBrowserClient: every HTTP request that named a client named a browser.
+func signalBrowserClient(items []interaction, _ map[string]bool) ActorSignal {
+	s := ActorSignal{Code: "browser_client_family", Label: "The client identified itself as a web browser", Strength: StrengthWeak}
+	s.Present = singleClient(items) == evidenceindex.ClientBrowser
+	s.Detail = "no browser User-Agent, or not on every HTTP request"
+	if s.Present {
+		s.Detail = "self-reported browser on every HTTP request that named a client (User-Agent is client-controlled)"
 	}
 	return s
 }
@@ -325,7 +326,17 @@ var actorSignals = []func([]interaction, map[string]bool) ActorSignal{
 	signalRegularCadence, signalSubSecondBursts, signalAgentCanary, signalHoneytokenReplay,
 	signalToolChaining, signalSDKClient, signalAdaptiveAfterError, signalHumanThinkTime,
 	signalTypoCorrections, signalMultiSurfaceSweep,
+	signalFastOrSteadyRun, signalManyCredentials, signalBrowserClient,
 }
+
+// Signals that count towards each assessment. Automation needs one; a person
+// needs one behavioural signal and a second one of any human-like kind.
+var (
+	agentCodes      = []string{"agent_canary_followed", "tool_call_chaining", "adaptive_after_error"}
+	automatedCodes  = []string{"regular_cadence", "sub_second_bursts", "sdk_client_family", "fast_or_steady_run", "many_credentials_tried"}
+	behaviourCodes  = []string{"human_think_time", "typo_corrections"}
+	humanOtherCodes = []string{"browser_client_family"}
+)
 
 // assessActor evaluates every signal in fixed order and applies the documented rule.
 func assessActor(items []interaction, rules map[string]bool) Actor {
@@ -336,31 +347,43 @@ func assessActor(items []interaction, rules map[string]bool) Actor {
 		a.Signals = append(a.Signals, signal)
 		present[signal.Code] = signal.Present
 	}
-	a.Assessment, a.Summary = actorRule(len(items), present)
+	a.Assessment, a.Summary, a.Basis = actorRule(len(items), present)
 	return a
 }
 
-// actorRule is the documented decision table over present signal codes.
-func actorRule(n int, present map[string]bool) (string, string) {
-	agent := []string{}
-	for _, code := range []string{"agent_canary_followed", "tool_call_chaining", "adaptive_after_error"} {
-		if present[code] {
-			agent = append(agent, code)
+// actorRule is the documented decision table over present signal codes. A
+// reading never contradicts a stronger observation of the same visit: any
+// automation signal, correlation rules included, rules out likely_human, and
+// irregular pauses alone neither make a visit a person's nor cancel an
+// automation signal.
+func actorRule(n int, present map[string]bool) (assessment, summary string, basis []string) {
+	seen := func(codes ...[]string) []string {
+		out := []string{}
+		for _, group := range codes {
+			for _, code := range group {
+				if present[code] {
+					out = append(out, code)
+				}
+			}
 		}
+		return out
 	}
-	automated := present["regular_cadence"] || present["sub_second_bursts"] || present["sdk_client_family"]
-	human := present["human_think_time"] || present["typo_corrections"]
+	agent, automated, behaviour := seen(agentCodes), seen(automatedCodes), seen(behaviourCodes)
+	human := seen(behaviourCodes, humanOtherCodes)
+	humanCase := len(behaviour) > 0 && len(human) >= 2
 	switch {
 	case len(agent) > 0 && n >= MinAgentEvents:
-		return AssessmentAgent, "Behaviour is consistent with an AI agent or LLM-driven tool (" + strings.Join(agent, ", ") + "); this is an observation, not attribution."
+		return AssessmentAgent, "Behaviour is consistent with an AI agent or LLM-driven tool (" + strings.Join(agent, ", ") + "); this is an observation, not attribution.", agent
 	case n < MinActorEvents:
-		return AssessmentInconclusive, fmt.Sprintf("Only %d interaction(s) retained; at least %d are needed before timing is assessed.", n, MinActorEvents)
-	case automated && human:
-		return AssessmentInconclusive, "Automation and human-like signals are both present; no assessment is made."
-	case automated:
-		return AssessmentAutomated, "Timing or client signals suggest scripted or automated traffic; this does not establish whether an AI model was involved."
-	case human:
-		return AssessmentHuman, "Irregular pauses or corrections suggest a person may have been interacting; proxies, NAT or deliberate jitter can look the same."
+		return AssessmentInconclusive, fmt.Sprintf("Only %d interaction(s) retained; at least %d are needed before timing is assessed.", n, MinActorEvents), []string{}
+	case len(automated) > 0 && humanCase:
+		return AssessmentInconclusive, "Automation and human-like signals are both present; no assessment is made.", []string{}
+	case len(automated) > 0:
+		return AssessmentAutomated, "Timing, credential or client signals suggest scripted or automated traffic (" + strings.Join(automated, ", ") + "); this does not establish whether an AI model was involved.", automated
+	case humanCase:
+		return AssessmentHuman, "Irregular pauses or corrections, together with a second human-like signal, suggest a person may have been interacting (" + strings.Join(human, ", ") + "); proxies, NAT or deliberate jitter can look the same.", human
+	case len(behaviour) > 0:
+		return AssessmentInconclusive, "Irregular pauses or corrections were observed without a second human-like signal; a script with jitter looks the same, so no assessment is made.", []string{}
 	}
-	return AssessmentInconclusive, "No automation or human signal was observed in the retained events; no assessment is made."
+	return AssessmentInconclusive, "No automation or human signal was observed in the retained events; no assessment is made.", []string{}
 }

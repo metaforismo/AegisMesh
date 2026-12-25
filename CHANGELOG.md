@@ -8,6 +8,14 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Added
 
+- `GET /api/v1/visit-groups`: the window's visits grouped by what they did, with
+  visitors, visits and examples, computed on the server over the whole analysis
+  sample. The digest carries the same numbers.
+- `/sessions` filters `severity`, `reading`, `rule` and `group`; `/sources`
+  `sort`, `cursor`, `total` and `by_severity`; `window_coverage` on overview,
+  digest, sessions, sources and visit groups; `visitor_events` and
+  `tool_signals`; `other_visits` and `cases` on a session.
+- Event and indicator exports for a whole campaign (`campaign=<id>`).
 - Investigations keep a verified copy of every attached event, so a case no
   longer loses its evidence to index eviction, retention or a restart
   (ADR-0029). The API says for each event whether it is kept, only in the index,
@@ -236,6 +244,12 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Fixed
 
+- Credential-stuffing visits no longer read as a person, one visit no longer
+  shows two median gaps, and a steady pace is not claimed where it was not
+  measured (ADR-0030).
+- A proposed blocklist can no longer contain this host or a private network.
+- POS-006 clears when its advice is followed in the console, and POS-017 no
+  longer advises keeping less evidence.
 - Events that arrive with an old timestamp no longer make the console index walk
   its whole list under the write lock.
 - One observation over 64 KiB no longer prevents a session or investigation report;
@@ -285,6 +299,29 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Compatibility
 
+- **Actor readings change for existing evidence** (ADR-0030). `likely_human`
+  needs a second human-like signal; COR-005 and COR-007 count as automation;
+  `regular_cadence` is present only when the whole visit is steady; a rejected
+  `HEAD` retried as `GET` and a 404 followed by another 404 no longer count as
+  corrections. `actor.signals` has three more entries (13) and `actor.basis` is
+  new. `automation.evidence` can hold `credential_stuffing`, so the digest can
+  count more sessions as consistent with automation.
+- **Pace figures** (`cadence`, `gap_ms`, source `inter_arrival`) no longer count
+  the tool's own correlation signals. `gap_ms` is null on signals.
+- **CEF export:** the signature ID and name are now the most severe rule and its
+  title instead of the classification and the summary, which moved to `cat` and
+  stays in `msg`. `src` or `c6a2`, `dpt`, `app`, `proto`, `act` and
+  `deviceExternalId` are new. `cs1`..`cs4` are unchanged.
+- **ECS export:** the mapping version is `aegismesh.ecs/v2`. It only adds fields.
+- **Indicator exports** leave out addresses that are not globally reachable, and
+  now include real IPv6 visitors, which were skipped because sensors store them
+  in brackets. CSV has three more columns at the end; TXT has more comment lines.
+- **Audit:** export records name the campaign or window as target; a window
+  export used to have an empty target.
+- **Digest:** without `evidence.read` the new `visit_groups` holds counts only.
+  Nothing the digest returned before named a source or a visit, and nothing
+  was removed.
+- **Posture:** POS-006 counts managed people who can sign in and can turn `ok`.
 - Investigations move to a new layout (`aegismesh.investigations/v3`) the first
   time this version starts. Earlier versions refuse it: back up
   `console.state_dir` before upgrading. No copy of the old file is kept.

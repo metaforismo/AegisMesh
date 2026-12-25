@@ -37,6 +37,7 @@ func TestEveryRouteAuthorization(t *testing.T) {
 		"GET /api/v1/sessions/{id}": {role: "viewer", status: 200},
 		"GET /api/v1/coverage":      {role: "viewer", status: 200},
 		"GET /api/v1/campaigns":     {role: "viewer", status: 200},
+		"GET /api/v1/visit-groups":  {role: "viewer", status: 200},
 		// The harness has a single source, so no campaign exists: authorized callers get 404.
 		"GET /api/v1/campaigns/{id}":             {role: "viewer", status: 404},
 		"GET /api/v1/posture":                    {role: "viewer", status: 200},

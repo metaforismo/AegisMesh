@@ -323,6 +323,16 @@ func assignCampaigns(tenant string, sessions []Session) {
 	}
 }
 
+// Events returns every sampled event of every member session, so an export of
+// a campaign covers all its sources, not only the listed ones.
+func (c Campaign) Events() []evidenceindex.Summary {
+	out := make([]evidenceindex.Summary, 0, c.EventCount)
+	for _, member := range c.members {
+		out = append(out, member.Events...)
+	}
+	return out
+}
+
 // EventSample returns at most max member events, newest per session first:
 // round r takes the r-th newest event of every member session in member
 // order (newest session first), so every session is represented before any

@@ -16,6 +16,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/ecsexport"
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
+	"github.com/metaforismo/aegismesh/internal/peeraddr"
 )
 
 const (
@@ -68,10 +69,10 @@ func Render(records []Record, format string) ([]byte, error) {
 		if node == "" {
 			node = "local"
 		}
-		severity, cef, syslog, otlp := severity(summary.Severity)
+		severity, _, syslog, otlp := severity(summary.Severity)
 		switch format {
 		case "cef":
-			fmt.Fprintf(&out, "CEF:0|AegisMesh|AegisMesh|1|%s|%s|%d|externalId=%s cs3Label=source cs3=%s cs1Label=node_id cs1=%s cs2Label=sensor_id cs2=%s rt=%d cs4Label=rule_ids cs4=%s msg=%s\n", cefHeader(e.Classification), cefHeader(summary.Summary), cef, cefValue(e.ID), cefValue(summary.Source), cefValue(node), cefValue(e.Sensor.ID), e.Time.UnixMilli(), cefValue(strings.Join(summary.RuleIDs, ",")), cefValue(summary.Summary))
+			out.WriteString(cefRecord(e, summary, node))
 		case "syslog-rfc5424":
 			fmt.Fprintf(&out, "<%d>1 %s - AegisMesh - observation [aegismesh@32473 event_id=\"%s\" node_id=\"%s\" sensor_id=\"%s\" source=\"%s\" severity=\"%s\" rule_ids=\"%s\"] %s\n", 128+syslog, e.Time.UTC().Format("2006-01-02T15:04:05.000000Z07:00"), structured(e.ID), structured(node), structured(e.Sensor.ID), structured(summary.Source), severity, structured(strings.Join(summary.RuleIDs, ",")), line(summary.Summary))
 		case "ecs":
@@ -125,24 +126,78 @@ func Render(records []Record, format string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// cefRecord maps one observation to the CEF dictionary (ArcSight Common Event
+// Format, version 25). The header holds only catalog text and fixed words;
+// text a visitor controls appears in escaped extension values alone.
+func cefRecord(e event.Envelope, summary evidenceindex.Summary, node string) string {
+	class, name := e.Classification, "Decoy interaction"
+	switch e.Classification {
+	case event.ClassificationCanaryHit:
+		name = "Decoy tool called"
+	case event.ClassificationCorrelationSignal:
+		name = "Correlation signal"
+	}
+	if rule, ok := ecsexport.PrimaryRule(summary.RuleIDs); ok {
+		class, name = rule.ID, rule.Summary
+	}
+	fields := []string{"rt=" + strconv.FormatInt(e.Time.UnixMilli(), 10), "externalId=" + cefValue(e.ID)}
+	add := func(key, value string) {
+		if value != "" {
+			fields = append(fields, key+"="+cefValue(value))
+		}
+	}
+	// src is defined as an IPv4 address; an IPv6 source belongs in c6a2 with
+	// exactly this label. Anything else stays in cs3 only.
+	if addr, ok := peeraddr.Parse(summary.Source); ok && addr.Is4() {
+		add("src", addr.String())
+	} else if ok {
+		add("c6a2Label", "Source IPv6 Address")
+		add("c6a2", addr.String())
+	}
+	if port := ecsexport.ListenPort(e.Sensor.Listen); port > 0 {
+		add("dpt", strconv.Itoa(port))
+	}
+	switch e.Sensor.Kind {
+	case "http", "mcp", "ssh":
+		add("app", strings.ToUpper(e.Sensor.Kind))
+		add("proto", "TCP")
+	case "tcp":
+		add("proto", "TCP")
+	}
+	add("act", summary.Action)
+	add("cat", e.Classification)
+	add("deviceExternalId", e.Instance)
+	fields = append(fields,
+		"cs1Label=node_id", "cs1="+cefValue(node),
+		"cs2Label=sensor_id", "cs2="+cefValue(e.Sensor.ID),
+		"cs3Label=source", "cs3="+cefValue(summary.Source),
+		"cs4Label=rule_ids", "cs4="+cefValue(strings.Join(summary.RuleIDs, ",")),
+		"msg="+cefValue(summary.Summary))
+	return fmt.Sprintf("CEF:0|AegisMesh|AegisMesh|1|%s|%s|%d|%s\n", cefHeader(class), cefHeader(name), ecsexport.Severity(summary.Severity), strings.Join(fields, " "))
+}
+
 func severity(value string) (string, int, int, int) {
+	cef := ecsexport.Severity(value)
 	switch value {
 	case "critical":
-		return value, 10, 2, 21
+		return value, cef, 2, 21
 	case "high":
-		return value, 7, 3, 17
+		return value, cef, 3, 17
 	case "medium":
-		return value, 4, 4, 13
+		return value, cef, 4, 13
 	case "low":
-		return value, 1, 5, 9
+		return value, cef, 5, 9
 	default:
-		return "info", 0, 6, 9
+		return "info", cef, 6, 9
 	}
 }
 
+// line keeps a value on one line: control and format characters and the
+// Unicode line and paragraph separators, which some readers split on, become
+// spaces.
 func line(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return ' '
 		}
 		return r

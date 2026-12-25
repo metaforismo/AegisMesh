@@ -3,7 +3,25 @@ package console
 import (
 	"net/http"
 	"time"
+
+	"github.com/metaforismo/aegismesh/internal/evidenceindex"
+	"github.com/metaforismo/aegismesh/internal/evidenceview"
 )
+
+// OverviewResponse is the GET /api/v1/overview body: the index overview plus
+// what its figures cover and which of them the tool wrote itself.
+type OverviewResponse struct {
+	evidenceindex.Overview
+	// VisitorEvents counts what visitors did in the window; ToolSignals counts
+	// the tool's own correlation signals. Together they are totals.events.
+	VisitorEvents         int `json:"visitor_events"`
+	ToolSignals           int `json:"tool_signals"`
+	PreviousVisitorEvents int `json:"previous_visitor_events"`
+	// WindowCoverage states how much of the window the index can still read,
+	// PreviousWindowCoverage the same for the window it is compared with.
+	WindowCoverage         evidenceview.WindowCoverage `json:"window_coverage"`
+	PreviousWindowCoverage evidenceview.WindowCoverage `json:"previous_window_coverage"`
+}
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ caller) {
 	values, ok := query(w, r, "window")
@@ -24,7 +42,16 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ caller) {
 	}
 	overview.OpenInvestigations = s.cases.OpenCount()
 
-	send(w, 200, overview)
+	duration, _, _ := evidenceindex.Window(overview.Window)
+	from := now.Add(-duration)
+	send(w, 200, OverviewResponse{
+		Overview:               overview,
+		VisitorEvents:          overview.Totals.Events - overview.Totals.CorrelationSignal,
+		ToolSignals:            overview.Totals.CorrelationSignal,
+		PreviousVisitorEvents:  overview.PreviousTotals.Events - overview.PreviousTotals.CorrelationSignal,
+		WindowCoverage:         evidenceview.IndexCoverage(overview.Index, from, now),
+		PreviousWindowCoverage: evidenceview.IndexCoverage(overview.Index, from.Add(-duration), from),
+	})
 }
 
 func (s *Server) recommendations(w http.ResponseWriter, r *http.Request, _ caller) {

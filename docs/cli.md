@@ -553,7 +553,9 @@ PROPOSED blocklist for operator review, never applied. STIX is a deterministic
 2.1 bundle with a synthetic local instance identity, confidence 15/100 IP
 indicators, event-reference notes and editorial ATT&CK/ATLAS relationships.
 CSV/TXT contain one indicator per row/line. Source hostnames, zones, ports and
-other non-IP keys are skipped. Console shapes and CSV columns are documented in
+other non-IP keys are skipped. Loopback, private, link-local, multicast and
+reserved addresses are left out of every format, so the list cannot block this
+host or your own network; the output and stderr say how many and why. Console shapes and CSV columns are documented in
 [console-api.md](architecture/console-api.md).
 
 All native input is verified before output; corrupt evidence, more than 8192
@@ -603,6 +605,9 @@ local events, at most 20 proposals, never execute. All inputs, exclusions and
 history limits are reported. CLI history is marked unavailable because the
 reader cannot establish completeness of retained/on-disk history. New sources
 means absent from the preceding sampled window, not first-ever contact.
+The digest also groups the window's visits by what they did and states what its
+figures cover (`visit_groups`, `window_coverage`), computed as in the console;
+JSON includes example visits, Markdown only the counts.
 Markdown goes through the existing JSON-quoting neutraliser. There is no timer,
 scheduler, saved digest or automatic delivery. Encryption read flags match
 `export events`; checkpoint notices remain on stderr. Exit codes are 0 success,

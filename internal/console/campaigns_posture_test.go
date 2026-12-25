@@ -173,7 +173,7 @@ func TestCampaignsSessionsActorAndPostureOverHTTP(t *testing.T) {
 	assessments := map[string]string{}
 	for _, s := range listed.Sessions {
 		assessments[s.Source] = s.Actor.Assessment
-		if len(s.Actor.Signals) != 10 || s.Actor.Summary == "" {
+		if len(s.Actor.Signals) != 13 || s.Actor.Summary == "" {
 			t.Fatalf("%s", sessions.body)
 		}
 		if (s.CampaignID != nil) != (s.Source == "192.0.2.10" || s.Source == "198.51.100.20") {

@@ -247,6 +247,17 @@ export/delivery or new runtime network destination exists.
   tenants, incremental cursor digest and snapshot copy (the remaining cost of
   the sessions list after an append), configurable inbox bounds.
 
+## Round 11 backend — numbers that agree (ADR-0030)
+
+- [x] Readings that do not contradict correlation rules, one definition of
+  pace, standard SIEM address fields, blocklists without local addresses,
+  campaign exports, server-side visit groups, session filters, ordered and paged
+  sources, stated coverage, POS-006 with managed accounts, related visits.
+- Not done: the peer's source port (sensors do not record it, so exports have
+  none), recognising the operator's own public addresses in a blocklist, visits
+  and groups beyond the newest 8,192 events, how much on-disk retention already
+  deleted, and any evaluation of readings on field data.
+
 ## Round 6 backend — permissions, custom roles, editable settings (ADR-0026)
 
 - [x] Permission catalogue with every route pinned per built-in role, custom

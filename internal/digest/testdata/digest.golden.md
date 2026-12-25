@@ -11,7 +11,14 @@
 
 
 ```text
-"{\"new_sources\":1,\"previous_totals\":{\"events\":2,\"interaction\":2,\"canary_invocation\":0,\"correlation_signal\":0,\"sources\":2,\"sensors_active\":1},\"returning_sources\":1,\"totals\":{\"events\":9,\"interaction\":9,\"canary_invocation\":0,\"correlation_signal\":0,\"sources\":2,\"sensors_active\":1}}"
+"{\"new_sources\":1,\"previous_totals\":{\"events\":2,\"interaction\":2,\"canary_invocation\":0,\"correlation_signal\":0,\"sources\":2,\"sensors_active\":1},\"previous_visitor_events\":2,\"returning_sources\":1,\"totals\":{\"events\":9,\"interaction\":9,\"canary_invocation\":0,\"correlation_signal\":0,\"sources\":2,\"sensors_active\":1},\"visitor_events\":9}"
+```
+
+## What visitors did
+
+
+```text
+"{\"groups\":[{\"code\":\"planted_credential_returned\",\"label\":\"Planted credential sent back\",\"visitors\":1,\"visits\":1},{\"code\":\"planted_instruction_followed\",\"label\":\"Planted instruction followed\",\"visitors\":1,\"visits\":1}],\"note\":\"Counts are distinct source keys and visits in the retained analysis sample; a visitor can be in several groups. Observations, not incidents or identities.\",\"ungrouped\":{\"visitors\":0,\"visits\":0},\"visitors\":2,\"visits\":2}"
 ```
 
 ## Automation observations
@@ -47,6 +54,13 @@
 
 ```text
 "{\"dry_run_recommendations\":3,\"open_investigations\":2}"
+```
+
+## What the numbers cover
+
+
+```text
+"{\"previous_window\":{\"since\":\"2026-11-20T12:00:00Z\",\"until\":\"2026-11-21T12:00:00Z\",\"oldest_readable\":\"\",\"status\":\"partial\",\"limited_by\":\"index_byte_budget\"},\"window\":{\"since\":\"2026-11-21T12:00:00Z\",\"until\":\"2026-11-22T12:00:00Z\",\"oldest_readable\":\"\",\"status\":\"partial\",\"limited_by\":\"index_byte_budget\"}}"
 ```
 
 ## Limits

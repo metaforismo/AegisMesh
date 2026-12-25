@@ -103,6 +103,8 @@ var builtinRouteAccess = map[string]string{
 	"POST /api/v1/investigations/{id}/archive": "analyst",
 	"POST /api/v1/investigations/{id}/restore": "analyst",
 	"DELETE /api/v1/investigations/{id}":       "admin",
+	// Round 11 routes (visit groups).
+	"GET /api/v1/visit-groups": "viewer",
 }
 
 var roleRank = map[string]int{"none": 0, "viewer": 1, "analyst": 2, "admin": 3}

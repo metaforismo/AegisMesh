@@ -1088,6 +1088,7 @@ UI/mock changes remain outside this backend task.
 ## ADR-0024 — exact-prefix campaigns, hedged actor vocabulary and posture checks
 
 **Status:** implemented on branch `feat/campaigns-posture`; not merged or released.
+The human reading and the role check are amended by ADR-0030.
 
 **Context.** Defenders want to know whether separate sources ran the same
 playbook, whether a session looks scripted, agent-driven or human, and whether
@@ -1661,3 +1662,52 @@ audit chain: hashes show consistency, not custody.
 **Not done.** Attaching forwarded events; readable copies under encryption
 (needs an identity in the runtime, against ADR-0016); searching segments for an
 event attached after it left the index without a restart.
+
+## ADR-0030 — readings, exports and counts that cannot mislead
+
+**Status:** implemented on branch `feat/true-numbers`.
+
+**Context.** An operator new to the product did real tasks with the seeded demo
+and was led to wrong conclusions: credential-stuffing visits read as a person,
+two medians for one visit, a blocklist holding 127.0.0.1, SIEM files without a
+standard address field, 76 visitors on one screen and 33 on another, and a week
+announced over under two days of readable history.
+
+**Decision — readings.** `likely_human` needs a behavioural signal and a second
+human-like one. COR-005 and COR-007 are automation signals of their own;
+COR-005 no longer sets `regular_cadence`, because it judges a short run and also
+fires on fast irregular ones. Irregular pauses alone do not cancel an automation
+signal. Considered and rejected: reporting every conflict as `inconclusive`. It
+avoids the contradiction but gave visits of one campaign different readings for
+no reason an operator could see. A browser User-Agent is accepted as the weak
+second signal because nothing stronger exists in the projection; it is a claim
+by the client and the wording says so.
+
+**Decision — pace.** One measurement over the visitor's own interactions feeds
+the cadence figures, the signals, the automation evidence, the timeline gaps and
+the source histogram.
+
+**Decision — exports.** CEF and ECS use their standard address, rule, severity
+and action fields. ECS now reads the shared evidence projection, which amends
+ADR-0009's envelope-only mapping; the native envelope stays whole. Addresses that
+are not globally reachable never enter an indicator format, and the output
+counts them by reason. Documentation ranges stay in: the demo is made of them
+and blocking them is harmless. A campaign is an export scope with the existing
+permission, audit and bounds.
+
+**Decision — counts.** The server groups visits over the whole analysis sample;
+the digest and the session filter use the same code. Responses state how far back
+their data reaches, whether that covers the window and what limits it. Totals
+separate visitor events from the tool's own signals. Nothing new is cached: the
+grouping costs 2 to 3 ms on the memoised sessions of the large seed.
+
+**Decision — who sees what.** Counts follow `analysis.read`, anything naming a
+source or a visit follows `evidence.read`, case titles follow
+`investigations.read`; each is resolved per request. `/recommendations` keeps
+returning event ids and payload hashes to `analysis.read`: they open nothing and
+carry no content. The threat model records what that role can infer.
+
+**Consequences.** Readings change for existing evidence, CEF headers change, the
+ECS mapping version is `aegismesh.ecs/v2`, and blocklists can be shorter; the
+changelog lists each. All API changes are additive. The seeded comparison shows
+consistency with what was generated, not accuracy on real traffic.
