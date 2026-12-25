@@ -16,6 +16,32 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-12-25 — round 11: evidence that lasts, case lifecycle (local branch `feat/lasting-evidence`)
+
+ADR-0029. Run locally on macOS (Apple M3, 8 cores, Go 1.27.5) in the backend
+worktree, on a host shared with other agents (1-minute load 7 to 24).
+
+| Check | Result |
+|---|---|
+| Toolchain `gofmt -l .`, `make lint` | **PASS**; golangci-lint not installed: **BLOCKED**, vet+fmt fallback ran |
+| `make test` (`go test -race ./...`, default timeout; unchanged packages from the test cache) | **PASS**, no failing package |
+| `make secrets-scan`, `git diff --check` | **PASS** |
+| `make ui-test` (the UI was not changed) | **PASS**: 498 pass, 0 fail |
+| `go vet -tags stress ./internal/runtime`, `go vet -tags perf ./internal/console` | **PASS** |
+| `FuzzDecodeSnapshot`, 20 s | **PASS** |
+| S6 stress scenario before and after, `BenchmarkAddNote`, `BenchmarkLateInsert`, coverage of the 8,192-event sample | Recorded in [performance/2026-12-25](performance/2026-12-25/README.md) |
+| `TestMCPSecretReadThenCrossSensorReplay/isolated=true` | **FAIL** once early on under load (no correlation signal seen), then **PASS** in three repeats and in the final `make test`; cause not investigated |
+| Console UI against the new API | **NOT RUN**: the UI does not use it yet |
+| Migration of a real installation's state directory | **NOT RUN**; synthetic stores of both earlier formats, up to 1,000 cases, are tested |
+
+Written to fail first: the loss of an attached event through eviction, retention
+and restart, plaintext beside encrypted evidence, recovery of older cases, the
+disk watermark, and a detach destroying the last durable copy (event only in the
+index after its segment is deleted, and event in an unreadable segment). Also
+tested: limits per case and in total, altered and missing copies, tenant and
+permission boundaries, audit before removal, concurrent detaches, interrupted
+migration and deletion, and refusal of newer schemas.
+
 ## 2026-12-22 — console and landing redesign, round 10 (local branch `feat/redesign-r10-all`)
 
 New design language, navigation, screens and landing page; see
