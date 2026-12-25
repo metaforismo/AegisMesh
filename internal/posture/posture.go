@@ -143,6 +143,10 @@ type Facts struct {
 	// ManagedAdmins then counts managed admins that can sign in to the local tenant.
 	ManagedKnown  bool
 	ManagedAdmins int
+	// ManagedRoles counts the managed people who can sign in to the local
+	// tenant by role: admin, analyst, viewer, or custom for a narrower custom
+	// role. Custom roles that administer accounts count as admin.
+	ManagedRoles map[string]int
 	// SettingsEditing is the configured console.settings_editing mode.
 	SettingsEditing string
 	// SettingsManagers names the roles granting settings.manage (live review only).
@@ -388,16 +392,29 @@ func checkRoleSeparation(f *Facts, _ Evidence) Check {
 		c.Status, c.Detail = StatusInfo, "The console is disabled; operator roles were not evaluated."
 		return c
 	}
-	total := 0
+	total, managed := 0, 0
 	for _, n := range f.OperatorRoles {
 		total += n
 	}
-	nonAdmin := f.OperatorRoles["viewer"] + f.OperatorRoles["analyst"]
-	detail := fmt.Sprintf("%d token operator(s): %d admin, %d analyst, %d viewer; OIDC %s.", total, f.OperatorRoles["admin"], f.OperatorRoles["analyst"], f.OperatorRoles["viewer"], map[bool]string{true: "enabled", false: "disabled"}[f.OIDC])
+	for _, n := range f.ManagedRoles {
+		managed += n
+	}
+	total += managed
+	roles := func(role string) int { return f.OperatorRoles[role] + f.ManagedRoles[role] }
+	nonAdmin := roles("viewer") + roles("analyst") + roles("custom")
+	source := fmt.Sprintf("%d managed in the console", managed)
+	if !f.ManagedKnown {
+		source = "accounts managed in the console were not evaluated"
+	}
+	detail := fmt.Sprintf("%d token operator(s): %d admin, %d analyst, %d viewer", total, roles("admin"), roles("analyst"), roles("viewer"))
+	if n := roles("custom"); n > 0 {
+		detail += fmt.Sprintf(", %d with a custom role", n)
+	}
+	detail += fmt.Sprintf(" (%s); OIDC %s.", source, map[bool]string{true: "enabled", false: "disabled"}[f.OIDC])
 	switch {
 	case f.TokenLogin && total > 0 && nonAdmin == 0:
 		c.Status, c.Detail = StatusAttention, detail+" Every token operator is an administrator."
-		c.Recommendation = "Give day-to-day readers viewer or analyst tokens and keep admin for audit and fleet administration."
+		c.Recommendation = "Give day-to-day readers a viewer or analyst account with its own key, in the console or as a config-file operator, and keep admin for administration."
 	case f.TokenLogin && total == 1 && !f.OIDC:
 		c.Status, c.Detail = StatusAttention, detail+" A single shared token cannot be attributed in the audit trail."
 		c.Recommendation = "Issue one token per operator so audit entries name a person."
@@ -618,8 +635,8 @@ func checkSampleSaturation(_ *Facts, e Evidence) Check {
 		c.Status, c.Detail = StatusInfo, "Not evaluated: "+e.Reason
 	case e.Truncated:
 		c.Status = StatusAttention
-		c.Detail = fmt.Sprintf("Retained evidence exceeds the %d-event analysis sample; sessions, campaigns, actor profiles and this review ignore older events.", e.Limit)
-		c.Recommendation = "Use exports or narrower windows for older evidence, and lower retention if analysis should cover everything retained."
+		c.Detail = fmt.Sprintf("Retained evidence exceeds the %d-event analysis sample; visits, campaigns, readings and this review describe only the newest events.", e.Limit)
+		c.Recommendation = "Keep the evidence: nothing is lost, and older events are still in the event list, the source pages and the stored files ('aegismesh inspect'). Read counts of visits and campaigns together with the period they cover."
 	default:
 		c.Status, c.Detail = StatusOK, fmt.Sprintf("%d retained event(s) fit within the %d-event analysis sample.", e.Scanned, e.Limit)
 	}

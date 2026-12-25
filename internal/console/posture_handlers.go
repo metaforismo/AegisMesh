@@ -175,6 +175,7 @@ func (s *Server) rawPosture() posture.Report {
 		// Copy the static snapshot and add live facts from the account store and overlay.
 		copied := *facts
 		copied.ManagedKnown, copied.ManagedAdmins = true, s.accounts.UsableAdmins()
+		copied.ManagedRoles = s.managedRoles()
 		copied.SettingsManagers, copied.ServiceGrants, copied.ServiceAdmins = s.roleFacts()
 		copied.OverlayIgnored, copied.OverlayProblem = s.live.ignoredAtStartup(), s.overlay.Problem()
 		facts = &copied
@@ -224,6 +225,27 @@ func (s *Server) roleFacts() ([]string, []string, int) {
 		}
 	}
 	return managers, grants, admins
+}
+
+// managedRoles counts the managed people who can sign in to the local tenant
+// now, by the breadth of their role. Service accounts are left out: a script
+// with a narrow key does not separate the duties of the people here.
+func (s *Server) managedRoles() map[string]int {
+	out := map[string]int{}
+	for _, account := range s.accounts.List() {
+		if account.Kind != "person" || account.Status != accounts.StatusActive || account.ActiveKeys(s.now()) == 0 || !slices.Contains(account.Tenants, s.cfg.LocalTenant) {
+			continue
+		}
+		role := account.Role
+		if !permission.IsBuiltin(role) {
+			role = "custom"
+			if permission.Administers(s.grants(auth.Principal{Role: account.Role}).perms) {
+				role = permission.Admin
+			}
+		}
+		out[role]++
+	}
+	return out
 }
 
 type acceptRequest struct {
