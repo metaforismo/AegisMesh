@@ -673,11 +673,11 @@ func checkSampleSaturation(_ *Facts, e Evidence) Check {
 		c.Detail = sample + " The visitor memory, which remembers older visits, " + memoryProblem(m.Problem) + "."
 		c.Recommendation = memoryAdvice(m.Problem)
 	case !m.Counting && !e.Truncated:
-		c.Status, c.Detail = StatusOK, sample+" The visitor memory is turned off (console.visitor_memory_days: -1)."
+		c.Status, c.Detail = StatusOK, sample+" The visitor memory is turned off."
 	case !m.Counting:
 		c.Status = StatusInfo
-		c.Detail = sample + " The visitor memory is turned off (console.visitor_memory_days: -1), so older visits are missing from first sightings and visit counts."
-		c.Recommendation = keepEvidence + " Remove the setting if operators need to know whether an address was seen before."
+		c.Detail = sample + " The visitor memory is turned off, so older visits are missing from first sightings and visit counts."
+		c.Recommendation = keepEvidence + " To know whether an address was seen before, remove console.visitor_memory_days: -1 from the configuration."
 	case !m.Saved:
 		c.Status = StatusInfo
 		c.Detail = fmt.Sprintf("%s The visitor memory covers events since %s and ends with the process: with encrypted evidence no plaintext summary is written.", sample, m.CompleteSince)

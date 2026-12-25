@@ -23,9 +23,9 @@ func (s *System) buildConsole() error {
 
 	s.index = index
 	s.tenantIndexes = map[string]*evidenceindex.Index{}
-	for _, name := range s.cfg.Console.Tenants {
+	for _, name := range tenant.Names(s.cfg.Console.Tenants) {
 		partition := index
-		if name != s.cfg.Console.LocalTenant {
+		if name != s.localTenant() {
 			partition, err = evidenceindex.New(s.cfg.Console.IndexMaxEvents, s.meter)
 			if err != nil {
 				return err
@@ -55,7 +55,7 @@ func (s *System) buildConsole() error {
 		index.SetHistory("unavailable")
 	} else {
 		corrupt := false
-		memory := s.memories[s.cfg.Console.LocalTenant]
+		memory := s.memories[s.localTenant()]
 		err = s.store.Reader().ForEachPlain(func(envelope event.Envelope, at storage.Position, ok bool) {
 			if !ok || envelope.Validate() != nil || envelope.VerifyIntegrity() != nil || !evidenceindex.ValidID(envelope.ID) {
 				corrupt = true
@@ -144,10 +144,14 @@ func (s *System) evidenceEncrypted() bool {
 	return s.cfg.Storage.Encryption != nil && s.cfg.Storage.Encryption.Enabled
 }
 
+// localTenant is the tenant of this node's own evidence. A configuration built
+// in code may leave it, and the list of tenants, to the default.
+func (s *System) localTenant() string { return tenant.Local(s.cfg.Console.LocalTenant) }
+
 // openMemories opens each tenant's visitor memory before stored evidence is
 // read, so that events counted before the restart are recognised.
 func (s *System) openMemories() error {
-	names := s.cfg.Console.Tenants
+	names := tenant.Names(s.cfg.Console.Tenants)
 	paths, err := tenant.Prepare(s.cfg.ConsoleStateDir(), names)
 	if err != nil {
 		return err
@@ -170,7 +174,7 @@ func (s *System) openMemories() error {
 		if s.fleetHub != nil {
 			opts.ForwardedAt = s.fleetHub.ForTenant(name).EvidenceModified()
 		}
-		if name == s.cfg.Console.LocalTenant {
+		if name == s.localTenant() {
 			opts.Flush = s.store.Flush
 		}
 		s.memories[name] = visitormemory.Open(paths[name], opts)

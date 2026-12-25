@@ -106,6 +106,18 @@ func TestVisitorMemoryCountsStoredEventsOnce(t *testing.T) {
 	check("after a crash", system, 1)
 }
 
+// The demo builds its configuration in code and declares no tenant.
+func TestVisitorMemoryWithoutDeclaredTenants(t *testing.T) {
+	cfg := consoleConfig(t)
+	cfg.Console.Tenants, cfg.Console.LocalTenant = nil, ""
+	system, base := consoleSystem(t, cfg)
+	decoyEvent(t, system, base, "/undeclared")
+	body := callAPI(t, base, "GET", "/api/v1/sources?scope=remembered", "synthetic-viewer", "", nil, "").body
+	if !strings.Contains(string(body), `"state":"on"`) || !strings.Contains(string(body), `"source":"127.0.0.1"`) {
+		t.Fatalf("%s", body)
+	}
+}
+
 func TestVisitorMemoryFollowsItsSettings(t *testing.T) {
 	seed := func(t *testing.T) *config.Config {
 		cfg := consoleConfig(t)

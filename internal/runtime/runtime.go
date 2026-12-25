@@ -154,7 +154,7 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 			sys.closeAll()
 			return nil, fmt.Errorf("%w: %v", errRuntime, err)
 		}
-		primary = &indexedSink{primary: store, index: sys.index, memory: sys.memories[cfg.Console.LocalTenant]}
+		primary = &indexedSink{primary: store, index: sys.index, memory: sys.memories[sys.localTenant()]}
 	}
 	if cfg.Fleet.Agent.Enabled {
 		primary = &fleetSink{
