@@ -7,12 +7,13 @@
   <meta name="color-scheme" content="light dark">
   <title>AegisMesh console</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/b612-regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/css/tokens.css">
   <link rel="stylesheet" href="assets/css/base.css">
   <link rel="stylesheet" href="assets/css/components.css">
   <link rel="stylesheet" href="assets/css/app.css">
   <!-- The whole static module graph of the entry and the default screen
-       (Overview), fetched in parallel instead of discovered level by level;
+       (the Field), fetched in parallel instead of discovered level by level;
        webtest/preload.test.mjs keeps this list equal to that graph. Other
        screens load on first visit. -->
   <link rel="modulepreload" href="assets/js/main.js">
@@ -25,6 +26,7 @@
   <link rel="modulepreload" href="assets/js/lib/dom.js">
   <link rel="modulepreload" href="assets/js/lib/swr.js">
   <link rel="modulepreload" href="assets/js/lib/keys.js">
+  <link rel="modulepreload" href="assets/js/lib/loss.js">
   <link rel="modulepreload" href="assets/js/ui/shell.js">
   <link rel="modulepreload" href="assets/js/lib/tenant.js">
   <link rel="modulepreload" href="assets/js/lib/auth.js">
@@ -32,21 +34,21 @@
   <link rel="modulepreload" href="assets/js/ui/icons.js">
   <link rel="modulepreload" href="assets/js/lib/viz.js">
   <link rel="modulepreload" href="assets/js/lib/motion.js">
-  <link rel="modulepreload" href="assets/js/lib/prefs.js">
+  <link rel="modulepreload" href="assets/js/ui/bell.js">
+  <link rel="modulepreload" href="assets/js/lib/notify.js">
+  <link rel="modulepreload" href="assets/js/lib/stream.js">
   <link rel="modulepreload" href="assets/js/lib/insight.js">
   <link rel="modulepreload" href="assets/js/ui/components.js">
-  <link rel="modulepreload" href="assets/js/lib/chart.js">
   <link rel="modulepreload" href="assets/js/lib/tablesort.js">
+  <link rel="modulepreload" href="assets/js/lib/prefs.js">
   <link rel="modulepreload" href="assets/js/screens/shared.js">
   <link rel="modulepreload" href="assets/js/ui/skeletons.js">
   <link rel="modulepreload" href="assets/js/screens/index.js">
   <link rel="modulepreload" href="assets/js/screens/overview.js">
-  <link rel="modulepreload" href="assets/js/ui/charts.js">
-  <link rel="modulepreload" href="assets/js/lib/brief.js">
-  <link rel="modulepreload" href="assets/js/lib/glossary.js">
-  <link rel="modulepreload" href="assets/js/ui/bell.js">
-  <link rel="modulepreload" href="assets/js/lib/notify.js">
-  <link rel="modulepreload" href="assets/js/lib/stream.js">
+  <link rel="modulepreload" href="assets/js/ui/track.js">
+  <link rel="modulepreload" href="assets/js/lib/track.js">
+  <link rel="modulepreload" href="assets/js/lib/chart.js">
+  <link rel="modulepreload" href="assets/js/lib/visit.js">
   <script type="module" src="assets/js/main.js"></script>
 </head>
 <body>

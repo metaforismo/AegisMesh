@@ -4,34 +4,8 @@
 
 import { h } from '../lib/dom.js';
 import { href } from '../lib/route.js';
-import { assessmentOf, gapScalePos, formatDurationMs, groupFrameworks, stageMeta } from '../lib/story.js';
+import { groupFrameworks, stageMeta } from '../lib/story.js';
 import { chip } from './components.js';
-
-// The automation observation: a shape plus words, never a verdict badge.
-// filled diamond = consistent; ring = no pattern; dash = too few events.
-export function assessmentChip(automation, { compact = false } = {}) {
-  const a = assessmentOf(automation);
-  return h('span', { class: ['assess', `assess--${a.glyph}`, compact ? 'assess--compact' : ''], title: compact ? a.line : null },
-    h('span', { class: 'assess__mark', 'aria-hidden': 'true' }),
-    h('span', { class: 'assess__label' }, compact ? a.short : a.label),
-    h('span', { class: 'assess__count' }, compact ? ` · ${a.observations}` : ` · ${a.observations} observation${a.observations === 1 ? '' : 's'}`),
-    compact ? h('span', { class: 'visually-hidden' }, ` observation${a.observations === 1 ? '' : 's'}`) : null);
-}
-
-// A log-scale strip (10 ms … 1 h) with the min-to-p90 range and a median
-// tick. Decorative beside the printed median; the numbers are the record.
-export function cadenceStrip(c) {
-  const range = h('span', { class: 'cstrip__range' });
-  const tick = h('span', { class: 'cstrip__median' });
-  const lo = gapScalePos(c?.min_gap_ms);
-  const hi = Math.max(lo, gapScalePos(c?.p90_gap_ms));
-  range.style.left = `${(lo * 100).toFixed(2)}%`;
-  range.style.width = `${Math.max(1.5, (hi - lo) * 100).toFixed(2)}%`;
-  tick.style.left = `${(gapScalePos(c?.median_gap_ms) * 100).toFixed(2)}%`;
-  return h('span', { class: 'cstrip' },
-    h('span', { class: 'cstrip__track', 'aria-hidden': 'true' }, range, tick),
-    h('span', { class: 'cstrip__value' }, `median ${formatDurationMs(c?.median_gap_ms)}`));
-}
 
 // Framework references as chips that open the technique matrix on that
 // framework. Editorial "relates to" references: the caption says so.

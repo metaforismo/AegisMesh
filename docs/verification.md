@@ -16,6 +16,37 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-12-22 — console and landing redesign, round 10 (local branch `feat/redesign-r10-all`)
+
+New design language, navigation, screens and landing page; see
+[design-system.md](design-system.md). The first table records the checks on the
+code at commit `010e033`. The second records the checks made with the
+documentation change on branch `feat/redesign-r10-docs`.
+
+| Check (code) | Result |
+|---|---|
+| `make ui-test` at `010e033` | **PASS**: 497 pass, 0 fail |
+| In-app browser, 1440px light: every screen, on the real server started with `demo --console --seed large`, except those in the next row | **PASS** (by eye) |
+| In-app browser, 1440px light, dev mock only: Investigations, Recommendations and the low-disk state | **PASS** (by eye); not seen on the real server |
+| By script, 390px dark, 23 routes: no sideways scrolling, a single `h1`, no text under 12px | **PASS** |
+| Firefox, Safari, screen readers, a real phone, print, a live reduced-motion setting | **NOT RUN** |
+
+| Check (documentation change) | Result |
+|---|---|
+| `make ui-test` | **PASS**: 497 pass, 0 fail |
+| `site/design-system.html` in the in-app browser, served from loopback: 1440px light and dark, 390px (no sideways scrolling, one `h1`, no request to another origin) | **PASS**; a sample of sections by eye |
+| Relative links and heading anchors in the changed documents, by script | **PASS** |
+| `make lint` (gofmt + `go vet ./...`), macOS on a host shared with other agents (1-minute load 50 to 115) | **PASS**; golangci-lint not installed: **BLOCKED**, vet+fmt fallback ran |
+| `make test` (`go test -race ./...`) | **FAIL**: 53 packages passed; `internal/console`, `internal/demoseed` and `internal/evidenceview` hit the default 10-minute timeout; two tests in `internal/fleet/hub` failed |
+| `go test -race -p 1 -timeout 45m` on those four packages | **PASS** for `console` (760s), `demoseed` (487s) and `evidenceview` (1252s); **FAIL** for the same two `fleet/hub` tests |
+| `TestAgentQueueRecoveryOverflowAndGaps` and `TestEvidenceByteQuotaIsolationAndRetention` alone | **FAIL** with `-race`, **PASS** without it (9s) |
+| `make secrets-scan`, `git diff --check` | **PASS** |
+
+Known issue: the two `fleet/hub` tests did not hold under the race detector on
+this host. `internal/fleet`, `go.mod` and `go.sum` are identical to `685f33b`,
+the commit before the redesign, so the redesign did not change what they test.
+The task to make them hold on a slow host is in [ROADMAP.md](ROADMAP.md).
+
 ## 2026-11-30 — round 9 hardening: stress harness, admission, bus priority, disk (local branch `feat/tool-hardening-r9`)
 
 ADR-0028. Run locally on macOS 26.5.2 (Apple M3, 8 cores, Go 1.27.4) in the
@@ -1031,7 +1062,7 @@ a browser against the real server started by `aegismesh demo --console`: login,
 overview, events, recommendations, node, audit trail, and creating an
 investigation (cookie session plus CSRF) all worked, with no CSP violations. The
 mock-based walk-through of all 13 screens in both themes and at 375px is recorded
-in `docs/design-system.md`.
+in `docs/design-history.md`.
 
 ## 2026-11-15 — console backend review fixes (merged as #74)
 
@@ -2096,7 +2127,7 @@ with backup, refusal of a newer schema, role validation and quotas.
 | `make ui-test` (362 tests) | **PASS** |
 | `go build ./...`, `go test ./internal/consoleui/...` (non-race) | **PASS** |
 | Go race suite | **NOT RUN**: UI-only change; the brief excluded it on this machine |
-| In-app Chromium against the mock (normal, `--scale large`, editing off, older posture server): screens, themes and widths, performance method and numbers | Recorded in `docs/design-system.md`, "Round 7" |
+| In-app Chromium against the mock (normal, `--scale large`, editing off, older posture server): screens, themes and widths, performance method and numbers | Recorded in `docs/design-history.md`, "Round 7" |
 | The real server with the round-7 backend (`acceptable`, `organization_name` on the digest, `synthetic`) | **NOT RUN**: built against the backend agent's stated contract and the mock's twin of it |
 
 ## 2026-11-30 — console round 9: motion system and worst-case data (UI only)
@@ -2106,5 +2137,5 @@ with backup, refusal of a newer schema, role validation and quotas.
 | `make ui-test` (421 tests, including `webtest/motion.test.mjs`) | **PASS** |
 | `go build ./...`, `go test ./internal/consoleui/...` (non-race) | **PASS** |
 | Go race suite | **NOT RUN**: UI-only change; the brief excluded it |
-| In-app Chromium against the mock (`--scale large`, then `--worst on`): motion verified by script and by eye, break-ui at 375, 1024 and 1440px, performance notes | Recorded in `docs/design-system.md`, "Round 9" |
+| In-app Chromium against the mock (`--scale large`, then `--worst on`): motion verified by script and by eye, break-ui at 375, 1024 and 1440px, performance notes | Recorded in `docs/design-history.md`, "Round 9" |
 | Press feedback by hand, the OS reduced-motion setting, Firefox and Safari, the real Go server | **NOT RUN**: the pane cannot hold a pointer down or emulate the OS setting; only Chromium |

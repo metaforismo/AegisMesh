@@ -188,11 +188,6 @@ test('top bar: several tenants open a switcher that names the current one in wor
   assert.equal(button.getAttribute('popovertarget'), 'tenant-menu');
   const items = all((n) => cls('menu__item')(n) && n.getAttribute('data-tenant') !== null);
   assert.deepEqual(items.map((i) => i.getAttribute('data-tenant')), ['alpha', 'bravo']);
-  // The theme is an explicit menu too: System, Light, Dark, the current one in words.
-  const themes = all((n) => cls('menu__item')(n) && n.getAttribute('data-theme-choice') !== null);
-  assert.deepEqual(themes.map((i) => i.getAttribute('data-theme-choice')), ['system', 'light', 'dark']);
-  assert.equal(themes.filter((i) => i.getAttribute('aria-current') === 'true').length, 1);
-  assert.match(themes.find((i) => i.getAttribute('aria-current') === 'true').textContent, /Current/);
   assert.equal(items[0].getAttribute('aria-current'), 'true');
   assert.match(items[0].textContent, /Current/, 'never color alone');
   items[0].dispatch('click');
@@ -202,4 +197,49 @@ test('top bar: several tenants open a switcher that names the current one in wor
   const account = all((n) => n.getAttribute('id') === 'account-menu')[0];
   assert.match(account.textContent, /Single sign-on \(Corp IdP\)/);
   assert.match(account.textContent, /Tenantalpha/);
+});
+
+test('account menu: theme and row density are explicit choices, the current one pressed', () => {
+  const { all } = topBar(session('default', ['default']));
+  const menu = all((n) => n.getAttribute('id') === 'account-menu')[0];
+  const group = (label) => menu.querySelectorAll((n) => n.getAttribute('role') === 'group' && n.getAttribute('aria-labelledby') === `menu-${label}`)[0];
+  const words = (g) => g.childNodes.map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
+  assert.deepEqual(words(group('theme')).map(([w]) => w), ['System', 'Light', 'Dark']);
+  assert.equal(words(group('theme')).filter(([, p]) => p === 'true').length, 1);
+  assert.deepEqual(words(group('rows')).map(([w]) => w), ['Comfortable', 'Compact']);
+});
+
+test('areas: the top bar and the tab bar list the same areas; the second row lists the pages of the current one', async () => {
+  const { setFeature } = await import('../static/assets/js/ui/shell.js');
+  const { shell, all, cls } = topBar(session('default', ['default']));
+  const names = (c) => all(cls(c)).map((a) => a.textContent);
+  assert.deepEqual(names('area-link'), ['Watch', 'Visitors', 'Cases', 'Decoys', 'System']);
+  assert.deepEqual(names('tabbar__link'), names('area-link'));
+  shell.setActive('attack_session');
+  assert.deepEqual(names('nav-link'), ['Sessions', 'Sources', 'Campaigns', 'Techniques']);
+  const now = (c) => all(cls(c)).filter((a) => a.getAttribute('aria-current')).map((a) => [a.textContent, a.getAttribute('aria-current')]);
+  assert.deepEqual(now('area-link'), [['Visitors', 'true']]);
+  assert.deepEqual(now('tabbar__link'), [['Visitors', 'true']]);
+  // A detail page marks its list, but the list is not the current page.
+  assert.deepEqual(now('nav-link'), [['Sessions', 'true']]);
+  shell.setActive('sessions');
+  assert.deepEqual(now('nav-link'), [['Sessions', 'page']]);
+  // The inbox appears when the server turns out to have it, and leaves again.
+  shell.setActive('investigations');
+  assert.ok(!names('nav-link').includes('Inbox'));
+  setFeature('notifications', true);
+  assert.ok(names('nav-link').includes('Inbox'));
+  setFeature('notifications', false);
+  assert.ok(!names('nav-link').includes('Inbox'));
+  // The guide belongs to no area: it is under the help button.
+  shell.setActive('guide');
+  assert.deepEqual(now('area-link'), []);
+  assert.ok(all((n) => n.getAttribute('id') === 'help-menu')[0].querySelectorAll((n) => n.getAttribute('href') === '#/guide').length === 1);
+});
+
+test('areas: a role without a page does not see it, and an empty area disappears', () => {
+  const sess = session('default', ['default']);
+  const shell = createShell({ session: sess, meta: metaBoth, can: new Set(['evidence.read']), onLogout() {}, onSearch() {}, onSwitchTenant() {} });
+  const areas = shell.root.querySelectorAll((n) => (n.getAttribute('class') || '') === 'area-link').map((a) => a.textContent);
+  assert.ok(areas.includes('Watch') && !areas.includes('Cases'), areas.join());
 });

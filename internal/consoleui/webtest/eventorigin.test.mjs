@@ -44,8 +44,9 @@ test('forwarded copy: origin, hub-side integrity scope, no investigation attach'
   const text = root.textContent;
   assert.match(text, /edge-berlin-01/);
   assert.match(text, /Payload sha256 consistent on this hub/);
-  assert.match(text, /consistency, not provenance/);
+  assert.match(text, /Consistency, not provenance/);
   assert.doesNotMatch(text, /server text/, 'the server description is not used as interface text');
+  assert.match(text, /Forwarded copy, best effort/);
   assert.match(text, /authoritative record/);
   assert.match(text, /Investigations hold this node’s own observations only/);
   assert.ok(!buttons(root).includes('Add to investigation'));

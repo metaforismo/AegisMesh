@@ -1,9 +1,10 @@
-// Posture (GET /posture): a calm review of this node's configuration and of
-// what its retained evidence shows. Items that need attention come first,
-// each with what was observed, what to change and where it is documented;
-// then every area in a fixed order. A configuration review, not a security
-// guarantee: "looks right" means the setting matches what the check looks
-// for, nothing more.
+// Posture (GET /posture): what should I fix first?
+//
+// The checks that need attention come first, numbered in the server's order,
+// each with what to do. Accepted risk sits apart from them and from what
+// looks right: accepting records a decision, it does not fix anything. A
+// configuration review, not a security guarantee: "looks right" means the
+// setting matches what the check looks for, nothing more.
 
 import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
@@ -12,45 +13,63 @@ import { formatDateTime } from '../lib/format.js';
 import { permissionLabel } from '../lib/perms.js';
 import { confirmAction, formField, choices, errorSummary, wireForm } from '../ui/settings-kit.js';
 import { untilEl } from './settings-account.js';
-import { glossaryEntry } from '../lib/glossary.js';
-import { pageHead, panel, empty, timeEl, helpTip, segmented, copyable, toast } from '../ui/components.js';
-import { statusChip } from '../ui/insight.js';
+import { pageHead, empty, timeEl, segmented, toast } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { olderServer } from './campaigns.js';
 
-const tip = (id) => helpTip(glossaryEntry(id));
-const AREA_ICON = { exposure: 'sources', deception: 'decoy', detection: 'rules', evidence: 'shield', access: 'key', other: 'info' };
-
-const head = (actions) => pageHead({
-  title: h('span', { class: 'title-help' }, 'Posture', tip('posture')),
-  subtitle: 'A review of this node’s configuration and of what its retained evidence shows. It is a configuration review, not a security guarantee: “looks right” means a setting matches what the check looks for.',
-  hint: 'Start with what needs attention. Each item says what was observed, what to change and where it is documented.',
-  actions,
-});
+const ABOUT = [
+  ['A review, not a guarantee', '“Looks right” means a setting matches what the check looks for. It says nothing about whether anyone can get in.'],
+  ['Accepted risk', 'Someone decided to live with it until a date, and said why. It is still present: accepting changes nothing in the configuration, and the check needs attention again when the acceptance ends or is revoked.'],
+  ['The same review from the command line', [h('code', null, 'aegismesh posture --config mesh.yaml')]],
+];
 
 function docLink(doc) {
   if (!doc) return null;
   const url = docHref(doc);
-  return h('p', { class: 'pcheck__doc' }, icon('guide', { size: 'sm' }),
-    url ? h('a', { href: url }, doc, h('span', { class: 'visually-hidden' }, ' (opens the project documentation)')) : h('code', null, doc));
+  return url ? h('a', { href: url }, 'How to', h('span', { class: 'visually-hidden' }, `: ${doc} (opens the project documentation)`)) : h('code', { class: 'note' }, doc);
 }
 
-// actions: a node (Accept risk, Revoke acceptance, or why not) or null.
-function checkCard(c, { full = true, actions = null } = {}) {
+const mark = (status) => h('span', { class: ['pstatus__mark', `pstatus__mark--${status.mark}`], 'aria-hidden': 'true' },
+  status.mark === 'ok' ? icon('check', { size: 'xs' }) : status.mark === 'attention' ? '!' : status.mark === 'accepted' ? '–' : 'i');
+
+// One lane per area, one mark per check: where the review is weak, at a
+// glance. Every check is listed below, so the marks are a picture only.
+function areaMap(groups) {
+  return h('ul', { class: 'pmap', 'aria-label': 'The checks by area' }, groups.map((g) => h('li', { class: 'pmap__lane' },
+    h('span', { class: 'pmap__name' }, g.label),
+    h('span', { class: 'pmap__marks', 'aria-hidden': 'true' }, g.items.map((c) => h('span', { title: `${c.title}: ${c.status.label.toLowerCase()}` }, mark(c.status)))),
+    h('span', { class: 'pmap__say' }, g.attention ? `${g.attention} to fix` : g.accepted ? `${g.accepted} accepted` : 'nothing to fix',
+      h('span', { class: 'visually-hidden' }, `, of ${plural(g.items.length, 'check')}`)))));
+}
+
+function fixItem(c, actions) {
+  return h('li', { class: 'pfix' },
+    h('h3', { class: 'pfix__title' }, c.title),
+    c.detail ? h('p', { class: 'pfix__seen' }, c.detail) : null,
+    c.recommendation ? h('p', { class: 'pfix__do' }, h('strong', null, 'Do this: '), c.recommendation) : null,
+    h('div', { class: 'pfix__foot' }, docLink(c.doc), c.id ? h('code', { class: 'note' }, c.id) : null, actions));
+}
+
+function acceptedItem(c, actions) {
   const a = c.accepted;
-  return h('li', { class: ['pcheck', `pcheck--${c.status.mark}`] },
-    h('div', { class: 'pcheck__head' },
-      statusChip(c.status),
-      c.id ? h('code', { class: 'pcheck__id' }, c.id) : null),
-    h('p', { class: 'pcheck__title' }, c.title),
-    a ? h('div', { class: 'pcheck__accepted' },
-      h('p', null, h('span', { class: 'caps' }, 'Accepted'), ' by ', h('strong', null, a.byName || a.by || 'unknown'), a.until ? [' until ', h('time', { datetime: a.until, title: formatDateTime(a.until) }, formatDateTime(a.until)), ' (', untilEl(a.until), ')'] : null, '.'),
-      a.reason ? h('p', null, h('span', { class: 'caps' }, 'Reason'), ' ', a.reason) : null,
-      h('p', { class: 'muted' }, 'Still present: accepting records a decision, it does not fix anything. It returns to Needs attention when the acceptance ends or is revoked.')) : null,
-    c.detail ? h('p', { class: 'pcheck__detail' }, h('span', { class: 'caps' }, 'Observed'), ' ', c.detail) : null,
-    full && c.recommendation ? h('p', { class: 'pcheck__rec' }, h('span', { class: 'caps' }, 'Recommended'), ' ', c.recommendation) : null,
-    docLink(c.doc),
-    actions ? h('div', { class: 'pcheck__actions' }, actions) : null);
+  return h('li', { class: 'pacc' },
+    h('p', { class: 'pacc__title' }, mark(c.status), h('strong', null, c.title)),
+    a ? h('p', null, a.reason ? `“${a.reason}”` : null) : null,
+    a ? h('p', { class: 'note' }, 'Accepted by ', a.byName || a.by || 'unknown', a.until ? [' until ', h('time', { datetime: a.until, title: formatDateTime(a.until) }, formatDateTime(a.until)), ' (', untilEl(a.until), ')'] : null, '. Still present.') : null,
+    h('details', { class: 'fold' }, h('summary', null, 'What was found'),
+      c.detail ? h('p', null, c.detail) : null, c.recommendation ? h('p', null, h('strong', null, 'To fix it: '), c.recommendation) : null, h('p', null, docLink(c.doc))),
+    actions ? h('div', { class: 'pacc__foot' }, actions) : null);
+}
+
+// A check that asks for nothing: its title, and the rest on request.
+function quietItem(c) {
+  const more = c.detail || c.recommendation || c.doc;
+  const name = [mark(c.status), h('span', { class: 'pquiet__title' }, c.title, h('span', { class: 'visually-hidden' }, `, ${c.status.label.toLowerCase()}`))];
+  return h('li', { class: 'pquiet' }, more
+    ? h('details', null, h('summary', null, name),
+      h('div', { class: 'pquiet__more' }, c.detail ? h('p', null, c.detail) : null, c.recommendation ? h('p', null, c.recommendation) : null,
+        h('p', { class: 'pfix__foot' }, docLink(c.doc), c.id ? h('code', { class: 'note' }, c.id) : null)))
+    : h('p', null, name));
 }
 
 // The accept-risk dialog: a required reason and an end date (30, 90 or 180
@@ -124,9 +143,9 @@ export default {
       res = await ctx.api.posture({ signal: ctx.signal });
     } catch (err) {
       if (!isMissingEndpoint(err)) throw err;
-      mount(root, head(), olderServer('a posture review',
+      mount(root, pageHead({ title: 'No review from this server', about: ABOUT }), olderServer('a posture review',
         'The review arrives with a newer AegisMesh server. Until then, the same checks are a manual read of the configuration; aegismesh doctor validates it.',
-        h('code', { class: 'firstrun__cmd' }, 'aegismesh doctor --config mesh.yaml')));
+        h('code', { class: 'cmd' }, 'aegismesh doctor --config mesh.yaml')));
       return;
     }
     const only = ctx.route.query.show === 'attention';
@@ -140,11 +159,10 @@ export default {
     // (`acceptable`), the button follows it; otherwise the permission.
     const plan = acceptPlan(attention, { permitted });
     const why = (code) => acceptBlockedText(code, permissionLabel('settings.manage'));
-    const denied = plan.once ? h('p', { class: ['muted', 'pcheck__why'] }, why(plan.once)) : null;
     const acceptBtn = (c) => {
       if (!plan.offer(c)) {
         const code = plan.perCheck(c);
-        return code ? h('p', { class: ['muted', 'pcheck__why'] }, why(code)) : null;
+        return code ? h('span', { class: 'note' }, why(code)) : null;
       }
       const b = h('button', { class: ['btn', 'btn--sm'], type: 'button' }, 'Accept risk…');
       b.addEventListener('click', async () => {
@@ -172,56 +190,44 @@ export default {
       });
       return b;
     };
-    const filter = segmented({
+    ctx.tools?.(segmented({
       label: 'Show', value: only ? 'attention' : 'all',
-      options: [['all', 'All checks'], ['attention', `Needs attention (${counts.attention})`]],
+      options: [['all', 'All checks'], ['attention', 'To fix']],
       onChange: (v) => ctx.navigate(href('posture', { show: v === 'attention' ? 'attention' : '' })),
-    });
-    const figure = (key, label, n, mark) => h('div', { class: ['pfig', `pfig--${mark}`] },
-      h('dt', null, h('span', { class: 'pstatus__mark', 'aria-hidden': 'true' }, mark === 'ok' ? icon('check', { size: 'xs' }) : mark === 'attention' ? '!' : mark === 'accepted' ? '–' : 'i'), label),
-      h('dd', null, String(n)));
+    }));
 
-    const areaPanels = groups.map((g) => {
-      const rest = g.items.filter((c) => c.status.key !== 'attention' && c.status.key !== 'accepted');
-      return h('section', { class: 'parea', 'aria-labelledby': `area-${g.id}` },
-        h('header', { class: 'parea__head' },
-          h('span', { class: 'parea__icon', 'aria-hidden': 'true' }, icon(AREA_ICON[g.id] || 'info')),
-          h('div', null,
-            h('h2', { class: 'parea__title', id: `area-${g.id}` }, g.label),
-            h('p', { class: 'parea__text' }, g.text)),
-          h('p', { class: 'parea__count' }, g.attention || g.accepted
-            ? [g.attention ? `${g.attention} need${g.attention === 1 ? 's' : ''} attention` : '', g.attention && g.accepted ? ', ' : '', g.accepted ? `${g.accepted} accepted` : '', ' (above)'].join('')
-            : plural(g.items.length, 'check'))),
-        rest.length ? h('ul', { class: 'pchecks pchecks--quiet' }, rest.map((c) => checkCard(c))) : h('p', { class: 'muted parea__none' }, 'Every check in this area is listed above.'));
-    });
+    const about = [
+      ...ABOUT,
+      typeof res?.disclaimer === 'string' && res.disclaimer ? ['The server’s own words', res.disclaimer] : null,
+      plan.once ? ['Accepting a risk here', why(plan.once)] : null,
+      ['Changing the configuration', 'The console cannot edit it. Change the file and restart, then reload this page.'],
+    ].filter(Boolean);
+    const more = accepted.length ? `, ${counts.accepted} accepted` : '';
+    const rest = groups.map((g) => ({ ...g, items: g.items.filter((c) => c.status.key !== 'attention' && c.status.key !== 'accepted') })).filter((g) => g.items.length);
 
     mount(root,
-      head(filter),
-      h('section', { class: 'psummary', 'aria-label': 'Review summary' },
-        h('dl', { class: 'psummary__figs' },
-          figure('attention', 'Needs attention', counts.attention, 'attention'),
-          supports || counts.accepted ? figure('accepted', 'Accepted risk', counts.accepted, 'accepted') : null,
-          figure('info', 'For your information', counts.info, 'info'),
-          figure('ok', 'Looks right', counts.ok, 'ok')),
-        h('div', { class: 'psummary__side' },
-          h('p', { class: 'psummary__line' }, total ? `${plural(total, 'check')} across ${plural(groups.length, 'area')}.` : 'The server returned no checks.', res?.generated_at ? [' Generated ', timeEl(res.generated_at, { relative: true }), '.'] : null),
-          res?.scope === 'evidence_only' ? h('p', null, 'This tenant has no local configuration, so only what its retained evidence shows was reviewed.') : null,
-          typeof res?.disclaimer === 'string' && res.disclaimer ? h('p', { class: 'psummary__disclaimer' }, h('span', { class: 'caps' }, 'Server'), ' ', res.disclaimer) : null,
-          h('p', { class: 'muted' }, 'The same review from the command line: ', copyable('aegismesh posture --config mesh.yaml', { label: 'command' })))),
-      attention.length
-        ? panel({
-          primary: true,
-          title: `Needs attention · ${attention.length}`,
-          meta: supports ? 'Ordered as the server listed them. Fix the configuration, or accept a risk for a while with a reason.' : 'Ordered as the server listed them. Nothing here was changed: the console cannot edit configuration.',
-          body: h('div', null, denied, h('ul', { class: 'pchecks' }, attention.map((c) => checkCard(c, { actions: acceptBtn(c) })))),
-        })
-        : panel({ primary: true, title: 'Needs attention', body: empty('Nothing needs attention', accepted.length ? 'Every remaining item was accepted as a known risk (below). Accepted is not fixed: those items are still present.' : 'Every check matched what it looks for. That describes the configuration, not whether anyone can get in.', null, { icon: 'shield' }) }),
-      accepted.length && !only ? panel({
-        title: `Accepted risk · ${accepted.length}`,
-        meta: 'Known and still present. Each acceptance has a reason, who decided and when it ends; none of these is fixed.',
-        body: h('ul', { class: ['pchecks', 'pchecks--accepted'] }, accepted.map((c) => checkCard(c, { actions: revokeBtn(c) }))),
-      }) : null,
-      only ? null : areaPanels,
-      only && groups.length ? h('p', { class: 'page-note' }, icon('info', { size: 'sm' }), h('span', null, `${plural(total - attention.length, 'other check')} hidden. `, h('a', { href: href('posture') }, 'Show all checks'), '.')) : null);
+      pageHead({
+        title: !total ? 'The server returned no checks' : counts.attention ? `${plural(counts.attention, 'thing')} to fix${more}` : `Nothing needs attention${more}`,
+        lead: [
+          total ? `${counts.ok} of ${plural(total, 'check')} look right. ` : null,
+          h('span', { class: 'page-head__qual' }, res?.scope === 'evidence_only' ? 'Evidence only: this tenant has no local configuration to review. ' : null,
+            'A configuration review, not a security guarantee.', res?.generated_at ? [' Read ', timeEl(res.generated_at, { relative: true }), '.'] : null)],
+        about,
+      }),
+      total ? areaMap(groups) : null,
+      h('div', { class: accepted.length && !only ? 'story-layout' : 'pone' },
+        h('section', { class: 'area', 'aria-labelledby': 'fix-title' },
+          h('div', { class: 'area__head' }, h('h2', { id: 'fix-title' }, 'Fix first')),
+          attention.length
+            ? [plan.once ? h('p', { class: 'note' }, why(plan.once)) : null, h('ol', { class: 'pfixes' }, attention.map((c) => fixItem(c, acceptBtn(c))))]
+            : empty('Nothing needs attention', accepted.length ? 'What is left was accepted as a known risk. Accepted is not fixed: it is still present.' : 'The settings match what the checks look for. That is not proof of safety.', null, { icon: 'shield' })),
+        accepted.length && !only ? h('section', { class: ['story-side', 'paccs'], 'aria-labelledby': 'acc-title' },
+          h('h2', { id: 'acc-title' }, 'Accepted, still present'),
+          h('ul', null, accepted.map((c) => acceptedItem(c, revokeBtn(c))))) : null),
+      only || !rest.length ? null : h('section', { 'aria-labelledby': 'rest-title', class: 'prest' },
+        h('h2', { id: 'rest-title' }, attention.length || accepted.length ? 'The rest asks for nothing' : 'What was checked'),
+        h('div', { class: ['band', 'band--flush'] }, rest.map((g) => h('section', { class: 'band__col', 'aria-label': g.label },
+          h('h3', null, g.label), h('ul', { class: 'pquiets' }, g.items.map(quietItem)))))),
+      only && total > attention.length ? h('p', { class: 'note' }, `${plural(total - attention.length, 'other check')} hidden. `, h('a', { href: href('posture') }, 'Show all')) : null);
   },
 };

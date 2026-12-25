@@ -12,6 +12,8 @@ const rrect = (x, y, w, h, r) =>
 // name → path data (string) or [[d, className], …] for mixed fill/stroke.
 const PATHS = {
   overview: `${rrect(2, 2, 5, 5, 1.2)}${rrect(9, 2, 5, 3, 1)}${rrect(9, 7, 5, 7, 1.2)}${rrect(2, 9, 5, 5, 1.2)}`,
+  // The field: lanes with one visit crossing them.
+  field: `M1.5 3.5h13M1.5 8h13M1.5 12.5h13M5 3.5V8${circle(10.5, 8, 1.5)}${circle(8.5, 3.5, 1.5)}`,
   events: 'M1.5 8.5h2.6l1.9-5 3.6 9 1.9-4h3',
   sources: `${circle(8, 8, 5.5)}${circle(8, 8, 1.6)}M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15`,
   investigations: 'M1.75 4.25a1 1 0 0 1 1-1h3.1l1.5 1.5h5.9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1zM5.5 9.25h5',
@@ -70,6 +72,8 @@ const PATHS = {
   'sign-in': 'M10 2.5h2.5a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10M5.75 5l3 3-3 3M8.75 8H1.75',
   // "What is this?": a question mark in a ring.
   help: `${circle(8, 8, 6.25)}M6.25 6.25a1.8 1.8 0 0 1 3.5.55c0 1.2-1.75 1.45-1.75 2.6M8 11.4v.1`,
+  // About this data: a sheet of notes.
+  note: 'M3.5 2.5h9v8l-3 3h-6zM12.5 10.5h-3v3M6 5.5h4M6 8h2.5',
   // The guide: an open book.
   guide: 'M8 4.25C6.9 3.3 5.1 2.9 2.25 3v9.5c2.85-.1 4.65.3 5.75 1.25 1.1-.95 2.9-1.35 5.75-1.25V3C10.9 2.9 9.1 3.3 8 4.25zM8 4.25v9.5',
   // Saved views: a bookmark ribbon.
@@ -103,6 +107,13 @@ const PATHS = {
   database: 'M2.75 4c0-1.1 2.35-2 5.25-2s5.25.9 5.25 2-2.35 2-5.25 2-5.25-.9-5.25-2zM2.75 4v8c0 1.1 2.35 2 5.25 2s5.25-.9 5.25-2V4M2.75 8c0 1.1 2.35 2 5.25 2s5.25-.9 5.25-2',
   // Posture: a clipboard with a checklist.
   posture: `${rrect(3, 2.5, 10, 12, 1.25)}M6 1.5h4v2H6zM5.5 7l1 1 1.75-1.75M5.5 11l1 1 1.75-1.75M9.75 7.5h1.75M9.75 11.5h1.75`,
+  // What a decoy pretends to be: a web page, a model answering, tools in
+  // braces, a prompt, a socket.
+  'face-web': `${rrect(1.75, 2.75, 12.5, 10.5, 1.25)}M1.75 5.75h12.5M4 4.25h.01M6 4.25h.01`,
+  'face-ai': 'M3 2.75h10a1.25 1.25 0 0 1 1.25 1.25v6A1.25 1.25 0 0 1 13 11.25H7.5L4.5 14v-2.75H3A1.25 1.25 0 0 1 1.75 10V4A1.25 1.25 0 0 1 3 2.75zM8 4.75l.7 1.55 1.55.7-1.55.7L8 9.25l-.7-1.55L5.75 7l1.55-.7z',
+  'face-mcp': `M5.25 2.5c-1.4 0-2 .7-2 1.9v1.8c0 1-.5 1.6-1.5 1.8 1 .2 1.5.8 1.5 1.8v1.8c0 1.2.6 1.9 2 1.9M10.75 2.5c1.4 0 2 .7 2 1.9v1.8c0 1 .5 1.6 1.5 1.8-1 .2-1.5.8-1.5 1.8v1.8c0 1.2-.6 1.9-2 1.9${circle(8, 8, 1.5)}`,
+  'face-ssh': `${rrect(1.75, 2.75, 12.5, 10.5, 1.25)}M4.5 6l2.25 2-2.25 2M8.25 10.25h3`,
+  'face-tcp': `${circle(8, 8, 6)}M5.75 6v2.5M10.25 6v2.5M8 10v1.25`,
 };
 
 export const ICON_NAMES = Object.freeze(Object.keys(PATHS));

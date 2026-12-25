@@ -1,10 +1,16 @@
+// Audit trail: who did what, newest first.
+//
+// The trail is a hash chain, so it is drawn as one: every record is a link
+// on the rail beside it. Verify asks the server to recompute the whole file
+// and the links then show its single answer: consistent, or consistent up to
+// the first record that is not. It never claims more than the server said.
+
 import { h, mount } from '../lib/dom.js';
 import { href, normalizeAuditFilters } from '../lib/route.js';
 import { AUDIT_ACTIONS } from '../lib/taxonomy.js';
 import { tenantInfo } from '../lib/tenant.js';
-import { formatCount, shortId } from '../lib/format.js';
-import { waveDelays } from '../lib/chart.js';
-import { pageHead, panel, growingTable, badge, seal, selectField, inputField, empty, pager, banner, labelFor, copyable, evidence, timeEl } from '../ui/components.js';
+import { formatCount, formatRelative, formatClock, shortId, dayKey, dayLabel } from '../lib/format.js';
+import { pageHead, badge, seal, empty, pager, banner, labelFor, copyable, evidence, timeEl, kv, filterChip } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { parseAuditDetail, formatSettingRaw, settingLabel, isSettingKey } from '../lib/settings.js';
 import { permissionLabel, isRoleId, roleNameOf } from '../lib/perms.js';
@@ -55,116 +61,95 @@ export function structuredDetail(r) {
 
 const PAGE = 100;
 const OUTCOME = { ok: 'ok', denied: 'warn', error: 'danger' };
-const CHAIN_LINKS = 32;
-const STATE_WORD = { unchecked: 'not checked yet', ok: 'consistent', broken: 'first inconsistent record', beyond: 'after the break, not trusted' };
+const STATE_WORD = { ok: 'Consistent', broken: 'First inconsistent record', beyond: 'After the break, not trusted' };
 
-// The newest records on this page drawn as a chain, oldest to newest. The
-// server verifies the whole file in one call; the drawing then reflects its
-// single answer link by link (verified, or consistent up to
-// first_invalid_seq). It never claims more than the server returned.
-function chainView(records) {
-  const shown = records.slice(0, CHAIN_LINKS).filter((r) => Number.isFinite(Number(r.seq))).reverse();
-  const links = shown.map((r) => {
-    const li = h('li', { class: 'chain__link', 'data-state': 'unchecked', title: `Record ${r.seq} · ${shortId(r.hash, 12)}` }, String(r.seq));
-    li.setAttribute('aria-label', `Record ${r.seq}: ${STATE_WORD.unchecked}`);
-    return { seq: Number(r.seq), li };
-  });
-  const el = h('ol', { class: 'chain', 'aria-label': `Last ${links.length} records on this page, oldest to newest` }, links.map((l) => l.li));
-  return {
-    el,
-    count: links.length,
-    min: links.length ? links[0].seq : 0,
-    max: links.length ? links[links.length - 1].seq : 0,
-    apply(result) {
-      const bad = result.verified ? Infinity : Number(result.first_invalid_seq) || 0;
-      const delays = waveDelays(links.length, 520);
-      links.forEach(({ seq, li }, i) => {
-        const st = result.verified || (bad > 0 && seq < bad) ? 'ok' : seq === bad ? 'broken' : 'beyond';
-        li.style.setProperty('--d', `${delays[i]}ms`);
-        li.dataset.state = st;
-        li.setAttribute('aria-label', `Record ${seq}: ${STATE_WORD[st]}`);
-      });
-      // Scroll the break into view, if it is drawn.
-      const hit = links.find((l) => l.seq === bad)?.li;
-      if (hit) el.scrollLeft = Math.max(0, hit.offsetLeft - el.clientWidth / 2);
-    },
-    reset() {
-      for (const { seq, li } of links) {
-        li.style.setProperty('--d', '0ms');
-        li.dataset.state = 'unchecked';
-        li.setAttribute('aria-label', `Record ${seq}: ${STATE_WORD.unchecked}`);
-      }
-    },
-  };
-}
+// "ada changed a setting": the actor and the action in words; an action the
+// console does not know is shown by its code.
+const lower = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+const wordsOf = (r) => (ACTION_WORDS[r.action] ? lower(ACTION_WORDS[r.action]) : '');
 
 // OIDC records carry the provider's stable identity: issuer and subject.
 // Both are claims from an external identity provider, so they are shown as
-// evidence (mono inset, text only), never as interface text.
-function detailCell(r) {
+// evidence (mono label, text only), never as interface text.
+function recordRow(r) {
   const issuer = typeof r.issuer === 'string' ? r.issuer : '';
   const subject = typeof r.subject === 'string' ? r.subject : '';
-  if (!issuer && !subject) return structuredDetail(r) || r.detail || '—';
-  return h('div', { class: 'audit-detail' },
-    r.detail ? h('span', null, r.detail) : null,
-    h('dl', { class: 'audit-claims' },
-      issuer ? [h('dt', null, 'Issuer'), h('dd', null, evidence(issuer, { max: 64 }))] : null,
-      subject ? [h('dt', null, 'Subject'), h('dd', null, evidence(subject, { max: 48 }))] : null));
-}
-
-function chainLegend() {
-  return h('p', { class: 'chain-legend' },
-    h('span', null, h('i'), 'Not checked'),
-    h('span', { class: 'is-ok' }, h('i'), 'Consistent'),
-    h('span', { class: 'is-broken' }, h('i'), 'First inconsistent'),
-    h('span', { class: 'is-beyond' }, h('i'), 'After the break'));
+  const structured = structuredDetail(r);
+  const known = wordsOf(r);
+  const state = h('p', { class: 'arow__state' });
+  const el = h('li', { class: ['arow', r.outcome === 'ok' ? '' : 'is-refused', /^audit\.read$/.test(r.action) ? 'is-read' : ''] },
+    h('span', { class: 'arow__link', 'aria-hidden': 'true' }),
+    h('details', null,
+      h('summary', { class: 'arow__sum' },
+        h('time', { class: 'arow__when', datetime: r.time }, formatClock(r.time)),
+        h('span', { class: 'arow__what' }, h('strong', null, r.actor || 'someone'), ' ', known || h('code', null, r.action),
+          r.target && !structured ? [' ', h('code', { class: 'arow__target' }, r.target)] : null),
+        r.outcome && r.outcome !== 'ok' ? badge(OUTCOME[r.outcome] || 'neutral', labelFor(r.outcome)) : null),
+      h('div', { class: 'arow__more' }, state, kv([
+        ['Record', String(r.seq)],
+        ['Time', timeEl(r.time)],
+        ['Action', h('code', null, r.action)],
+        r.target ? ['Target', h('code', null, r.target)] : null,
+        // A custom role's id says nothing to a reader: "Custom role", id in the title.
+        r.role ? ['Role', h('span', { title: isRoleId(r.role) ? r.role : null }, roleNameOf(r.role))] : null,
+        ['Outcome', labelFor(r.outcome || 'unknown')],
+        ['From', h('code', null, r.remote || '—')],
+        structured && r.detail ? ['As written', h('code', null, r.detail)] : null,
+        issuer ? ['Issuer', evidence(issuer)] : null,
+        subject ? ['Subject', evidence(subject)] : null,
+        ['Hash', h('span', { class: 'hash' }, copyable(r.hash, { label: 'record hash', display: shortId(r.hash, 24) }))],
+      ]))),
+    structured || r.detail ? h('div', { class: 'arow__detail' }, structured || r.detail) : null);
+  return { seq: Number(r.seq), el, mark(st) { if (st) el.dataset.state = st; else delete el.dataset.state; state.textContent = st ? STATE_WORD[st] : ''; } };
 }
 
 // The action filter, grouped, every action with its words.
 function actionSelect(value) {
   const known = new Set(ACTION_GROUPS.flatMap(([, m]) => Object.keys(m)));
   const rest = AUDIT_ACTIONS.filter((a) => !known.has(a));
-  return h('div', { class: 'field' },
-    h('label', { class: 'field__label', for: 'f-action' }, 'Action'),
-    h('select', { class: 'select', id: 'f-action', name: 'action' },
-      h('option', { value: '', selected: !value }, 'Any'),
-      ACTION_GROUPS.map(([group, m]) => h('optgroup', { label: group }, Object.entries(m).filter(([a]) => AUDIT_ACTIONS.includes(a)).map(([a, w]) => h('option', { value: a, selected: a === value }, `${w} (${a})`)))),
-      rest.length ? h('optgroup', { label: 'Other' }, rest.map((a) => h('option', { value: a, selected: a === value }, a))) : null));
+  return h('select', { class: ['select', 'filterline__select'], name: 'action', 'aria-label': 'Action' },
+      h('option', { value: '', selected: !value }, 'Any action'),
+      ACTION_GROUPS.map(([group, m]) => h('optgroup', { label: group }, Object.entries(m).filter(([a]) => AUDIT_ACTIONS.includes(a)).map(([a, w]) => h('option', { value: a, selected: a === value }, w)))),
+      rest.length ? h('optgroup', { label: 'Other' }, rest.map((a) => h('option', { value: a, selected: a === value }, a))) : null);
 }
 
 export default {
   title: 'Audit trail',
   async render(root, ctx) {
     const filters = normalizeAuditFilters(ctx.route.query);
+    const filtered = Object.keys(filters).length > 0;
     const tenants = tenantInfo(ctx.session);
     const res = await ctx.api.audit(filters, '', PAGE, { signal: ctx.signal });
-    const rows = Array.isArray(res.records) ? res.records : [];
+    const records = Array.isArray(res.records) ? res.records : [];
     let cursor = res.next_cursor || '';
-    const tableSlot = h('div');
-    const pagerSlot = h('div');
-    const chain = chainView(rows);
-    const resultSlot = h('div', { class: 'stack', role: 'status' }, h('p', { class: 'muted' }, 'Recompute the hash chain over the whole audit file. The drawing shows the newest records on this page.'));
-    const verifySlot = h('div', { class: 'stack' }, chain.count ? [chain.el, chainLegend()] : null, resultSlot);
+    let verdict = null;
+    let day = '';
+    let list = null;
+    const rows = [];
+    const days = h('div', { class: 'alog' });
+    // A day's records share a heading; "Load more" continues the last day.
+    const add = (more) => {
+      for (const r of more) {
+        const key = dayKey(r.time);
+        if (key !== day || !list) {
+          day = key;
+          list = h('ol', { class: 'alog__day' });
+          days.append(h('h2', { class: 'alog__date' }, dayLabel(r.time)), list);
+        }
+        const row = recordRow(r);
+        if (verdict) row.mark(stateOf(row.seq));
+        rows.push(row);
+        list.append(row.el);
+      }
+    };
+    // A record's state from the server's one answer.
+    const stateOf = (seq) => {
+      const bad = Number(verdict.first_invalid_seq) || 0;
+      return verdict.verified || (bad > 0 && seq < bad) ? 'ok' : seq === bad ? 'broken' : 'beyond';
+    };
+    add(records);
 
-    const grid = rows.length ? growingTable({
-      caption: 'Audit records',
-      // Nine columns do not fit a 1440px column; scroll inside the panel.
-      scroll: true,
-      columns: [
-        { label: 'Seq', num: true, cell: (r) => String(r.seq) },
-        { label: 'Time', className: 'nowrap', cell: (r) => timeEl(r.time, { relative: true }) },
-        // A custom role's id says nothing to a reader: "Custom role", id in the title.
-        { label: 'Actor', cell: (r) => h('span', null, r.actor || '—', ' ', r.role ? h('span', { class: 'chip', title: isRoleId(r.role) ? r.role : null }, roleNameOf(r.role)) : null) },
-        { label: 'Action', cell: (r) => h('span', { class: 'stack-tight' }, h('code', null, r.action), ACTION_WORDS[r.action] ? h('span', { class: 'muted' }, ACTION_WORDS[r.action]) : null) },
-        { label: 'Target', cell: (r) => (r.target ? h('code', null, r.target) : '—') },
-        { label: 'Outcome', cell: (r) => badge(OUTCOME[r.outcome] || 'neutral', labelFor(r.outcome || 'unknown')) },
-        { label: 'Remote', cell: (r) => h('code', null, r.remote || '—') },
-        { label: 'Detail', className: 'col-summary', cell: detailCell },
-        { label: 'Hash', cell: (r) => h('span', { class: 'hash' }, copyable(r.hash, { label: 'record hash', display: shortId(r.hash, 12) })) },
-      ],
-      rows,
-    }) : null;
-    mount(tableSlot, grid ? grid.el : empty('No audit records', Object.keys(filters).length ? 'Nothing matches these filters.' : 'Nothing has been recorded yet.'));
+    const pagerSlot = h('div');
     // "Load more" appends its page; the records already drawn stay.
     const paintPager = () => {
       mount(pagerSlot, pager({
@@ -172,66 +157,69 @@ export default {
         capText: ctx.can('audit.export') ? 'The list stops here. Filter by action or actor, or export the whole trail from Settings.' : 'The list stops here. Filter by action or actor to reach older records.',
         onMore: async () => {
           const next = await ctx.api.audit(filters, cursor, PAGE, { signal: ctx.signal });
-          const more = next.records || [];
-          rows.push(...more);
-          grid?.append(more);
+          add(next.records || []);
           cursor = next.next_cursor || '';
           paintPager();
         },
       }));
     };
-    paintPager();
+    if (rows.length) paintPager();
 
-    const verifyBtn = h('button', { class: 'btn', type: 'button' }, icon('shield'), 'Verify chain');
+    const resultSlot = h('div', { class: 'averify', role: 'status' });
+    const verifyBtn = h('button', { class: 'btn', type: 'button' }, icon('shield', { size: 'sm' }), 'Verify chain');
     verifyBtn.addEventListener('click', async () => {
       verifyBtn.disabled = true;
-      chain.reset();
-      mount(resultSlot, h('p', { class: 'btn-row muted' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Recomputing the chain…'));
+      verdict = null;
+      for (const r of rows) r.mark('');
+      mount(resultSlot, h('p', { class: 'btn-row muted' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Recomputing the whole chain…'));
       try {
-        const v = await ctx.api.verifyAudit({ signal: ctx.signal });
-        chain.apply(v);
-        const bad = Number(v.first_invalid_seq) || 0;
+        verdict = await ctx.api.verifyAudit({ signal: ctx.signal });
+        for (const r of rows) r.mark(stateOf(r.seq));
+        const bad = Number(verdict.first_invalid_seq) || 0;
+        const seqs = rows.map((r) => r.seq).filter(Number.isFinite);
         let where = null;
-        if (!v.verified && chain.count) {
-          if (bad && bad < chain.min) where = `Record ${bad} is older than the records drawn here, so every drawn record comes after the break.`;
-          else if (bad > chain.max) where = `Record ${bad} is newer than the records drawn here; the drawn records are consistent.`;
+        if (!verdict.verified && seqs.length) {
+          if (bad && bad < Math.min(...seqs)) where = `Record ${bad} is older than the ones listed, so every one of them comes after the break.`;
+          else if (bad > Math.max(...seqs)) where = `Record ${bad} is newer than the ones listed; these are consistent.`;
         }
-        mount(resultSlot, v.verified
-          ? seal(true, `Chain consistent across ${formatCount(v.records)} records`)
-          : seal(false, `Chain broken at record ${bad || '?'}`),
-        v.verified ? null : h('p', null, v.error || 'No detail returned.'),
-        where ? h('p', { class: 'muted' }, where) : null,
-        h('p', { class: 'muted' }, 'This proves the file is internally consistent. It does not prove who wrote it: someone with write access to the file can rewrite the whole chain.'));
+        mount(resultSlot,
+          seal(verdict.verified === true, verdict.verified ? `Chain consistent across ${formatCount(verdict.records)} records` : `Chain broken at record ${bad || '?'}`),
+          h('span', { class: 'note' }, verdict.verified ? 'That is not proof of who wrote it.' : verdict.error || 'The server gave no detail.'),
+          where ? h('span', { class: 'note' }, where) : null);
+        rows.find((r) => r.seq === bad)?.el.scrollIntoView?.({ block: 'center' });
       } catch (err) {
-        chain.reset();
         mount(resultSlot, banner('danger', 'Verification failed to run', err?.message || ''));
       } finally {
         verifyBtn.disabled = false;
       }
     });
 
-    const form = h('form', { class: 'filters filters--compact' },
-      actionSelect(filters.action || ''),
-      inputField({ label: 'Actor', name: 'actor', value: filters.actor || '', mono: true, maxlength: 64 }),
-      h('div', { class: ['btn-row', 'filters__actions'] }, h('button', { class: ['btn', 'btn--primary'], type: 'submit' }, 'Apply'), h('a', { class: 'btn', href: '#/audit' }, 'Clear')));
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      ctx.navigate(href('audit', normalizeAuditFilters({ action: form.elements.action.value, actor: form.elements.actor.value.trim() })));
-    });
+    const action = actionSelect(filters.action || '');
+    const actor = h('input', { class: 'input', name: 'actor', type: 'search', placeholder: 'Actor, exact', 'aria-label': 'Actor', maxlength: 64, autocomplete: 'off', spellcheck: 'false', 'data-search': '', prop: { value: filters.actor || '' } });
+    const form = h('form', { class: 'filterline' }, action, h('div', { class: 'input-icon' }, icon('search', { size: 'sm' }), actor), h('button', { class: 'btn', type: 'submit' }, 'Filter'),
+      filters.action ? filterChip({ name: 'Action', text: ACTION_WORDS[filters.action] || filters.action, removeHref: href('audit', { actor: filters.actor || '' }) }) : null,
+      filters.actor ? filterChip({ name: 'Actor', text: filters.actor, removeHref: href('audit', { action: filters.action || '' }) }) : null);
+    const apply = () => ctx.navigate(href('audit', normalizeAuditFilters({ action: action.value, actor: actor.value.trim() })));
+    form.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
+    action.addEventListener('change', apply);
 
+    // Opening this page writes an `audit.read` record, so the newest record
+    // is usually the reader: the answer is the last one that is not a read.
+    const last = records.find((r) => r.action !== 'audit.read' && ACTION_WORDS[r.action]);
     mount(root,
       pageHead({
-        title: 'Audit trail',
-        subtitle: `Append-only, hash-chained record of console sign-ins, tenant switches, account, role and setting changes, investigation changes and fleet administration. Reading it is itself audited.${tenants.show ? ` Each tenant keeps its own chain; this is the chain of tenant ${tenants.active}.` : ''}`,
-        hint: 'Filter by action or actor to see who did what; verify the chain below the records.',
+        title: filtered ? (rows.length ? `${formatCount(rows.length)}${cursor ? ' or more' : ''} ${rows.length === 1 ? 'record matches' : 'records match'}` : 'No record matches')
+          : last ? `Last: ${last.actor || 'someone'} ${wordsOf(last)}, ${formatRelative(last.time)}` : rows.length ? 'Only this trail has been read' : 'Nothing recorded yet',
+        lead: tenants.show ? `The trail of tenant ${tenants.active}.` : null,
+        actions: rows.length ? [verifyBtn, ctx.can('audit.export') ? h('a', { class: 'btn', href: '#/settings/audit-export' }, icon('download', { size: 'sm' }), 'Export') : null] : null,
+        about: [
+          ['What is recorded', 'Sign-ins, tenant switches, changes to accounts, roles, settings and investigations, evidence taken out, and fleet administration. Reading this page is recorded too.'],
+          ['The chain', 'Records are only ever appended, and each carries the hash of the one before it. Verifying recomputes the whole file. It shows the file is consistent with itself, not who wrote it: someone who can write to it can rewrite the whole chain.'],
+          tenants.show ? ['Tenants', 'Each keeps its own chain.'] : null,
+        ].filter(Boolean),
       }),
-      // Who did what comes first; the filters sit on the records they narrow.
-      panel({
-        title: 'Records', primary: true, flush: true,
-        meta: Object.keys(filters).length ? 'Newest first, filtered' : 'Newest first',
-        body: h('div', null, h('div', { class: ['panel-toolbar', 'audit-filters'] }, form), tableSlot),
-        foot: pagerSlot,
-      }),
-      panel({ title: 'Chain integrity', actions: verifyBtn, body: verifySlot }));
+      form, resultSlot,
+      rows.length ? h('div', { class: ['area', 'alog-area'] }, days, pagerSlot)
+        : h('div', { class: 'area' }, empty(filtered ? 'Nothing matches these filters' : 'No audit records', '', filtered ? h('a', { class: 'btn', href: '#/audit' }, 'Clear the filters') : null)));
   },
 };

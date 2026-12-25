@@ -1,6 +1,8 @@
 package consoleui
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"io/fs"
 	"path"
 	"regexp"
@@ -8,7 +10,7 @@ import (
 	"testing"
 )
 
-var allowedExt = map[string]bool{".html": true, ".css": true, ".js": true, ".svg": true}
+var allowedExt = map[string]bool{".html": true, ".css": true, ".js": true, ".svg": true, ".woff2": true}
 
 func files(t *testing.T) map[string]string {
 	t.Helper()
@@ -39,6 +41,29 @@ func TestEmbeddedUIHasEntryAndOnlyStaticTypes(t *testing.T) {
 		if !allowedExt[path.Ext(p)] {
 			t.Errorf("%s: unexpected file type in embedded UI", p)
 		}
+	}
+}
+
+// The B612 files recorded in docs/license-policy.md, by checksum. Any other
+// font, or a changed one, needs a new licence review first.
+var reviewedFonts = map[string]string{
+	"assets/fonts/b612-regular.woff2": "a17691875d2216e34b5ed44fae293cfb6b47cbca8a178660aa3fcb8fe66f691f",
+	"assets/fonts/b612-bold.woff2":    "8f25422dcfc023f78df58c04419c7f088870d2f4428fcf1c1ebc67e5a6a609f9",
+}
+
+func TestOnlyReviewedFontsAreEmbedded(t *testing.T) {
+	found := 0
+	for p, body := range files(t) {
+		if path.Ext(p) != ".woff2" {
+			continue
+		}
+		found++
+		if got := fmt.Sprintf("%x", sha256.Sum256([]byte(body))); reviewedFonts[p] != got {
+			t.Errorf("%s: sha256 %s is not a reviewed font", p, got)
+		}
+	}
+	if found != len(reviewedFonts) {
+		t.Errorf("%d fonts embedded, want %d", found, len(reviewedFonts))
 	}
 }
 
