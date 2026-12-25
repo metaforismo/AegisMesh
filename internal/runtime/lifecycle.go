@@ -67,6 +67,11 @@ func (s *System) start(ctx context.Context, reportFleet bool) error {
 	s.checkDisk()
 	s.maintWG.Add(1)
 	go s.maintenanceLoop()
+	if reportFleet && len(s.memories) > 0 {
+		// A dry run beside a running system must not write its files.
+		s.maintWG.Add(1)
+		go s.memoryLoop()
+	}
 	return nil
 }
 
@@ -121,6 +126,27 @@ func (s *System) maintenanceLoop() {
 			}
 		case <-retention.C:
 			s.runRetention()
+		}
+	}
+}
+
+// memoryLoop keeps the visitor memories up to date on disk. The last write is in
+// closeAll, after the bus has drained.
+func (s *System) memoryLoop() {
+	defer s.maintWG.Done()
+	for _, memory := range s.memories {
+		memory.Begin(time.Now())
+	}
+	ticker := time.NewTicker(memoryEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stopMaint:
+			return
+		case <-ticker.C:
+			for _, memory := range s.memories {
+				memory.Tick(time.Now())
+			}
 		}
 	}
 }
@@ -182,6 +208,12 @@ func (s *System) closeAll() {
 		// Same position in the ordering: drain-then-abandon is the webhook
 		// sink's own bounded policy.
 		s.hook.Close()
+	}
+	for name, memory := range s.memories {
+		// Nothing is appended any more, and the positions refer to the open store.
+		if err := memory.Close(time.Now()); err != nil {
+			s.log.Warn("visitor memory not saved; the next start counts the stored events again", "tenant", name, "err", err)
+		}
 	}
 	if s.store != nil {
 		if err := s.store.Flush(); err != nil {

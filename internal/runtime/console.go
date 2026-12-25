@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/console"
+	"github.com/metaforismo/aegismesh/internal/console/tenant"
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/consoleui"
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
@@ -46,19 +48,25 @@ func (s *System) buildConsole() error {
 			}
 		}
 	}
-	if s.cfg.Storage.Encryption != nil && s.cfg.Storage.Encryption.Enabled {
+	if err := s.openMemories(); err != nil {
+		return err
+	}
+	if s.evidenceEncrypted() {
 		index.SetHistory("unavailable")
 	} else {
 		corrupt := false
-		err = s.store.Reader().ForEach(func(envelope event.Envelope) error {
-			if envelope.Validate() != nil || envelope.VerifyIntegrity() != nil || !evidenceindex.ValidID(envelope.ID) {
+		memory := s.memories[s.cfg.Console.LocalTenant]
+		err = s.store.Reader().ForEachPlain(func(envelope event.Envelope, at storage.Position, ok bool) {
+			if !ok || envelope.Validate() != nil || envelope.VerifyIntegrity() != nil || !evidenceindex.ValidID(envelope.ID) {
 				corrupt = true
-				return nil
+				memory.Skip(visitormemory.Position(at), true)
+				return
 			}
-			index.Add(envelope)
-			return nil
-		}, func(_ string, _ error) {
-			corrupt = true
+			if summary, added := index.Insert(envelope, ""); added {
+				memory.Replay(summary, visitormemory.Position(at))
+			} else {
+				memory.Skip(visitormemory.Position(at), false)
+			}
 		})
 		if err != nil {
 			return fmt.Errorf("console: evidence backfill: %w", err)
@@ -66,6 +74,9 @@ func (s *System) buildConsole() error {
 		if corrupt {
 			index.SetHistory("unavailable")
 		}
+	}
+	for _, memory := range s.memories {
+		memory.Ready(time.Now())
 	}
 
 	rules := []console.Rule{}
@@ -102,6 +113,7 @@ func (s *System) buildConsole() error {
 		Honeytokens:   markers,
 		Config:        s.cfg.Console,
 		TenantIndexes: s.tenantIndexes,
+		Memories:      s.memories,
 		OIDCSecret:    s.cfg.ResolveOIDCSecret,
 		FleetHub:      s.fleetHub,
 		FleetStatus:   s.FleetStatus,
@@ -115,7 +127,7 @@ func (s *System) buildConsole() error {
 		Sources:       s.cfg.Sources,
 		Logger:        s.log,
 
-		EvidenceEncrypted: s.cfg.Storage.Encryption != nil && s.cfg.Storage.Encryption.Enabled,
+		EvidenceEncrypted: s.evidenceEncrypted(),
 		EvidenceScan:      s.scanEvidence,
 		EvidenceStored:    s.storedEvidence,
 		EvidenceRoom:      s.evidenceRoom,
@@ -128,10 +140,48 @@ func (s *System) buildConsole() error {
 	return nil
 }
 
+func (s *System) evidenceEncrypted() bool {
+	return s.cfg.Storage.Encryption != nil && s.cfg.Storage.Encryption.Enabled
+}
+
+// openMemories opens each tenant's visitor memory before stored evidence is
+// read, so that events counted before the restart are recognised.
+func (s *System) openMemories() error {
+	names := s.cfg.Console.Tenants
+	paths, err := tenant.Prepare(s.cfg.ConsoleStateDir(), names)
+	if err != nil {
+		return err
+	}
+	days := s.cfg.VisitorMemoryDays()
+	reason := ""
+	switch {
+	case days == 0:
+		reason = visitormemory.ReasonDisabled
+	case s.evidenceEncrypted():
+		// The summary would be plaintext, for local and forwarded events alike.
+		reason = visitormemory.ReasonEncryption
+	}
+	s.memories = map[string]*visitormemory.Memory{}
+	for _, name := range names {
+		opts := visitormemory.Options{
+			Tenant: name, MaxAge: time.Duration(days) * 24 * time.Hour, Unsaved: reason, Room: s.evidenceRoom, Log: s.log,
+			Events: s.tenantIndexes[name].SourceEvents,
+		}
+		if s.fleetHub != nil {
+			opts.ForwardedAt = s.fleetHub.ForTenant(name).EvidenceModified()
+		}
+		if name == s.cfg.Console.LocalTenant {
+			opts.Flush = s.store.Flush
+		}
+		s.memories[name] = visitormemory.Open(paths[name], opts)
+	}
+	return nil
+}
+
 // scanEvidence visits every stored local event that passes validation. It is
 // incomplete when part of the store could not be read, encrypted history included.
 func (s *System) scanEvidence(visit func(event.Envelope)) (bool, error) {
-	complete := s.cfg.Storage.Encryption == nil || !s.cfg.Storage.Encryption.Enabled
+	complete := !s.evidenceEncrypted()
 	if !complete {
 		return false, nil
 	}

@@ -22,6 +22,8 @@ var SettingSourceKeys = map[string]string{
 	"console.session_ttl_seconds":       "",
 	"console.session_idle_seconds":      "",
 	"console.index_max_events":          "",
+	"console.case_evidence_max_bytes":   "",
+	"console.visitor_memory_days":       "",
 	"console.tls_cert_file":             "",
 	"console.operators":                 "AEGISMESH_CONSOLE_OPERATORS",
 	"console.tenants":                   "AEGISMESH_CONSOLE_TENANTS",

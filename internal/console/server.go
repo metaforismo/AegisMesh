@@ -25,6 +25,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/oidc"
 	"github.com/metaforismo/aegismesh/internal/console/settings"
 	"github.com/metaforismo/aegismesh/internal/console/tenant"
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/fleet/hub"
 	"github.com/metaforismo/aegismesh/internal/fleet/protocol"
@@ -49,6 +50,9 @@ type Options struct {
 	Honeytokens []Honeytoken
 	// TenantIndexes supplies runtime-owned indexes for declared remote partitions.
 	TenantIndexes map[string]*evidenceindex.Index
+	// Memories supplies the runtime-owned visitor memory of each tenant. A
+	// missing one means that nothing is remembered beyond the index.
+	Memories map[string]*visitormemory.Memory
 	// OIDCSecret resolves a private reference without persisting its contents.
 	OIDCSecret func() (string, error)
 	// OIDCTransport is a test-only HTTP seam; production uses guarded direct sockets.
@@ -119,6 +123,7 @@ type Server struct {
 	assets          map[string]asset
 	cfg             config.Console
 	index           *evidenceindex.Index
+	memory          *visitormemory.Memory // may be nil
 	runtime         Runtime
 	rules           []Rule
 	ui              fs.FS

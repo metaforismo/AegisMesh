@@ -4,8 +4,10 @@ import (
 	"context"
 	"sync"
 
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
+	"github.com/metaforismo/aegismesh/internal/storage"
 )
 
 // evidenceSink keeps evidence authoritative while offering every envelope to
@@ -43,9 +45,12 @@ type indexedSink struct {
 	mu      sync.Mutex
 	primary event.Sink
 	index   *evidenceindex.Index
+	memory  *visitormemory.Memory // may be nil
 }
 
-// Append updates the disposable index only after the authoritative evidence append succeeds.
+// Append updates the disposable index only after the authoritative evidence
+// append succeeds. The visitor memory counts the event together with its stored
+// position, which is how a restart knows that it has.
 func (s *indexedSink) Append(ctx context.Context, envelope event.Envelope) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -54,7 +59,15 @@ func (s *indexedSink) Append(ctx context.Context, envelope event.Envelope) error
 		return err
 	}
 
-	s.index.Add(envelope)
+	at := visitormemory.Position{}
+	if store, ok := s.primary.(interface{ Position() storage.Position }); ok {
+		at = visitormemory.Position(store.Position())
+	}
+	if summary, added := s.index.Insert(envelope, ""); added {
+		s.memory.Record(summary, at)
+	} else {
+		s.memory.Skip(at, false)
+	}
 	return nil
 }
 

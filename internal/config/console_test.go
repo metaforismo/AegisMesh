@@ -76,6 +76,11 @@ func TestConsoleConfig(t *testing.T) {
 			block: "console:\n  index_max_events: 500001",
 			bad:   true,
 		},
+		{name: "visitor memory off", block: "console:\n  visitor_memory_days: -1"},
+		{name: "visitor memory longest", block: "console:\n  visitor_memory_days: 3650"},
+		{name: "visitor memory too long", block: "console:\n  visitor_memory_days: 3651", bad: true},
+		{name: "visitor memory negative", block: "console:\n  visitor_memory_days: -2", bad: true},
+		{name: "visitor memory not a number", block: "console:\n  visitor_memory_days: forever", bad: true},
 		{name: "case evidence off", block: "console:\n  case_evidence_max_bytes: -1"},
 		{name: "case evidence smallest", block: "console:\n  case_evidence_max_bytes: 1048576"},
 		{name: "case evidence too small", block: "console:\n  case_evidence_max_bytes: 1048575", bad: true},
@@ -342,5 +347,19 @@ func TestConsoleRound6Fields(t *testing.T) {
 	}
 	if cfg.Sources["console.key_max_days"] != SourceConfig || cfg.Sources["console.settings_editing"] != SourceDefault {
 		t.Fatalf("provenance: %v", cfg.Sources)
+	}
+}
+
+// The summary of visitors follows the operator's own age limit for evidence
+// unless told otherwise, so an upgrade never keeps an address longer.
+func TestVisitorMemoryDays(t *testing.T) {
+	for _, test := range []struct{ memory, evidence, want int }{
+		{0, 7, 7}, {0, 365, 365}, {0, 0, defaultMaxAgeDays}, {-1, 7, 0}, {90, 7, 90}, {3, 30, 3},
+	} {
+		c := &Config{Console: Console{VisitorMemoryDays: test.memory}}
+		c.Storage.Retention.MaxAgeDays = test.evidence
+		if got := c.VisitorMemoryDays(); got != test.want {
+			t.Errorf("%+v: %d", test, got)
+		}
 	}
 }
