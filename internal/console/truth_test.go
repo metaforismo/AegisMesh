@@ -24,6 +24,12 @@ import (
 	"github.com/metaforismo/aegismesh/internal/observe"
 )
 
+// largeAt is when both large histories end, and what time it is for a server
+// that shows them. The histories are made once for the whole package, which
+// takes minutes under the race detector: by the wall clock they would grow old,
+// and events would leave a window between two requests of one test.
+var largeAt = sync.OnceValue(time.Now)
+
 // largeIndex holds the large seeded history, whose campaigns, critical
 // sources and byte budget are what the operator's report is about. It is
 // built once; tests must not add to it.
@@ -51,7 +57,7 @@ var largeIndex = sync.OnceValues(func() (*evidenceindex.Index, error) {
 	// newest 16,384 or more leaves the same index for a fraction of the work.
 	const keep = 16384
 	newest := make([]event.Envelope, 0, 2*keep)
-	if _, err = demoseed.Generate(profile, cfg, time.Now(), func(e event.Envelope) error {
+	if _, err = demoseed.Generate(profile, cfg, largeAt(), func(e event.Envelope) error {
 		if len(newest) == cap(newest) {
 			newest = newest[:copy(newest, newest[keep:])]
 		}
@@ -78,7 +84,7 @@ func largeServer(t *testing.T) *Server {
 	}
 	s, err := New(Options{
 		Config:   config.Console{Enabled: true, Listen: "127.0.0.1:0", SessionTTLSeconds: 3600, IndexMaxEvents: 50000, Operators: operators},
-		StateDir: filepath.Join(t.TempDir(), "console"), Index: index, Runtime: absentRuntime{}, Meter: observe.NewRegistry(),
+		StateDir: filepath.Join(t.TempDir(), "console"), Index: index, Runtime: absentRuntime{}, Meter: observe.NewRegistry(), Now: largeAt,
 	})
 	if err != nil {
 		t.Fatal(err)

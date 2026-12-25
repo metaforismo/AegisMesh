@@ -276,7 +276,7 @@ func memoryStatus(local *Server) visitormemory.Status {
 	if local == nil {
 		return visitormemory.Status{State: visitormemory.StateOff}
 	}
-	return local.memory.Status(time.Now())
+	return local.memory.Status(local.now())
 }
 
 func (s *Server) memoryDays(local *Server) string {

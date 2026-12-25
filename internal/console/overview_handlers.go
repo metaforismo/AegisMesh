@@ -2,7 +2,6 @@ package console
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
@@ -38,7 +37,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ caller) {
 		return
 	}
 
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	overview, err := s.index.Overview(values.Get("window"), now)
 	if err != nil {
 		invalid(w)

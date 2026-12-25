@@ -3,7 +3,6 @@ package console
 import (
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/metaforismo/aegismesh/internal/console/permission"
 	"github.com/metaforismo/aegismesh/internal/console/settings"
@@ -27,7 +26,7 @@ func (s *Server) digest(w http.ResponseWriter, r *http.Request, credentials call
 		invalid(w)
 		return
 	}
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	analysis := s.analysis()
 	snapshot := analysis.snapshot
 	ids := []string{}

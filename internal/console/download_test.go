@@ -46,7 +46,7 @@ func severalTenants(t *testing.T, tenants ...string) *Server {
 	}
 	s, err := New(Options{
 		Config:   config.Console{Enabled: true, Listen: "127.0.0.1:0", SessionTTLSeconds: 3600, IndexMaxEvents: 50000, Operators: operators, Tenants: tenants, LocalTenant: tenants[0]},
-		StateDir: filepath.Join(t.TempDir(), "console"), Index: index, TenantIndexes: indexes, Runtime: absentRuntime{}, Meter: observe.NewRegistry(),
+		StateDir: filepath.Join(t.TempDir(), "console"), Index: index, TenantIndexes: indexes, Runtime: absentRuntime{}, Meter: observe.NewRegistry(), Now: largeAt,
 	})
 	if err != nil {
 		t.Fatal(err)

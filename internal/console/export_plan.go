@@ -57,7 +57,9 @@ type PlannedAddresses struct {
 
 // ExportPlan is the GET /api/v1/export/plan body.
 type ExportPlan struct {
-	Scope     string           `json:"scope"`
+	Scope string `json:"scope"`
+	// AsOf is when the evidence was counted, not when the plan was finished: a
+	// remembered plan can hold events that have left the window since.
 	AsOf      string           `json:"as_of"`
 	Events    PlannedEvents    `json:"events"`
 	Addresses PlannedAddresses `json:"addresses"`
@@ -104,7 +106,7 @@ func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, credentials 
 		return
 	}
 	plan := ExportPlan{
-		Scope: selected.title, AsOf: evidenceview.Stamp(time.Now()),
+		Scope: selected.title, AsOf: evidenceview.Stamp(selected.asOf),
 		Events:    PlannedEvents{Total: len(selected.events), Period: selected.eventPeriod, Files: []PlannedFile{}},
 		Addresses: PlannedAddresses{NotGlobalReasons: map[string]int{}, Undecided: selected.undecided, Period: selected.addressPeriod, Files: []PlannedFile{}},
 		Limits:    ExportLimits{EventsPerFile: eventexport.MaxEvents, BytesPerFile: eventexport.MaxBytes, AtOnce: downloadsPrincipal},
@@ -166,20 +168,13 @@ type planMemo struct {
 	mu    sync.Mutex
 	plans map[string]*ExportPlan
 	made  map[string]time.Time
-	now   func() time.Time // nil means time.Now
-}
-
-func (m *planMemo) clock() time.Time {
-	if m.now != nil {
-		return m.now()
-	}
-	return time.Now()
+	now   func() time.Time
 }
 
 func (m *planMemo) get(key string) *ExportPlan {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.clock().Sub(m.made[key]) > planAge {
+	if m.now().Sub(m.made[key]) > planAge {
 		return nil
 	}
 	return m.plans[key]
@@ -191,5 +186,5 @@ func (m *planMemo) put(key string, plan *ExportPlan) {
 	if m.plans == nil || len(m.plans) >= plansKept {
 		m.plans, m.made = map[string]*ExportPlan{}, map[string]time.Time{}
 	}
-	m.plans[key], m.made[key] = plan, m.clock()
+	m.plans[key], m.made[key] = plan, m.now()
 }

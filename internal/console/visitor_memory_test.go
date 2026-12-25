@@ -58,7 +58,7 @@ var largeMemory = sync.OnceValues(func() (rememberedSeed, error) {
 	out.memory = visitormemory.Open("", visitormemory.Options{
 		Tenant: "default", MaxAge: 30 * 24 * time.Hour, Events: out.index.SourceEvents, Unsaved: visitormemory.ReasonEncryption,
 	})
-	if _, err = demoseed.Generate(profile, cfg, time.Now(), func(e event.Envelope) error {
+	if _, err = demoseed.Generate(profile, cfg, largeAt(), func(e event.Envelope) error {
 		if summary, added := out.index.Insert(e, ""); added {
 			out.memory.Replay(summary, visitormemory.Position{})
 			out.all = append(out.all, summary)
@@ -67,7 +67,7 @@ var largeMemory = sync.OnceValues(func() (rememberedSeed, error) {
 	}); err != nil {
 		return out, err
 	}
-	out.memory.Ready(time.Now())
+	out.memory.Ready(largeAt())
 	return out, nil
 })
 
@@ -98,7 +98,7 @@ func rememberingServer(t *testing.T) (*Server, rememberedSeed) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return consoleWith(t, seed.index, map[string]*visitormemory.Memory{"default": seed.memory}, nil), seed
+	return consoleWith(t, seed.index, map[string]*visitormemory.Memory{"default": seed.memory}, func(o *Options) { o.Now = largeAt }), seed
 }
 
 type rememberedPage struct {
@@ -157,13 +157,9 @@ func TestSourcesBeyondTheSample(t *testing.T) {
 	if page.FiguresFrom != "index" || page.BySeen.FirstTime+page.BySeen.Before+page.BySeen.Unknown != len(indexed) || page.BySeen.FirstTime == 0 || page.BySeen.Before == 0 {
 		t.Fatalf("%+v of %d", page.BySeen, len(indexed))
 	}
-	since := time.Now().Add(-24 * time.Hour)
+	since := largeAt().Add(-24 * time.Hour)
 	for _, item := range indexed {
 		first, _ := time.Parse(time.RFC3339Nano, truth[item.Source].FirstSeen)
-		// Leave out the few minutes the test itself takes.
-		if first.Sub(since).Abs() < time.Hour {
-			continue
-		}
 		if want := map[bool]string{true: "before", false: "first_time"}[first.Before(since)]; item.Seen != want || item.Memory == nil || item.Memory.FirstSeen != truth[item.Source].FirstSeen {
 			t.Fatalf("%s first came %s and is called %q: %+v", item.Source, first, item.Seen, item.Memory)
 		}
@@ -332,9 +328,7 @@ func TestWindowsSayWhoIsNew(t *testing.T) {
 		t.Fatalf("%+v of %d", seen, overview.Totals.Sources)
 	}
 	// Who came before a window is told only when the history begins before it.
-	// The seed ages while the tests run, so the windows begin at fixed distances
-	// from its first event and not from now.
-	came, start := map[string]time.Time{}, time.Now()
+	came, start := map[string]time.Time{}, largeAt()
 	for _, e := range seed.all {
 		at, err := time.Parse(time.RFC3339Nano, e.Time)
 		if err != nil {
@@ -375,13 +369,13 @@ func TestWindowsSayWhoIsNew(t *testing.T) {
 	for _, source := range evidenceindex.Sources(seed.all, time.Time{}, time.Now().Add(time.Hour)) {
 		first[source.Source] = source.FirstSeen
 	}
-	since := time.Now().Add(-24 * time.Hour)
+	since := largeAt().Add(-24 * time.Hour)
 	for _, group := range groups.Groups {
 		if group.Seen.FirstTime+group.Seen.Before+group.Seen.Unknown != group.Visitors {
 			t.Errorf("%s: %+v of %d", group.Code, group.Seen, group.Visitors)
 		}
 		for _, example := range group.Examples {
-			if at, _ := time.Parse(time.RFC3339Nano, first[example.Source]); at.Before(since.Add(-time.Hour)) && example.Seen != "before" {
+			if at, _ := time.Parse(time.RFC3339Nano, first[example.Source]); at.Before(since) != (example.Seen == "before") {
 				t.Errorf("%s came first at %s and is %q", example.Source, at, example.Seen)
 			}
 		}
@@ -628,7 +622,7 @@ func TestAnEmptySampleAnnouncesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := consoleWith(t, index, map[string]*visitormemory.Memory{"default": seed.memory}, nil)
+	s := consoleWith(t, index, map[string]*visitormemory.Memory{"default": seed.memory}, func(o *Options) { o.Now = largeAt })
 	s.views["default"].derivePass(true)
 	if body := call(t, s, "viewer", "GET", "/api/v1/notifications?kind=new_campaign", "", 200).Body.String(); strings.Contains(body, "cmp_") {
 		t.Fatal("old campaigns announced as new")

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/detect"
@@ -135,7 +134,7 @@ func (s *Server) catalogWindow(w http.ResponseWriter, r *http.Request) (evidence
 		invalid(w)
 		return evidenceindex.Snapshot{}, nil, false
 	}
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	snapshot := s.index.SharedAnalysis()
 	// The sample is newest-first, so the window is normally one contiguous run
 	// that can be returned as a read-only subslice; any other layout is copied.

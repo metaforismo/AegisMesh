@@ -77,7 +77,8 @@ type Options struct {
 	Meter observe.Meter
 	// UI supplies build-owned assets; nil serves the API notice at the root.
 	UI fs.FS
-	// Now supplies a trusted clock for session expiry and login throttling; nil uses time.Now.
+	// Now supplies a trusted clock for session expiry, login throttling and the
+	// windows of every answer; nil uses time.Now.
 	Now func() time.Time
 	// EvidenceEncrypted reports that evidence is encrypted at rest. The console
 	// then never stores copies of attached events, which would be plaintext.
@@ -225,6 +226,7 @@ func New(opts Options) (_ *Server, err error) {
 		planning:       newWorkshop("export plans", plansMaking),
 		checking:       newWorkshop("deletion checks", 1),
 		pace:           downloadPace,
+		plans:          planMemo{now: now},
 		streams:        newStreamShares("event streams", opts.Config.Tenants),
 		inboxStreams:   newStreamShares("notification streams", opts.Config.Tenants),
 		requests: opts.Meter.CounterVec(

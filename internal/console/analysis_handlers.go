@@ -56,7 +56,7 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, creden
 		filters += "|seen=" + wanted
 	}
 	digest := analysis.digest(source, strconv.FormatInt(int64(duration), 10)+filters)
-	cursor := sessionCursor{Scope: "attacker_sessions", Digest: digest, AsOf: time.Now().UTC().Format(time.RFC3339Nano)}
+	cursor := sessionCursor{Scope: "attacker_sessions", Digest: digest, AsOf: s.now().UTC().Format(time.RFC3339Nano)}
 	if value := values.Get("cursor"); value != "" {
 		raw, valid := s.unsign(value)
 		if !valid || json.Unmarshal([]byte(raw), &cursor) != nil || cursor.Scope != "attacker_sessions" || cursor.Digest != digest || cursor.Offset < 0 {
@@ -71,7 +71,7 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, creden
 	}
 
 	matched := []SessionItem{}
-	now := time.Now()
+	now := s.now()
 	sessions := analysis.Sessions()
 	for i := range sessions {
 		session := &sessions[i]
@@ -137,7 +137,7 @@ func (s *Server) attackerSession(w http.ResponseWriter, r *http.Request, credent
 	if !ok {
 		return
 	}
-	now := time.Now()
+	now := s.now()
 	boundedJSON(w, struct {
 		evidenceview.Detail
 		// OtherVisits are those in the sample; Memory has every remembered one.
@@ -161,7 +161,7 @@ func (s *Server) coverage(w http.ResponseWriter, r *http.Request, _ caller) {
 		invalid(w)
 		return
 	}
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	snapshot := s.index.SharedAnalysis()
 	boundedJSON(w, map[string]any{
 		"frameworks": evidenceview.Coverage(snapshot.Events, now.Add(-duration), now),

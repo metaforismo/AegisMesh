@@ -62,15 +62,13 @@ func TestAddressFileHoldsTheWholeWindow(t *testing.T) {
 	s, seed := rememberingServer(t)
 	for window, length := range map[string]time.Duration{"1h": time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour} {
 		path := "/api/v1/export/indicators?window=" + window + "&format="
-		start := time.Now().Add(-length)
+		start := largeAt().Add(-length)
 		w := call(t, s, "analyst", "GET", path+"txt", "", 200)
 		got, want := fileAddresses(w.Body.Bytes()), blockable(seed.all, start)
-		// The last visit of an address can end while the test runs, so one near the
-		// edge may differ.
 		if missing := difference(want, got); len(missing) > 0 {
 			t.Errorf("%s: %d of %d addresses, missing %v", window, len(got), len(want), missing)
 		}
-		if extra := difference(got, blockable(seed.all, start.Add(-evidenceview.IdleGap))); len(extra) > 0 {
+		if extra := difference(got, want); len(extra) > 0 {
 			t.Errorf("%s: not of this window: %v", window, extra)
 		}
 		if w.Header().Get("X-AegisMesh-Complete") != "true" || !strings.Contains(w.Body.String(), "# Scope: the last "+window+". Complete.") {
@@ -209,7 +207,7 @@ func TestFilteredExportMatchesTheList(t *testing.T) {
 	}
 	// Against the whole history: every address with a critical event this week.
 	critical := map[string]bool{}
-	since := time.Now().Add(-7 * 24 * time.Hour)
+	since := largeAt().Add(-7 * 24 * time.Hour)
 	for _, e := range seed.all {
 		if e.Severity == "critical" && !evidenceview.Time(e).Before(since) {
 			critical[e.Source] = true

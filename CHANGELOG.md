@@ -326,6 +326,7 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 - A folded notice named ten minutes of the clock instead of the time of its events, and
   its count was not what its link showed.
 - Undecided addresses in an address file came in random order.
+- An export plan gave the time it was finished as the time of its counts.
 - COR-008 (decoy credential presented after contact with another sensor) was
   missed when the earlier contact reached the correlation engine after the
   replay. Event time decides now, not the order of arrival.

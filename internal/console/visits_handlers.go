@@ -29,7 +29,7 @@ func (s *Server) visitGroups(w http.ResponseWriter, r *http.Request, credentials
 		window = "24h"
 	}
 	analysis := s.analysis()
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	from := now.Add(-duration)
 	groups := evidenceview.GroupVisitsSeen(analysis.Sessions(), from, now, s.beyond(analysis, from, now))
 	examples := []string{}
@@ -53,7 +53,7 @@ func (s *Server) visitGroups(w http.ResponseWriter, r *http.Request, credentials
 	}{
 		window, now.Format(time.RFC3339Nano),
 		groups, s.windowVisitors(from, now),
-		evidenceview.SampleCoverage(analysis.snapshot, from, now), analysis.snapshot, s.memory.Status(time.Now()), s.sourceCases(examples, credentials),
+		evidenceview.SampleCoverage(analysis.snapshot, from, now), analysis.snapshot, s.memory.Status(s.now()), s.sourceCases(examples, credentials),
 	})
 }
 

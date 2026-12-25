@@ -182,7 +182,7 @@ func (s *Server) rawPosture() posture.Report {
 		copied.OverlayIgnored, copied.OverlayProblem = s.live.ignoredAtStartup(), s.overlay.Problem()
 		facts = &copied
 	}
-	now := time.Now()
+	now := s.now()
 	evidence := posture.FromSnapshot(s.index.SharedAnalysis())
 	evidence.Memory = memoryFacts(s.memory.Status(now))
 	return posture.Evaluate(facts, evidence, now)

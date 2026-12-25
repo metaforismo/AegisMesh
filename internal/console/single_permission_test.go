@@ -146,7 +146,7 @@ func TestWindowFiguresNameNobody(t *testing.T) {
 		}
 	}
 	keys := singleRoles(t, s, roles...)
-	addresses := s.views["default"].windowAddresses(time.Now().Add(-8*24*time.Hour), time.Now())
+	addresses := s.views["default"].windowAddresses(largeAt().Add(-8*24*time.Hour), largeAt())
 	gone := 0
 	for _, a := range addresses {
 		if !a.indexed {
