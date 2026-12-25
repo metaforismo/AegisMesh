@@ -486,7 +486,7 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
       const L = limits();
       const days = b.expires_in_days === undefined ? L.default_key_days : b.expires_in_days;
       if (!Number.isInteger(days) || days < 1 || days > L.max_key_days) return fail(res, 'invalid_argument', `expires_in_days must be 1..${L.max_key_days}`);
-      const latest = owner.id === c.me?.id ? c.s?.key_expires_at : '';
+      const latest = owner.id === c.s?.account_id ? c.s.key_expires_at : '';
       if (latest && Date.now() + days * day > Date.parse(latest)) return send(res, 409, { error: { code: 'key_outlives_yours', message: `the key you signed in with expires at ${latest.replace(/\.\d+Z$/, 'Z')}, and a key you make for yourself cannot last longer; choose fewer days, leave the lifetime out to use all the time left, or have another administrator, or somebody with an operator token from the configuration file, make a key with a later date` } });
       if (owner.status !== 'active') return send(res, 409, { error: { code: 'conflict', message: 'the account is disabled' } });
       if (keysOf(owner.id).filter((k) => keyStatus(k) === 'active').length >= LIMITS.max_keys_per_account) {

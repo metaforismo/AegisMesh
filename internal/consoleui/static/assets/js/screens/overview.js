@@ -83,8 +83,10 @@ function hereSection(groups, drawn, known, mem) {
 // done, that is said there, with the file it takes.
 function beginNote(ctx, g, window) {
   const text = whereToBegin(g.code);
+  // Null for a role that may not export: then the sentence is all there is.
+  const files = text ? downloadMenu(ctx, { label: 'Get their addresses', scope: { window }, filters: { group: g.code }, covers: `the visitors who ${g.clause}`, coversAll: `everyone who came in ${WHEN[window]}, not only this group` }) : null;
   return text ? h('div', { class: 'begin' }, h('p', null, h('strong', null, 'Begin here. '), text),
-    h('div', { class: 'btn-row' }, downloadMenu(ctx, { label: 'Get their addresses', scope: { window }, filters: { group: g.code }, covers: `the visitors who ${g.clause}`, coversAll: `everyone who came in ${WHEN[window]}, not only this group` }))) : null;
+    files ? h('div', { class: 'btn-row' }, files) : null) : null;
 }
 
 // `groups` is the server's own grouping: null when it has none, undefined

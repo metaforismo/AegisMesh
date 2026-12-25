@@ -251,7 +251,8 @@ export default {
       h('section', { class: 'reads', 'aria-labelledby': 'reads-title' }, h('h2', { id: 'reads-title', class: 'visually-hidden' }, 'How it reads'), readingLine(d), plantedLine(d)),
       visitCaseLine(d),
       campaignLine(ctx, d),
-      history(d, mem) || (mem ? null : otherVisits(d)),
+      // Where the memory cannot place it, the visits still at hand are named.
+      history(d, mem) || otherVisits(d),
       h('div', { class: 'story-layout' },
         h('section', { class: 'area', 'aria-labelledby': 'steps-title' },
           h('div', { class: 'area__head' }, h('h2', { id: 'steps-title' }, 'Step by step')),

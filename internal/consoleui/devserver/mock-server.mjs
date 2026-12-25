@@ -787,12 +787,13 @@ const visitorsIn = (list) => list.filter((e) => e.classification !== 'correlatio
 function memoryOf(t) {
   const key = `${t.events.length}|${t.events[0]?.id}`;
   const held = memories.get(t);
-  if (held?.key === key) return held.memory;
+  // With many events a live arrival may wait: building this again takes seconds.
+  if (held && (held.key === key || (t.events.length > 5000 && Date.now() - held.at < 20e3))) return held.memory;
   const visits = sessionsOf(t.name, t.events);
   const camp = new Map();
   for (const c of campaignsOf(visits)) for (const m of c._members) camp.set(m.session.id, c.id);
   const memory = remember({ sessions: visits.map((x) => ({ ...publicSession(x), campaign_id: camp.get(x.id) ?? null, actor: actorOf(x) })), state: MEMORY });
-  memories.set(t, { key, memory });
+  memories.set(t, { key, memory, at: Date.now() });
   return memory;
 }
 // Everybody who came in a window, also those whose events are gone.
@@ -1612,24 +1613,27 @@ async function api(req, res, url) {
     const sn = snap();
     const v = url.searchParams.get(scopes[0]);
     const now = Date.now();
-    const of = (list, scope, target = '', more = {}) => ({ sn, events: list, scope, target, since: 0, until: now, filters: {}, cover: coverOf(T, now, now), ...more });
+    const of = (list, scope, target = '', more = {}) => ({ sn, events: list, scope, target, since: 0, until: now, filters: {}, cover: { status: 'full', since: '', until: new Date(now).toISOString() }, ...more });
+    // What is asked for by name is whole here; a case says how many it lacks.
     if (scopes[0] === 'session') {
       const found = findSession(v);
-      return found && of(found.session._events, 'this visit', v);
+      return found && of(found.session._events, 'one visit', v);
     }
     if (scopes[0] === 'source') {
       if (Buffer.byteLength(v) > 255) { fail(res, 'invalid_argument', 'source too long'); return null; }
-      return of(sn.events.filter((e) => e.source === v), 'one source');
+      return of(sn.events.filter((e) => e.source === v), 'one address');
     }
     if (scopes[0] === 'investigation') {
       const inv = T.investigations.get(v);
       if (!inv) { fail(res, 'not_found', 'investigation not found'); return null; }
-      return of(inv.event_ids.map((id) => T.localById(id)).filter(Boolean), 'this case', inv.id);
+      const list = inv.event_ids.map((id) => T.localById(id)).filter(Boolean);
+      const lacks = inv.event_ids.length - list.length;
+      return of(list, 'the events attached to one case', inv.id, lacks ? { missing: { since: '', until: new Date(now).toISOString(), covers_since: '', complete: false, limited_by: 'case_events_unavailable', note: `${lacks} of ${inv.event_ids.length} attached events are missing: they have no kept copy and can no longer be opened.` } } : {});
     }
     if (scopes[0] === 'campaign') {
       const hit = campaignsOf(sessionsOf(T.name, sn.events)).find((c) => c.id === v);
       if (!hit) { fail(res, 'not_found', 'campaign is not present in the retained analysis sample'); return null; }
-      return of(hit._members.flatMap((mem) => mem.session._events), 'this campaign', v);
+      return of(hit._members.flatMap((mem) => mem.session._events), 'the visits of one campaign', v);
     }
     if (!WINDOW_MS[v]) { fail(res, 'invalid_argument', 'window must be 1h, 24h or 7d'); return null; }
     const since = now - WINDOW_MS[v];
@@ -1652,7 +1656,7 @@ async function api(req, res, url) {
     for (const a of more.add) ind.list.push({ indicator: a.source, type: a.source.includes(':') ? 'ipv6-addr' : 'ipv4-addr', first: a.first, last: a.last, refs: new Set(['remembered']) });
     const known = ROUND12 ? memoryOf(T) : null;
     const reach = known && x.window ? visitorsOf(T, x.since, x.until).period : null;
-    return { left, ind, more, period: reach && !more.undecided ? reach : periodOf(x.cover), keys: ind.list.length + left.addresses + ind.skippedSources };
+    return { left, ind, more, period: x.missing || (reach && !more.undecided ? reach : periodOf(x.cover)), keys: ind.list.length + left.addresses + ind.skippedSources };
   };
 
   if (ROUND12 && m === 'GET' && p === '/export/plan') {
@@ -1660,7 +1664,7 @@ async function api(req, res, url) {
     if (!x) return;
     const a = addressesOf(x);
     const reasons = Object.fromEntries(a.left.reasons.split(', ').map((y) => y.split(' ')).filter((y) => y.length === 2).map(([k, n]) => [k, Number(n)]));
-    return send(res, 200, exportPlan({ scope: x.scope, events: x.events, addresses: a.ind.list.length, notAddress: a.ind.skippedSources, reasons, fromMemory: a.more.add.length, undecided: a.more.undecided, period: periodOf(x.cover), addressPeriod: a.period }));
+    return send(res, 200, exportPlan({ scope: x.scope, events: x.events, addresses: a.ind.list.length, notAddress: a.ind.skippedSources, reasons, fromMemory: a.more.add.length, undecided: a.more.undecided, period: x.missing || periodOf(x.cover), addressPeriod: a.period }));
   }
   const coversHeaders = (x, period) => (ROUND12 ? { 'X-AegisMesh-Scope': x.scope, 'X-AegisMesh-Complete': String(period.complete), 'X-AegisMesh-Covers-Since': period.covers_since, 'X-AegisMesh-Limited-By': period.limited_by } : {});
 
@@ -1670,7 +1674,7 @@ async function api(req, res, url) {
     const x = exportScope('export.events');
     if (!x) return;
     audit(who.name, who.role, 'export.events', x.target, 'ok', remote);
-    return attachment(renderEvents(format, x.events.map(summaryOf)), EXPORT_TYPES[format], EXPORT_NAMES[format], x.sn, coversHeaders(x, periodOf(x.cover)));
+    return attachment(renderEvents(format, x.events.map(summaryOf)), EXPORT_TYPES[format], EXPORT_NAMES[format], x.sn, coversHeaders(x, x.missing || periodOf(x.cover)));
   }
 
   if (m === 'GET' && p === '/export/indicators') {

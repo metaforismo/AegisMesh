@@ -49,6 +49,16 @@ test('trust: an export takes the filters of the visit list', async () => {
   assert.equal((await get('/export/plan?source=x&severity=critical')).status, 400, 'filters narrow a window only');
 });
 
+test('trust: what is asked for by name is whole, or says what it lacks', async () => {
+  const get = await client('dev-analyst', '--readable', 'short');
+  const v = (await get('/sessions?window=24h')).body.sessions[0];
+  assert.equal((await get(`/export/plan?session=${v.id}`)).body.events.period.complete, true);
+  const inv = (await get('/investigations')).body.investigations[0];
+  const plan = (await get(`/export/plan?investigation=${inv.id}`)).body;
+  assert.equal(plan.events.period.complete, plan.events.total === inv.event_count);
+  if (!plan.events.period.complete) assert.match(plan.events.period.note, /^\d+ of \d+ attached events are missing/);
+});
+
 test('trust: the visit and the campaign name what was used and what is shared by whom', async () => {
   const get = await client('dev-analyst');
   const v = (await get('/sessions?window=7d&group=planted_credential_returned')).body.sessions[0];
@@ -92,4 +102,24 @@ test('trust: a role without cases gets null, one that may not delete is refused,
   assert.equal((await old(`/investigations/${inv.id}/deletion`)).status, 404);
   assert.equal((await old('/audit')).body.records[0].label, undefined);
   assert.equal((await old('/sessions?window=24h')).body.cases, undefined);
+});
+
+test('trust: a key made with a key cannot outlive it, and the server says until when', async () => {
+  const base = await startMock();
+  const sign = async (token) => {
+    const r = await fetch(`${base}/api/v1/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ token }) });
+    const headers = { 'Content-Type': 'application/json', Origin: base, Cookie: (r.headers.get('set-cookie') || '').split(';')[0], 'X-AegisMesh-CSRF': (await r.json()).csrf_token };
+    return async (path, method = 'GET', body) => { const x = await fetch(`${base}/api/v1${path}`, { method, headers, body: body && JSON.stringify(body) }); return { status: x.status, body: await x.json() }; };
+  };
+  const admin = await sign('dev-admin');
+  const who = (await admin('/admin/accounts')).body.items.find((a) => a.source === 'managed' && a.status === 'active' && a.role === 'analyst');
+  const made = await admin(`/admin/accounts/${who.id}/keys`, 'POST', { label: 'synthetic', expires_in_days: 30 });
+  assert.equal(made.status, 201);
+  const mine = await sign(made.body.token);
+  const keys = (await mine('/me/keys')).body;
+  assert.equal(Date.parse(keys.latest_expiry), Date.parse(made.body.key.expires_at));
+  assert.ok(keys.rule.length > 20);
+  const long = await mine('/me/keys', 'POST', { label: 'too long', expires_in_days: 90 });
+  assert.deepEqual([long.status, long.body.error.code], [409, 'key_outlives_yours']);
+  assert.equal((await mine('/me/keys', 'POST', { label: 'fits', expires_in_days: 7 })).status, 201);
 });

@@ -143,6 +143,11 @@ test('visit: its place among the others, drawn from the memory', async () => {
   assert.match(root.textContent, /Visit 2 of 2, the previous one was on /);
   assert.equal(all(root, has('history')).length > 0, true);
   assertEvidence(root);
+  // The first of two: its visitor returned, and that is not left out.
+  const first = await show(story, ctx({ attackSession: async () => ({ ...detail, visitor: { seen: 'first_time', first_seen: v.first_seen, visits: 2, earlier_visits: 0, previous_visit: '' } }) }, { params: { id: v.id } }));
+  assert.match(first.textContent, /Visit 1 of 2, it came back later/);
+  const cannot = await show(story, ctx({ attackSession: async () => ({ ...detail, visitor: { seen: 'unknown', visits: 0 }, other_visits: { count: 1, visits: [visit(2, { source: EVIL })] } }) }, { params: { id: v.id } }));
+  assert.match(cannot.textContent, /It made one other visit/);
   const old = await show(story, ctx({ attackSession: async () => ({ ...v, timeline: [] }) }, { params: { id: v.id } }));
   assert.equal(all(old, has('seen')).length, 0, 'an older server: nothing is said');
 });

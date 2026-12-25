@@ -382,7 +382,7 @@ export function evidenceTrack(group, id = '') {
 export function readDeletion(raw) {
   const n = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
   if (!raw || n(raw.only_here) === null || n(raw.unconfirmed) === null) return null;
-  return { only: raw.only_here, unsure: raw.unconfirmed, note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 800) : '', asOf: isTime(raw.as_of) ? raw.as_of : '', grave: raw.only_here + raw.unconfirmed > 0 };
+  return { kept: n(raw.kept_events), only: raw.only_here, unsure: raw.unconfirmed, note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 800) : '', asOf: isTime(raw.as_of) ? raw.as_of : '', grave: raw.only_here + raw.unconfirmed > 0 };
 }
 
 export function newestPerSource(events) {

@@ -83,7 +83,7 @@ function visitView(v) {
   if (!v || typeof v !== 'object') return null;
   const r = readingOf({ actor: v.reading });
   const why = basisWords(v.reading);
-  const who = v.visitor?.seen === 'before' && v.visitor.first_seen ? `Its visitor had been here before, first ${onDay(v.visitor.first_seen)}.${visitPlace(v.visitor) ? ` ${visitPlace(v.visitor)}.` : ''}` : v.visitor?.seen === 'first_time' ? 'It was the first visit of this address that is remembered.' : '';
+  const who = v.visitor?.seen === 'before' && v.visitor.first_seen ? `Its visitor had been here before, first ${onDay(v.visitor.first_seen)}.${visitPlace(v.visitor) ? ` ${visitPlace(v.visitor)}.` : ''}` : v.visitor?.seen === 'first_time' ? `It was the first visit of this address that is remembered.${Number(v.visitor.visits) > 1 ? ' It has come back since.' : ''}` : '';
   return h('div', { class: 'casevisit' },
     h('p', null, !v.reading ? 'How the visit reads was not worked out before its events were gone. ' : r.key === 'plain' ? 'The visit has no clear reading. ' : [h('strong', null, `The visit ${r.phrase.replace(/^R/, 'r')}${why ? `, because ${why}` : ''}. `), h('span', { class: 'muted' }, 'A reading, not a verdict. ')], who),
     isSessionId(v.id) ? h('p', null, h('a', { href: href('sessions', v.id) }, 'Read the visit step by step')) : h('p', { class: 'note' }, 'Its steps can no longer be opened; a summary is remembered.'));
@@ -525,7 +525,7 @@ export default {
         }
       }
       const ledger = evidenceLedger(now);
-      const kept = ledger?.by.kept.length ?? 0;
+      const kept = check?.kept ?? ledger?.by.kept.length ?? 0;
       const alone = ledger ? ledger.by.altered.length : 0;
       const done = await confirmAction({
         title: 'Delete this case for good?',

@@ -67,10 +67,12 @@ export const visitSeen = (visitor, mem, now) => seenWords(visitor?.seen, { first
 export const sourceSeen = (s, mem, now) => seenWords(s?.seen, { first: s?.memory?.first_seen, visits: s?.memory?.visits, approx: s?.memory?.visits_approximate === true, at: 'window' }, mem, now);
 
 // Where one visit stands among the others: "Visit 5 of 5, the previous one was on
-// Dec 23." `earlier_visits` is null when it cannot be told.
+// Dec 23." The first of several says that more came: that visitor returned.
+// `earlier_visits` is null when it cannot be told.
 export function visitPlace(visitor, now = Date.now()) {
   const n = natural(visitor?.visits);
   const before = natural(visitor?.earlier_visits);
+  if (visitor?.seen === 'first_time' && n > 1) return `Visit 1 of ${formatCount(n)}, it came back later`;
   if (visitor?.seen !== 'before' || !n) return '';
   const last = time(visitor.previous_visit) ? `the previous one was ${onDay(visitor.previous_visit, now)}` : '';
   if (before === null || before >= n) return last ? `${last[0].toUpperCase()}${last.slice(1)}` : '';

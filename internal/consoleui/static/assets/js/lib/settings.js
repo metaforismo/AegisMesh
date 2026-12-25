@@ -227,6 +227,7 @@ export function refusalMessage(err, { what = 'this change' } = {}) {
   if (reason === 'last_admin') return 'This would leave no active admin. Make another account an admin first, then try again.';
   if (reason === 'not_managed') return 'This account is not managed in the console: configured operators change in the config file, single sign-on identities at the identity provider.';
   if (reason === 'name_taken') return 'An account with this name already exists. Choose another name.';
+  if (reason === 'key_outlives_yours') return 'The key you signed in with ends before that. Choose a shorter time or “When yours does”; somebody else with the right to manage accounts can make you one that lasts longer.';
   if (reason === 'limit_reached') return `The server's limit is reached. Revoke or remove something first. (${err?.message || 'limit reached'})`;
   if (err?.status === 403) return `The server refused ${what}: your account does not have the permission it needs. Ask an admin.`;
   if (err?.status === 404) return 'It no longer exists on the server. Reload the page.';
