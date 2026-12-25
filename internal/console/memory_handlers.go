@@ -220,9 +220,10 @@ func campaignItem(campaign evidenceview.Campaign, known *visitormemory.Campaigns
 }
 
 // beforeSample reports that two addresses shared the steps before the sample's
-// oldest event. Both times are in the index's fixed-width UTC format.
+// oldest event, or that the sample is empty. Both times are in the index's
+// fixed-width UTC format.
 func beforeSample(campaign visitormemory.Campaign, sample evidenceindex.Snapshot) bool {
-	return len(sample.Events) > 0 && campaign.SharedSince < sample.Events[len(sample.Events)-1].Time
+	return len(sample.Events) == 0 || campaign.SharedSince < sample.Events[len(sample.Events)-1].Time
 }
 
 // rememberedCampaign shows a campaign the sample does not: at most one address

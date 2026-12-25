@@ -581,6 +581,33 @@ func TestNotificationsUseTheMemory(t *testing.T) {
 	}
 }
 
+// With nothing in the sample, as after the evidence was deleted, every
+// remembered campaign is an old one.
+func TestAnEmptySampleAnnouncesNothing(t *testing.T) {
+	seed, err := largeMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := evidenceindex.New(1000, observe.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := consoleWith(t, index, map[string]*visitormemory.Memory{"default": seed.memory}, nil)
+	s.views["default"].derivePass(true)
+	if body := call(t, s, "viewer", "GET", "/api/v1/notifications?kind=new_campaign", "", 200).Body.String(); strings.Contains(body, "cmp_") {
+		t.Fatal("old campaigns announced as new")
+	}
+	list := fetch[struct {
+		Remembered []visitormemory.Campaign `json:"remembered"`
+	}](t, s, "/api/v1/campaigns")
+	if len(list.Remembered) == 0 {
+		t.Fatal("fixture: no campaigns")
+	}
+	if detail := fetch[campaignResponse](t, s, "/api/v1/campaigns/"+list.Remembered[0].ID); !detail.BeforeSample {
+		t.Fatal("a remembered campaign is said to begin in an empty sample")
+	}
+}
+
 func TestShortTimesDoNotReachFurtherBack(t *testing.T) {
 	for value, want := range map[string]string{
 		"2026-12-18T04:21:18.859555000Z": "2026-12-18T04:21:19Z", "2026-12-18T04:21:18.000000000Z": "2026-12-18T04:21:18Z", "": "",
