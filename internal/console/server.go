@@ -160,6 +160,7 @@ type Server struct {
 	checking        *workshop // searches for other copies of evidence
 	pace            pace
 	plans           planMemo
+	caseSources     caseSources
 	streams         *shares
 	key             [32]byte
 	memo            analysisMemo
