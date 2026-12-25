@@ -2,8 +2,11 @@ package evidenceindex
 
 import "github.com/metaforismo/aegismesh/internal/event"
 
-// AnalysisLimit caps derived console analysis independently of index capacity.
-const AnalysisLimit = 8192
+// AnalysisLimit caps derived console analysis. It is the most events an index
+// can hold within MaxBytes, so visits, campaigns, groups and the digest read
+// the same events as the overview, the event list and the source list: one
+// period, one answer. It was half of that until ADR-0032.
+const AnalysisLimit = MaxBytes / entryBytes
 
 // Snapshot is a consistent newest-first summary sample and its index bounds.
 // It carries no raw observations or credentials.
@@ -114,11 +117,11 @@ func (index *Index) LocalEvidenceAt(ids []string) ([]event.Envelope, int, uint64
 	return envelopes, missing, index.generation, nil
 }
 
-// MaxExportBytes bounds the observations of one export.
-const MaxExportBytes = 2 << 20
-
-// ExportEvidence returns origin-qualified copies with no related-event traversal.
-// Missing references fail the entire download rather than silently reducing scope.
+// ExportEvidence returns the stored envelopes of the selected events with their
+// origin. They are the index's own: retained envelopes never change, and must
+// not be changed by the caller. An export therefore holds references and not
+// copies, whatever its size. A missing reference fails the entire download
+// rather than silently reducing its scope.
 func (index *Index) ExportEvidence(selected []Summary) ([]event.OriginEnvelope, error) {
 	if len(selected) > AnalysisLimit {
 		return nil, ErrQuery
@@ -126,18 +129,12 @@ func (index *Index) ExportEvidence(selected []Summary) ([]event.OriginEnvelope, 
 	index.mu.RLock()
 	defer index.mu.RUnlock()
 	out := make([]event.OriginEnvelope, 0, len(selected))
-	bytes := 0
 	for _, summary := range selected {
 		item := index.ids[originKey(summary.ID, origin(summary))]
 		if item == nil {
 			return nil, ErrQuery
 		}
-		stored := item.Value.(*entry)
-		bytes += len(stored.envelope.Observation) + 1024
-		if bytes > MaxExportBytes {
-			return nil, ErrQuery
-		}
-		out = append(out, event.OriginEnvelope{Envelope: clone(stored.envelope), NodeID: origin(summary)})
+		out = append(out, event.OriginEnvelope{Envelope: item.Value.(*entry).envelope, NodeID: origin(summary)})
 	}
 	return out, nil
 }

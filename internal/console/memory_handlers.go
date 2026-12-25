@@ -10,6 +10,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
+	"github.com/metaforismo/aegismesh/internal/peeraddr"
 	"github.com/metaforismo/aegismesh/internal/posture"
 )
 
@@ -105,7 +106,7 @@ type SourceItem struct {
 // asSummary puts remembered figures into the shape of the source list.
 func asSummary(m visitormemory.Source) evidenceindex.SourceSummary {
 	return evidenceindex.SourceSummary{
-		Source: m.Source, Events: m.Events, FirstSeen: m.FirstSeen, LastSeen: m.LastSeen, Sensors: m.Sensors, Kinds: m.Kinds,
+		Source: m.Source, Locality: peeraddr.Locality(m.Source), Events: m.Events, FirstSeen: m.FirstSeen, LastSeen: m.LastSeen, Sensors: m.Sensors, Kinds: m.Kinds,
 		CanaryInvocations: m.CanaryInvocations, Signals: m.Signals, MaxSeverity: m.MaxSeverity,
 	}
 }

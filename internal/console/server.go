@@ -153,6 +153,7 @@ type Server struct {
 	failures        observe.Counter
 	clients         observe.Gauge
 	slots           chan struct{}
+	exports         chan struct{} // see maxExports
 	streams         chan struct{}
 	key             [32]byte
 	memo            analysisMemo
@@ -208,6 +209,7 @@ func New(opts Options) (_ *Server, err error) {
 		done:           make(chan struct{}),
 		mux:            http.NewServeMux(),
 		slots:          make(chan struct{}, 8),
+		exports:        make(chan struct{}, maxExports),
 		streams:        make(chan struct{}, 16),
 		inboxStreams:   make(chan struct{}, 16),
 		requests: opts.Meter.CounterVec(

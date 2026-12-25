@@ -35,12 +35,14 @@ func (s *Server) visitGroups(w http.ResponseWriter, r *http.Request, _ caller) {
 		Window string `json:"window"`
 		AsOf   string `json:"as_of"`
 		evidenceview.VisitGroups
+		// WindowVisitors is the same answer as visitors in the overview.
+		WindowVisitors evidenceview.WindowVisitors `json:"window_visitors"`
 		WindowCoverage evidenceview.WindowCoverage `json:"window_coverage"`
 		Bounds         evidenceindex.Snapshot      `json:"bounds"`
 		VisitorMemory  visitormemory.Status        `json:"visitor_memory"`
 	}{
 		window, now.Format(time.RFC3339Nano),
-		evidenceview.GroupVisitsSeen(analysis.Sessions(), from, now, func(sources []string) []string { return s.seenBefore(sources, from) }),
+		evidenceview.GroupVisitsSeen(analysis.Sessions(), from, now, s.beyond(analysis, from, now)), s.windowVisitors(from, now),
 		evidenceview.SampleCoverage(analysis.snapshot, from, now), analysis.snapshot, s.memory.Status(time.Now()),
 	})
 }

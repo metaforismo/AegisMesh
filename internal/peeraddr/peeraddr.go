@@ -102,3 +102,30 @@ func Documentation(addr netip.Addr) bool {
 	}
 	return false
 }
+
+// Where a source key is, as Locality says it. The other values are the reasons
+// of NonGlobal.
+const (
+	Internet    = "internet"
+	ThisMachine = "this_machine"
+	Unknown     = "unknown"
+)
+
+// Locality says where a source key is: on the Internet, on this machine
+// (loopback), in a range that is not globally reachable, or unknown for a key
+// that is no address. Documentation ranges count as Internet: they stand for
+// it in examples and test data.
+func Locality(source string) string {
+	addr, ok := Parse(source)
+	if !ok {
+		return Unknown
+	}
+	switch reason := NonGlobal(addr); reason {
+	case "":
+		return Internet
+	case Loopback:
+		return ThisMachine
+	default:
+		return reason
+	}
+}

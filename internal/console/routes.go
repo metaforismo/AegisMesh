@@ -28,6 +28,7 @@ type routeSpec struct {
 
 func (s *Server) routeTable() []routeSpec {
 	return append(s.fleetRoutes(), []routeSpec{
+		{pattern: "GET /api/v1/export/plan", perm: permission.EvidenceExport, group: "export-plan", handle: (*Server).exportPlan},
 		{pattern: "GET /api/v1/export/events", perm: permission.EvidenceExport, group: "event-export", handle: (*Server).exportEvents},
 		{pattern: "GET /api/v1/digest", perm: permission.AnalysisRead, group: "digest", handle: (*Server).digest},
 		{pattern: "GET /api/v1/decoys", perm: permission.EvidenceRead, group: "decoys", handle: (*Server).decoys},

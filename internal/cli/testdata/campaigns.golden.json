@@ -95,12 +95,12 @@
   "bounds": {
     "index": {
       "events": 11,
-      "capacity": 8192,
+      "capacity": 16384,
       "oldest": "2026-11-01T12:00:00Z",
       "history": "unavailable"
     },
     "scanned_events": 11,
-    "scan_limit": 8192,
+    "scan_limit": 16384,
     "scan_truncated": false
   }
 }

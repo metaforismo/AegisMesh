@@ -13,6 +13,7 @@ import (
 
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
+	"github.com/metaforismo/aegismesh/internal/peeraddr"
 	"github.com/metaforismo/aegismesh/internal/rulecatalog"
 )
 
@@ -41,8 +42,10 @@ type Automation struct {
 
 // Session is a consecutive retained sequence for one tenant and source key.
 type Session struct {
-	ID                   string         `json:"id"`
-	Source               string         `json:"source"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	// Locality says where the address is; see peeraddr.Locality.
+	Locality             string         `json:"locality"`
 	FirstSeen            string         `json:"first_seen"`
 	LastSeen             string         `json:"last_seen"`
 	DurationMS           float64        `json:"duration_ms"`
@@ -209,6 +212,7 @@ func summarize(tenant string, events []evidenceindex.Summary) Session {
 	s := Session{
 		ID:                   hex.EncodeToString(digest[:16]),
 		Source:               first.Source,
+		Locality:             peeraddr.Locality(first.Source),
 		FirstSeen:            first.Time,
 		LastSeen:             last.Time,
 		DurationMS:           float64(Time(last).Sub(Time(first))) / float64(time.Millisecond),

@@ -2,6 +2,7 @@ package evidenceview
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -17,8 +18,12 @@ const GroupVisits = 3
 // RuleGroupPrefix starts the code of a group that is one catalog rule.
 const RuleGroupPrefix = "rule:"
 
+// GroupCanaryTouched is the group of visits that called a decoy tool. Unlike
+// the others it is not told by rules or the reading of a visit.
+const GroupCanaryTouched = "canary_touched"
+
 // GroupsNote is included verbatim wherever visit groups are reported.
-const GroupsNote = "Counts are distinct source keys and visits in the retained analysis sample; a visitor can be in several groups. Observations, not incidents or identities."
+const GroupsNote = "Counts are distinct source keys and their visits, from the events still at hand; whole_window, where it is not null, adds the visits that are only remembered. A visitor can be in several groups. Observations, not incidents or identities."
 
 // VisitGroup counts the visits of one window that share one thing they did.
 type VisitGroup struct {
@@ -35,11 +40,35 @@ type VisitGroup struct {
 	NewVisitors int `json:"new_visitors"`
 	// Seen splits Visitors by whether they came before the window, or is null
 	// where no visitor memory was asked.
-	Seen     *SeenCounts `json:"seen"`
-	LastSeen string      `json:"last_seen"`
+	Seen *SeenCounts `json:"seen"`
+	// Local counts the visitors that are not on the Internet.
+	Local LocalVisitors `json:"local"`
+	// WholeWindow counts the group over the whole window when Visitors and
+	// Visits, which cover the events still at hand, do not reach it; else null.
+	WholeWindow *WindowCount `json:"whole_window"`
+	LastSeen    string       `json:"last_seen"`
 	// Examples are at most GroupVisits visits of different visitors to start
 	// from, preferring visitors and shapes no earlier group showed.
 	Examples []VisitSummary `json:"examples"`
+}
+
+// WindowCount is a figure the visitor memory completes.
+type WindowCount struct {
+	Visitors int `json:"visitors"`
+	Visits   int `json:"visits"`
+	// Undecided counts further visitors for which it cannot be told, because
+	// their older visits are no longer known one by one.
+	Undecided int `json:"undecided"`
+}
+
+// Beyond supplies what the events at hand cannot tell; either may be nil.
+type Beyond struct {
+	// Seen returns a code for each address; see SeenCounts.Add.
+	Seen func(sources []string) []string
+	// Whole counts each of several sets of visits over the whole window. A set
+	// is given as its test, nil for every visit, and as the visits at hand per
+	// source. It returns nil where nothing can be added.
+	Whole func(tests []func(*Session) bool, atHand []map[string]int) []*WindowCount
 }
 
 // SeenCounts splits visitors by whether they were seen before the window
@@ -69,6 +98,7 @@ func (c *SeenCounts) Add(seen string) {
 type VisitSummary struct {
 	ID                   string         `json:"id"`
 	Source               string         `json:"source"`
+	Locality             string         `json:"locality"` // see peeraddr.Locality
 	FirstSeen            string         `json:"first_seen"`
 	LastSeen             string         `json:"last_seen"`
 	DurationMS           float64        `json:"duration_ms"`
@@ -95,7 +125,7 @@ type Reading struct {
 // Brief returns the session's summary form.
 func (s *Session) Brief() VisitSummary {
 	return VisitSummary{
-		ID: s.ID, Source: s.Source, FirstSeen: s.FirstSeen, LastSeen: s.LastSeen, DurationMS: s.DurationMS, EventCount: s.EventCount,
+		ID: s.ID, Source: s.Source, Locality: s.Locality, FirstSeen: s.FirstSeen, LastSeen: s.LastSeen, DurationMS: s.DurationMS, EventCount: s.EventCount,
 		Sensors: s.Sensors, SensorKinds: s.SensorKinds, ClassificationCounts: s.ClassificationCounts, RuleIDs: s.RuleIDs,
 		MaxSeverity: s.MaxSeverity, CampaignID: s.CampaignID,
 		Actor: Reading{Assessment: s.Actor.Assessment, Summary: s.Actor.Summary, Basis: s.Actor.Basis},
@@ -114,8 +144,12 @@ type VisitGroups struct {
 	Visitors int `json:"visitors"`
 	Visits   int `json:"visits"`
 	// Seen splits Visitors by whether they came before the window, or is null.
-	Seen   *SeenCounts  `json:"seen"`
-	Groups []VisitGroup `json:"groups"`
+	Seen *SeenCounts `json:"seen"`
+	// Local counts the visitors that are not on the Internet; WholeWindow is as
+	// in VisitGroup.
+	Local       LocalVisitors `json:"local"`
+	WholeWindow *WindowCount  `json:"whole_window"`
+	Groups      []VisitGroup  `json:"groups"`
 	// Ungrouped counts visits in no group; its visitors may be in one
 	// through another visit.
 	Ungrouped Unmatched `json:"ungrouped"`
@@ -161,7 +195,7 @@ var (
 	}
 	laterGroups = []groupRule{
 		{"reads_as_person", "Reads as a person", "", func(s *Session) bool { return s.Actor.Assessment == AssessmentHuman }},
-		{"canary_touched", "Decoy tool called", "", func(s *Session) bool { return s.ClassificationCounts["canary_invocation"] > 0 }},
+		{GroupCanaryTouched, "Decoy tool called", "", func(s *Session) bool { return s.ClassificationCounts["canary_invocation"] > 0 }},
 	}
 )
 
@@ -194,37 +228,26 @@ func InGroup(code string) (func(*Session) bool, bool) {
 
 // GroupVisitsBy groups the visits that have any part in [since, until].
 func GroupVisitsBy(sessions []Session, since, until time.Time) VisitGroups {
-	return GroupVisitsSeen(sessions, since, until, nil)
+	return GroupVisitsSeen(sessions, since, until, Beyond{})
 }
 
-// GroupVisitsSeen is GroupVisitsBy that also says how many visitors came before
-// the window. seen returns a code for each address; see SeenCounts.Add.
-func GroupVisitsSeen(sessions []Session, since, until time.Time, seen func(sources []string) []string) VisitGroups {
+// GroupVisitsSeen is GroupVisitsBy with what is known beyond the visits given.
+// A group with visits only there has no examples and counts no visitors itself.
+func GroupVisitsSeen(sessions []Session, since, until time.Time, beyond Beyond) VisitGroups {
 	visits := make([]*Session, 0, len(sessions)) // sessions are large; never copied here
+	everyone := map[string]int{}
 	for i := range sessions {
 		if sessions[i].InWindow(since, until) {
 			visits = append(visits, &sessions[i])
+			everyone[sessions[i].Source]++
 		}
 	}
 	rankVisits(visits)
-	out := VisitGroups{Visits: len(visits), Groups: []VisitGroup{}, Note: GroupsNote}
-
-	severe := map[string]groupRule{}
-	everyone := map[string]bool{}
-	for _, s := range visits {
-		everyone[s.Source] = true
-		for _, id := range s.RuleIDs {
-			if _, seen := severe[id]; !seen {
-				if group, ok := severeRule(id); ok {
-					severe[id] = group
-				}
-			}
-		}
-	}
-	out.Visitors = len(everyone)
+	all := slices.Sorted(maps.Keys(everyone))
+	out := VisitGroups{Visits: len(visits), Visitors: len(all), Local: CountLocal(all), Groups: []VisitGroup{}, Note: GroupsNote}
 	codes := map[string]string{}
-	count := func(sources map[string]bool) *SeenCounts {
-		if seen == nil {
+	count := func(sources map[string]int) *SeenCounts {
+		if beyond.Seen == nil {
 			return nil
 		}
 		counts := &SeenCounts{}
@@ -233,53 +256,67 @@ func GroupVisitsSeen(sessions []Session, since, until time.Time, seen func(sourc
 		}
 		return counts
 	}
-	if seen != nil {
-		all := keys(everyone)
-		for i, code := range seen(all) {
+	if beyond.Seen != nil {
+		for i, code := range beyond.Seen(all) {
 			codes[all[i]] = code
 		}
 	}
 	out.Seen = count(everyone)
-	extra := make([]groupRule, 0, len(severe))
-	for _, group := range severe {
-		extra = append(extra, group)
-	}
-	slices.SortFunc(extra, func(a, b groupRule) int {
-		first, _ := rulecatalog.Lookup(a.rule)
-		second, _ := rulecatalog.Lookup(b.rule)
-		return cmp.Or(cmp.Compare(evidenceindex.Rank(second.Severity), evidenceindex.Rank(first.Severity)), strings.Compare(a.rule, b.rule))
-	})
 
-	counted, shown, matched := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, group := range slices.Concat(namedGroups, extra, laterGroups) {
-		members, sources := []*Session{}, map[string]bool{}
-		latest := time.Time{}
-		g := VisitGroup{Code: group.code, Label: group.label, RuleID: group.rule}
+	rules := slices.Concat(namedGroups, severeGroups(), laterGroups)
+	members, sources := make([][]*Session, len(rules)), make([]map[string]int, len(rules))
+	matched := map[string]bool{}
+	for i, group := range rules {
+		sources[i] = map[string]int{}
 		for _, s := range visits {
-			if !group.match(s) {
-				continue
+			if group.match(s) {
+				members[i] = append(members[i], s)
+				sources[i][s.Source]++
+				matched[s.ID] = true
 			}
-			members = append(members, s)
-			sources[s.Source] = true
-			matched[s.ID] = true
+		}
+	}
+	whole := make([]*WindowCount, len(rules)+1)
+	if beyond.Whole != nil {
+		tests := []func(*Session) bool{nil}
+		for _, group := range rules {
+			tests = append(tests, group.match)
+		}
+		if counts := beyond.Whole(tests, append([]map[string]int{everyone}, sources...)); len(counts) == len(whole) {
+			whole = counts
+		}
+	}
+	out.WholeWindow = whole[0]
+
+	counted, shown := map[string]bool{}, map[string]bool{}
+	for i, group := range rules {
+		window := whole[i+1]
+		if group.code == GroupCanaryTouched {
+			window = nil // the memory does not know it of a visit
+		}
+		if len(members[i]) == 0 && (window == nil || window.Visitors == 0) {
+			continue
+		}
+		g := VisitGroup{
+			Code: group.code, Label: group.label, RuleID: group.rule, Visitors: len(sources[i]), Visits: len(members[i]),
+			Seen: count(sources[i]), Local: CountLocal(slices.Collect(maps.Keys(sources[i]))), WholeWindow: window,
+		}
+		latest := time.Time{}
+		for _, s := range members[i] {
 			if _, last := s.bounds(); last.After(latest) {
 				latest, g.LastSeen = last, s.LastSeen
 			}
 		}
-		if len(members) == 0 {
-			continue
-		}
-		g.Visitors, g.Visits, g.Seen = len(sources), len(members), count(sources)
-		for source := range sources {
+		for source := range sources[i] {
 			if !counted[source] {
 				g.NewVisitors++
 			}
 		}
-		g.Examples = examples(members, counted, shown)
+		g.Examples = examples(members[i], counted, shown)
 		for i := range g.Examples {
 			g.Examples[i].Seen = codes[g.Examples[i].Source]
 		}
-		for source := range sources {
+		for source := range sources[i] {
 			counted[source] = true
 		}
 		// A group with nobody new repeats visitors already shown; it does not
@@ -299,6 +336,23 @@ func GroupVisitsSeen(sessions []Session, since, until time.Time, seen func(sourc
 		}
 	}
 	out.Ungrouped.Visitors = len(rest)
+	return out
+}
+
+// severeGroups lists a group for each high or critical rule of the catalog
+// without a named one, the most severe first.
+func severeGroups() []groupRule {
+	out := []groupRule{}
+	for _, rule := range rulecatalog.All() {
+		if group, ok := severeRule(rule.ID); ok {
+			out = append(out, group)
+		}
+	}
+	slices.SortFunc(out, func(a, b groupRule) int {
+		first, _ := rulecatalog.Lookup(a.rule)
+		second, _ := rulecatalog.Lookup(b.rule)
+		return cmp.Or(cmp.Compare(evidenceindex.Rank(second.Severity), evidenceindex.Rank(first.Severity)), strings.Compare(a.rule, b.rule))
+	})
 	return out
 }
 

@@ -39,8 +39,8 @@ TXT is a PROPOSED blocklist for operator review, never applied by AegisMesh.
 Non-IP source keys are skipped, and addresses that are not globally reachable
 (loopback, private, link-local, multicast, reserved) are left out; both are
 counted in the output and on stderr. No network requests.
-Every input event is verified before output. At most 8192 events are read,
-including events older than --since; exports exceeding 2 MiB fail closed.
+Every input event is verified before output. At most 16384 events are read,
+including events older than --since; exports exceeding 64 MiB fail closed.
 Open encrypted v3 segments expose checkpoint prefixes with stderr notices;
 --require-sealed requires completeness. Exit codes: 0 success (possibly
 incomplete), 1 read/output/size failure, 2 invalid arguments.`
@@ -120,7 +120,10 @@ func (c *exportCmd) Run(ctx context.Context, args []string) error {
 		instanceNames = append(instanceNames, instance)
 	}
 	identity := localExportIdentity(instanceNames)
-	body, result, err := indicatorexport.Render(events, format.String(), identity)
+	body, result, err := indicatorexport.Render(indicatorexport.Input{
+		Events: events,
+		Scope:  indicatorexport.Scope{Title: "the evidence directory that was read", Complete: len(notices) == 0, Missing: "An open encrypted segment was read up to its last checkpoint."},
+	}, format.String(), identity)
 	if err != nil {
 		return err
 	}

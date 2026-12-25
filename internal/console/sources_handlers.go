@@ -129,14 +129,12 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
 		sources = slices.DeleteFunc(sources, func(i SourceItem) bool { return i.Seen != wanted })
 	}
 	slices.SortFunc(sources, total)
-	bySeverity := map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0, "none": 0}
-	for _, source := range sources {
-		if evidenceindex.Rank(source.MaxSeverity) == 0 {
-			bySeverity["none"]++
-		} else {
-			bySeverity[source.MaxSeverity]++
-		}
+	bySeverity, keys := evidenceview.NewSeverityCounts(), make([]string, len(sources))
+	for i, source := range sources {
+		evidenceview.CountSeverity(bySeverity, source.MaxSeverity)
+		keys[i] = source.Source
 	}
+	local := evidenceview.CountLocal(keys)
 	found := len(sources)
 	if after != nil {
 		last := SourceItem{
@@ -166,10 +164,11 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
 		})
 		next = s.sign(string(body))
 	}
-	figures, coverage := figuresMemory, (*evidenceview.WindowCoverage)(nil)
+	figures, coverage, visitors := figuresMemory, (*evidenceview.WindowCoverage)(nil), (*evidenceview.WindowVisitors)(nil)
 	if !remembered {
 		indexed := evidenceview.IndexCoverage(s.index.Stats(), from, now)
-		figures, coverage = figuresIndex, &indexed
+		everyone := s.windowVisitors(from, now)
+		figures, coverage, visitors = figuresIndex, &indexed, &everyone
 		names := make([]string, len(sources))
 		for i := range sources {
 			names[i] = sources[i].Source
@@ -180,12 +179,15 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
 	}
 
 	send(w, 200, map[string]any{
-		"sources": sources, "total": found, "by_severity": bySeverity, "by_seen": bySeen, "seen_reference": reference.Format(time.RFC3339Nano),
+		"sources": sources, "total": found, "by_severity": bySeverity, "local": local, "by_seen": bySeen, "seen_reference": reference.Format(time.RFC3339Nano),
 		"scope": scope, "figures_from": figures, "sort": order, "window": window,
 		"as_of": now.Format(time.RFC3339Nano), "next_cursor": next,
 		// Null for the remembered list: visitor_memory says what that covers.
 		"window_coverage": coverage,
-		"visitor_memory":  s.memory.Status(time.Now()),
+		// Everyone who came in the window, also those with no event left to open.
+		// Null for the remembered list, which has them all.
+		"visitors":       visitors,
+		"visitor_memory": s.memory.Status(time.Now()),
 	})
 }
 

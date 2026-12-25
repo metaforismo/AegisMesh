@@ -12,7 +12,6 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
-	"github.com/metaforismo/aegismesh/internal/indicatorexport"
 )
 
 type sessionCursor struct {
@@ -166,9 +165,12 @@ func (s *Server) coverage(w http.ResponseWriter, r *http.Request, _ caller) {
 	})
 }
 
+// maxJSONBytes bounds one derived response. Downloads have their own limits.
+const maxJSONBytes = 2 << 20
+
 func boundedJSON(w http.ResponseWriter, value any) {
 	body, err := json.Marshal(value)
-	if err != nil || len(body)+1 > indicatorexport.MaxBytes {
+	if err != nil || len(body)+1 > maxJSONBytes {
 		fail(w, 503, "unavailable", "derived response exceeds 2 MiB; narrow scope or reduce limit")
 		return
 	}

@@ -9,7 +9,7 @@ import (
 )
 
 // BenchmarkSessionsFullSample measures sessions, actor profiles and campaign
-// assignment over a saturated 8192-event sample from 512 sources.
+// assignment over a full sample from 512 sources.
 func BenchmarkSessionsFullSample(b *testing.B) {
 	events := make([]evidenceindex.Summary, 0, evidenceindex.AnalysisLimit)
 	for i := 0; len(events) < evidenceindex.AnalysisLimit; i++ {

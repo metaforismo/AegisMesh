@@ -14,7 +14,7 @@ type Trace struct {
 	CampaignID string
 	// Steps is how many leading steps the id covers.
 	Steps int
-	// Stages lists the static stages of the visit's steps, in stage order.
+	// Stages lists the static stages the visit reached, in stage order.
 	Stages []string
 	// Reading is the actor assessment code.
 	Reading string
@@ -26,13 +26,9 @@ func (s *Session) Trace(tenant string) Trace {
 	if len(s.steps) < MinCampaignSteps {
 		return t
 	}
-	present := map[string]bool{}
-	for _, step := range s.steps {
-		present[step.stage] = true
-	}
 	t.CampaignID = CampaignID(tenant, fingerprint(s.steps))
 	t.Steps = min(len(s.steps), CampaignPrefixSteps)
-	t.Stages = orderedStages(present)
+	t.Stages = append(t.Stages, s.stages...)
 	return t
 }
 

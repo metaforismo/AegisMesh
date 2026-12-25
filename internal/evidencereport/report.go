@@ -5,6 +5,7 @@ package evidencereport
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -13,10 +14,16 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/investigations"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
-	"github.com/metaforismo/aegismesh/internal/indicatorexport"
 	"github.com/metaforismo/aegismesh/internal/recommend"
 	"github.com/metaforismo/aegismesh/internal/rulecatalog"
 )
+
+// MaxBytes bounds one report.
+const MaxBytes = 2 << 20
+
+// ErrLimit marks a report over MaxBytes, or too many events; there is no
+// partial output.
+var ErrLimit = errors.New("evidence report exceeds bounded input or output")
 
 // Input separates scope annotations from immutable evidence projections.
 type Input struct {
@@ -52,7 +59,7 @@ func MarkdownText(value string) string {
 // Render emits an observation report, with fixed headings and capped detail.
 func Render(input Input) ([]byte, error) {
 	if len(input.Events) > evidenceindex.AnalysisLimit {
-		return nil, indicatorexport.ErrLimit
+		return nil, ErrLimit
 	}
 	var out bytes.Buffer
 	out.WriteString("# AegisMesh observation report\n\nObservations are not incidents. This report makes no attribution or compromise verdict.\n\n## Scope\n")
@@ -150,9 +157,9 @@ func Render(input Input) ([]byte, error) {
 		}
 	}
 	fmt.Fprintf(&out, "Recommendation inputs unavailable after snapshot: %d; excluded (forwarded, larger than 64 KiB or above 4096-event cap): %d. At most 20 proposals.\n\n", input.RecommendationMissing, input.RecommendationExcluded)
-	out.WriteString("## Limits\n\nThe disposable index is bounded by count and bytes; only its newest 8192 events are scanned, except that an investigation report covers every attached event that is kept with it or still indexed. Eviction, encryption, restart or forwarding can hide history. Session boundaries and IDs depend on the first retained event. Timeline and phase detail are capped at 200 events. Evidence is redacted before storage; this report contains projections, not raw credentials or prompts. Payload hashes establish consistency, not provenance or chain of custody. Source keys are observations, not actor identities; NAT, proxies, scanners and legitimate clients can share these behaviours. Recommendations use verified local evidence only; no cross-node recommendation generation.\n")
-	if out.Len() > indicatorexport.MaxBytes {
-		return nil, indicatorexport.ErrLimit
+	out.WriteString("## Limits\n\nThe disposable index is bounded by count and bytes; at most its newest 16384 events are scanned, except that an investigation report covers every attached event that is kept with it or still indexed. Eviction, encryption, restart or forwarding can hide history. Session boundaries and IDs depend on the first retained event. Timeline and phase detail are capped at 200 events. Evidence is redacted before storage; this report contains projections, not raw credentials or prompts. Payload hashes establish consistency, not provenance or chain of custody. Source keys are observations, not actor identities; NAT, proxies, scanners and legitimate clients can share these behaviours. Recommendations use verified local evidence only; no cross-node recommendation generation.\n")
+	if out.Len() > MaxBytes {
+		return nil, ErrLimit
 	}
 	return out.Bytes(), nil
 }

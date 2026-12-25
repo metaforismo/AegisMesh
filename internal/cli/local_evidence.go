@@ -23,7 +23,7 @@ func localEvidence(ctx context.Context, dir string, identities identityFilesFlag
 			return err
 		}
 		if len(out) >= eventexport.MaxEvents {
-			return fmt.Errorf("local evidence exceeds 8192 events; narrow the evidence directory")
+			return fmt.Errorf("local evidence exceeds %d events; narrow the evidence directory", eventexport.MaxEvents)
 		}
 		if e.Validate() != nil || e.VerifyIntegrity() != nil || !evidenceindex.ValidID(e.ID) {
 			return fmt.Errorf("local evidence failed closed: invalid envelope or integrity")

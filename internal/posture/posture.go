@@ -658,7 +658,7 @@ func checkSampleSaturation(_ *Facts, e Evidence) Check {
 	}
 	sample := fmt.Sprintf("%d retained event(s) fit within the %d-event analysis sample.", e.Scanned, e.Limit)
 	if e.Truncated {
-		sample = fmt.Sprintf("Visits, campaigns and readings are computed from the newest %d events.", e.Limit)
+		sample = fmt.Sprintf("Visits, campaigns and readings are computed from the newest %d events.", e.Scanned)
 	}
 	m := e.Memory
 	switch {

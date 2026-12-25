@@ -41,7 +41,7 @@ func TestSIEMDownloadScopesFormatsAndAudit(t *testing.T) {
 				token:  "synthetic-analyst",
 			})
 			requireStatus(t, response, 200)
-			if !strings.Contains(string(response.body), h.eventID) || response.header.Get("Cache-Control") != "no-store" || response.header.Get("X-AegisMesh-Scan-Limit") != "8192" || !strings.HasPrefix(response.header.Get("Content-Disposition"), `attachment; filename="aegismesh-events-`) {
+			if !strings.Contains(string(response.body), h.eventID) || response.header.Get("Cache-Control") != "no-store" || response.header.Get("X-AegisMesh-Scan-Limit") != "16384" || !strings.HasPrefix(response.header.Get("Content-Disposition"), `attachment; filename="aegismesh-events-`) {
 				t.Fatal(response.header, string(response.body))
 			}
 			again := h.request(t, apiRequest{

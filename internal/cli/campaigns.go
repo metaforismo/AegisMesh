@@ -35,7 +35,7 @@ func (c *campaignsCmd) Help() string {
   campaigns --data-dir ./data
   campaigns --data-dir ./data --id cmp_3f9a1c2b7d10 --json
 
-Reads at most 8192 verified envelopes (failing closed on larger input), builds
+Reads at most 16384 verified envelopes (failing closed on larger input), builds
 sessions exactly as the console does, normalises each session's steps into
 redacted shapes and groups sessions from at least two source keys whose first
 eight collapsed steps match (exact match for shorter sequences, at least three

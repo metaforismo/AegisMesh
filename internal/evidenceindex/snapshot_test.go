@@ -19,8 +19,11 @@ func TestAnalysisSnapshotBound(t *testing.T) {
 		e := event.Envelope{ID: fmt.Sprintf("%032x", i), Time: time.Unix(int64(i+1), 0), Sensor: event.SensorRef{ID: "web", Kind: "http"}, Observation: json.RawMessage(`{"remote_host":"192.0.2.1"}`)}
 		index.Add(e)
 	}
+	// An index holds fewer events than the sample may have, whatever its
+	// capacity: the two always cover the same period.
 	snapshot := index.Analysis()
-	if len(snapshot.Events) != AnalysisLimit || !snapshot.Truncated || snapshot.Scanned != AnalysisLimit || snapshot.Index.Events != AnalysisLimit+1 || snapshot.Events[0].ID != fmt.Sprintf("%032x", AnalysisLimit) {
+	if held := index.Stats().Events; held >= AnalysisLimit || held < AnalysisLimit*9/10 || len(snapshot.Events) != held || snapshot.Truncated ||
+		snapshot.Scanned != held || snapshot.Index.Events != held || snapshot.Index.History != "truncated" || snapshot.Events[0].ID != fmt.Sprintf("%032x", AnalysisLimit) {
 		t.Fatal("wrong snapshot bounds", snapshot.Index)
 	}
 	snapshot.Events[0].RuleIDs = append(snapshot.Events[0].RuleIDs, "changed")

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/event"
+	"github.com/metaforismo/aegismesh/internal/indicatorexport"
 )
 
 func indicatorFixture(t *testing.T) string {
@@ -98,7 +99,7 @@ func TestIndicatorCLIReadFailsClosed(t *testing.T) {
 			case "tampered":
 				body = bytes.ReplaceAll(body, []byte("192.0.2.8"), []byte("192.0.2.9"))
 			case "oversized":
-				body = bytes.Repeat(body, 8193)
+				body = bytes.Repeat(body, indicatorexport.MaxEvents+1)
 			}
 			if err := os.WriteFile(path, body, 0600); err != nil {
 				t.Fatal(err)

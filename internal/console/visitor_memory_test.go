@@ -435,9 +435,17 @@ func TestVisitorMemorySinglePermissions(t *testing.T) {
 			t.Errorf("only %s: %d, seen %v", role, w.Code, has)
 		}
 	}
-	// An export of a campaign that left the sample has nothing to export.
-	if w := callKey(t, s, keys[permission.EvidenceExport], "/api/v1/export/indicators?format=txt&campaign="+earlier); w.Code != 404 {
-		t.Errorf("export of a remembered campaign: %d", w.Code)
+	// A campaign that left the sample still has its addresses to export.
+	for _, role := range roles {
+		want := 403
+		if role == permission.EvidenceExport {
+			want = 200
+		}
+		for _, path := range []string{"/api/v1/export/indicators?format=txt&campaign=", "/api/v1/export/events?format=ecs&campaign=", "/api/v1/export/plan?campaign="} {
+			if w := callKey(t, s, keys[role], path+earlier); w.Code != want {
+				t.Errorf("%s of a remembered campaign with only %s: %d", path, role, w.Code)
+			}
+		}
 	}
 }
 
