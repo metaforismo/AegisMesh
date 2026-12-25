@@ -293,7 +293,9 @@
 .lrow__sensor { grid-area: sensor; }
 .lrow__sensor code, .lrow__src .evidence { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lrow__src .srcname > .evidence { flex: none; max-width: 100%; }
-.lrow__src .chip--scope { flex: 0 1 auto; min-width: 0; }
+.lrow__src .chip--scope { position: relative; }
+/* Narrow: whose machine it was outranks the decoy's name. */
+@container (max-width: 42.99rem) { .lrow:has(.chip--scope) { grid-template-columns: 3.75rem 0.75rem minmax(0, max-content) minmax(1.5rem, 1fr) auto; } }
 .lrow__node { flex: none; display: inline-flex; align-items: center; gap: 0.25rem; margin-left: 0.375rem; color: var(--color-ink-3); }
 .lrow__node-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lrow__src { grid-area: src; }

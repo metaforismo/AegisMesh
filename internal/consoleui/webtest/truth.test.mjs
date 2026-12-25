@@ -20,7 +20,7 @@ const { default: caseList } = await import('../static/assets/js/screens/investig
 const { freshEvidence, freshList } = await import('../static/assets/js/ui/casebrief.js');
 const { downloadActions, savedText } = await import('../static/assets/js/ui/downloads.js');
 const { downloadFacts } = await import('../static/assets/js/lib/download.js');
-const { addressScope } = await import('../static/assets/js/lib/address.js');
+const { addressScope, SCOPES } = await import('../static/assets/js/lib/address.js');
 const { readCoverage, coverageNote, coveredWhen, mayCompare } = await import('../static/assets/js/lib/coverage.js');
 const { digestSummary, caseSummary, lastConclusion, REAL_SYSTEMS } = await import('../static/assets/js/lib/summary.js');
 const { digestTitle } = await import('../static/assets/js/screens/digest.js');
@@ -437,4 +437,14 @@ test('delete a case: what will be lost is counted now, not when the page opened;
     }
     assert.equal(dialogs.length, 1, 'restored, or unreadable: no question, and nothing deleted');
   });
+});
+
+test('event log: a marked address uses a word that fits, and says the whole of it to a screen reader', async () => {
+  const { sourceName } = await import('../static/assets/js/ui/components.js');
+  const chip = one(sourceName('127.0.0.1', { brief: true }), has('chip--scope'));
+  assert.equal(chip.children[0].getAttribute('aria-hidden'), 'true');
+  assert.equal(chip.children[0].textContent, 'Local');
+  assert.equal(chip.children[1].textContent, 'This machine');
+  assert.match(chip.getAttribute('title'), /^This machine\. A loopback address/);
+  for (const s of Object.values(SCOPES)) assert.ok(s.brief.length <= 8, `${s.brief} has to fit a log row`);
 });

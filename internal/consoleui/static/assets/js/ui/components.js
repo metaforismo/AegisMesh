@@ -73,11 +73,16 @@ export function evidence(value, { block = false, max = 0 } = {}) {
 // A source wherever one is named: the received key as evidence and, when it
 // is an address of this machine or of a private network, a word that says
 // so. Without it 127.0.0.1 reads as a compromised host.
-export function sourceName(value, { max = 0 } = {}) {
+export function sourceName(value, { max = 0, brief = false } = {}) {
   const scope = scopeMeta(value);
-  return scope ? h('span', { class: 'srcname' }, evidence(value, { max }), scopeChip(scope)) : evidence(value, { max });
+  return scope ? h('span', { class: 'srcname' }, evidence(value, { max }), scopeChip(scope, { brief })) : evidence(value, { max });
 }
-export const scopeChip = (scope) => (scope ? h('span', { class: ['chip', 'chip--scope'], title: scope.title }, scope.label) : null);
+// `brief` shows a shorter word; the full one is still read out and in the title.
+export const scopeChip = (scope, { brief = false } = {}) => {
+  if (!scope) return null;
+  return h('span', { class: ['chip', 'chip--scope'], title: `${scope.label}. ${scope.title}` },
+    brief ? [h('span', { 'aria-hidden': 'true' }, scope.brief), h('span', { class: 'visually-hidden' }, scope.label)] : scope.label);
+};
 
 // Direction controls inside evidence are drawn, not applied (lib/format.js,
 // bidiRuns): a small labelled token per control, text everywhere else.

@@ -370,6 +370,8 @@ export default {
     const history = node?.index?.history;
     const encrypted = node?.storage?.encrypted === true;
     const quals = [
+      // Why this is more than the events the Field counts.
+      active.length || !log.size ? '' : 'Lines with a triangle are signals the rules wrote, not something a visitor sent.',
       history === 'truncated' ? (node?.index?.oldest ? `They start ${formatMoment(node.index.oldest)}; older ones are on disk.` : 'Only the newest events can be read here.') : '',
       history === 'unavailable' && !(accepting && !encrypted) ? 'Since process start only.' : '',
       accepting ? 'Includes forwarded copies.' : '',

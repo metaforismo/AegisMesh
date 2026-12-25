@@ -114,7 +114,7 @@ export const GLOSSARY = Object.freeze([
     short: 'The address an event came from, as the decoy recorded it. “Visitor” means the same, where people are counted.',
     body: [
       'Addresses can be spoofed, shared or relayed, so a source is a lead, not an attribution. Its page shows everything it did, its visits over time, and the gaps between its events.',
-      '“This machine” beside an address means it is a loopback address: the connection came from the machine AegisMesh runs on. A local test, a health check or a proxy in front of the decoy looks like this, and so does a process on that machine. “Private network” means it came from inside a network. Neither is ever written into an address file.',
+      '“This machine” beside an address (“Local” in the event log) means it is a loopback address: the connection came from the machine AegisMesh runs on. A local test, a health check or a proxy in front of the decoy looks like this, and so does a process on that machine. “Private network” means it came from inside a network. Neither is ever written into an address file.',
     ],
     see: ['cadence', 'evidence'],
   },

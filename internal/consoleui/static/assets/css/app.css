@@ -738,6 +738,7 @@ html:has(.drawer[open], .palette[open]) { overflow: hidden; }
 .prest .band { margin-top: var(--space-4); }
 .prest h3 { margin-bottom: var(--space-1); }
 .pquiets { list-style: none; }
+.pquiet__title { min-width: 0; overflow-wrap: anywhere; }
 .pquiet { font-size: var(--text-sm); }
 .pquiet > p, .pquiet summary { display: flex; align-items: flex-start; gap: var(--space-2); padding: 0.375rem 0; }
 .pquiet summary { cursor: pointer; list-style: none; }
