@@ -108,7 +108,7 @@ func TestCampaignToInvestigation(t *testing.T) {
 	}
 	note := got.Notes[0].Text
 	if len(got.Notes) != 1 || !strings.HasPrefix(note, "Opened from campaign "+id+". Basis: same_step_sequence, same_client_family.") ||
-		!strings.Contains(note, "3 attached, newest per session first, limit 3") || !strings.Contains(note, "does not prove a shared operator") ||
+		!strings.Contains(note, "3 events attached, newest per session first, limit 3") || !strings.Contains(note, "does not prove a shared operator") ||
 		strings.Contains(note, "/v1/models") || strings.Contains(note, "OpenAI") {
 		t.Fatalf("note = %q", note)
 	}

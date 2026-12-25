@@ -46,7 +46,7 @@ func TestReportDeterministicAndNeutralized(t *testing.T) {
 	if bytes.Contains(first, []byte("\n# FORGED")) || bytes.Contains(first, []byte("<img")) {
 		t.Fatal("forged Markdown or active HTML")
 	}
-	for _, required := range []string{"## Scope", "## Timeline", "## Sources", "## Rules and framework references", "mitre-atlas AML.T0051", "## Automation observations", "agent_canary", "## Attached notes", "## Proposed dry-run recommendations", "Not executed", "## Limits", "unavailable", "redacted"} {
+	for _, required := range []string{"## Scope", "## Timeline", "## Sources", "## Rules and framework references", "mitre-atlas AML.T0051", "## How the visits read", "agent_canary", "## Attached notes", "## Proposed dry-run recommendations", "Not executed", "## Limits", "unavailable", "redacted"} {
 		if !bytes.Contains(first, []byte(required)) {
 			t.Errorf("missing %q", required)
 		}

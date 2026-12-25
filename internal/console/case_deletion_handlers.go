@@ -25,6 +25,9 @@ type CaseDeletion struct {
 	Archived bool   `json:"archived"`
 	Notes    int    `json:"notes"`
 	Events   int    `json:"events"`
+	// VisitorEvents and ToolSignals split the events that can still be read.
+	VisitorEvents int `json:"visitor_events"`
+	ToolSignals   int `json:"tool_signals"`
 	// KeptEvents = AlsoElsewhere + OnlyHere + Unconfirmed.
 	KeptEvents    int `json:"kept_events"`
 	AlsoElsewhere int `json:"also_elsewhere"`
@@ -42,7 +45,7 @@ func (s *Server) caseDeletion(w http.ResponseWriter, r *http.Request, credential
 		return
 	}
 	id := r.PathValue("id")
-	investigation, err := s.cases.Get(id)
+	investigation, evidence, err := s.cases.Detail(id, false)
 	if err != nil {
 		s.caseError(w, err)
 		return
@@ -60,7 +63,9 @@ func (s *Server) caseDeletion(w http.ResponseWriter, r *http.Request, credential
 		s.caseError(w, err)
 		return
 	}
+	summary := summarizeCase(evidence)
 	send(w, 200, CaseDeletion{
+		VisitorEvents: summary.VisitorEvents, ToolSignals: summary.ToolSignals,
 		ID: id, AsOf: evidenceview.Stamp(s.now()), Archived: investigation.Archived(), Notes: len(investigation.Notes), Events: len(investigation.EventIDs),
 		KeptEvents: copies.Kept, AlsoElsewhere: copies.Elsewhere, OnlyHere: len(copies.OnlyHere), Unconfirmed: len(copies.Unconfirmed),
 		OnlyHereIDs: copies.OnlyHere, UnconfirmedIDs: copies.Unconfirmed, Note: deletionNote(copies),
@@ -97,7 +102,7 @@ func deletionNote(c investigations.Copies) string {
 // is personal data that nobody could remove from the trail again, so neither
 // is. The visit or campaign id leads to the addresses while they are known.
 func deletedCase(released investigations.Released, investigation investigations.Investigation, summary caseSummary) string {
-	parts := []string{fmt.Sprintf("events=%d kept_events=%d kept_bytes=%d notes=%d", released.Events, released.KeptEvents, released.KeptBytes, released.Notes)}
+	parts := []string{fmt.Sprintf("events=%d signals=%d kept_events=%d kept_bytes=%d notes=%d", released.Events, summary.ToolSignals, released.KeptEvents, released.KeptBytes, released.Notes)}
 	if investigation.Origin != nil {
 		parts = append(parts, fmt.Sprintf("origin=%s:%s", investigation.Origin.Kind, investigation.Origin.ID))
 	}

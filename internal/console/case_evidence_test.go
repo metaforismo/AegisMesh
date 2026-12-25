@@ -412,7 +412,7 @@ func TestCaseLifecycle(t *testing.T) {
 	requireStatus(t, h.request(t, apiRequest{method: "GET", path: "/api/v1/events/" + first.ID, token: "synthetic-viewer"}), 404)
 
 	records := string(h.request(t, apiRequest{method: "GET", path: "/api/v1/audit?action=investigation.delete", token: "synthetic-admin"}).body)
-	want := fmt.Sprintf(`"target":%q,"outcome":"ok","remote":"127.0.0.1","detail":"events=1 kept_events=1 kept_bytes=%d notes=1 created=`, opened.ID, deleted.Released.Bytes)
+	want := fmt.Sprintf(`"target":%q,"outcome":"ok","remote":"127.0.0.1","detail":"events=1 signals=0 kept_events=1 kept_bytes=%d notes=1 created=`, opened.ID, deleted.Released.Bytes)
 	if !strings.Contains(records, want) || strings.Contains(records, "Confidential") || strings.Contains(records, "/case") {
 		t.Fatalf("audit = %s", records)
 	}

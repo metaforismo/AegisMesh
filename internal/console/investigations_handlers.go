@@ -15,11 +15,17 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/notifications"
 	"github.com/metaforismo/aegismesh/internal/console/permission"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
+	"github.com/metaforismo/aegismesh/internal/evidenceview"
 )
 
 // caseSummary is computed from the attached events that can still be read, kept
 // or indexed; it is never persisted.
 type caseSummary struct {
+	// VisitorEvents and ToolSignals split the events that can be read into what
+	// visitors did and what AegisMesh concluded from it.
+	VisitorEvents int `json:"visitor_events"`
+	ToolSignals   int `json:"tool_signals"`
+
 	Sources     int      `json:"sources"`
 	Sensors     []string `json:"sensors"`
 	FirstSeen   *string  `json:"first_seen"`
@@ -54,8 +60,12 @@ type investigationDetail struct {
 
 type investigationItem struct {
 	investigations.Investigation
-	EventCount  int    `json:"event_count"`
-	MaxSeverity string `json:"max_severity"`
+	EventCount int `json:"event_count"`
+	// VisitorEvents and ToolSignals split EventCount; what they leave could not
+	// be read when the case was last looked at.
+	VisitorEvents int    `json:"visitor_events"`
+	ToolSignals   int    `json:"tool_signals"`
+	MaxSeverity   string `json:"max_severity"`
 	// From the case record; a listing does not open and verify the copies.
 	KeptEvents        int `json:"kept_events"`
 	IndexedOnlyEvents int `json:"indexed_only_events"`
@@ -67,6 +77,8 @@ func summarizeCase(evidence investigations.Evidence) caseSummary {
 	out := caseSummary{Sensors: []string{}, RuleIDs: []string{},
 		IndexedEvents: counts.InIndex, MissingEvents: evidence.Unavailable(),
 		KeptEvents: counts.Kept, IndexedOnlyEvents: counts.Indexed, GoneEvents: counts.Gone, AlteredEvents: counts.Altered}
+	out.ToolSignals = evidenceview.Signals(events)
+	out.VisitorEvents = len(events) - out.ToolSignals
 	sources, sensors, rules := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range events {
 		if e.Source != "" {
@@ -151,6 +163,8 @@ func (s *Server) listCases(w http.ResponseWriter, r *http.Request, credentials c
 	}
 
 	items := []investigationItem{}
+	s.caseFacts.mu.Lock()
+	defer s.caseFacts.mu.Unlock()
 	for _, listed := range s.cases.Select(investigations.Selection{Status: status, Assignee: assignee, Archived: archived}) {
 		summaries, _ := s.index.LocalSummaries(listed.EventIDs)
 		item := investigationItem{Investigation: listed.Investigation, EventCount: len(listed.EventIDs),
@@ -165,6 +179,12 @@ func (s *Server) listCases(w http.ResponseWriter, r *http.Request, credentials c
 			}
 			if evidenceindex.Rank(e.Severity) > evidenceindex.Rank(item.MaxSeverity) {
 				item.MaxSeverity = e.Severity
+			}
+		}
+		if facts, ok := s.factsOf(listed.ID, listed.UpdatedAt); ok {
+			item.VisitorEvents, item.ToolSignals = facts.visitorEvents, facts.toolSignals
+			if evidenceindex.Rank(facts.severity) > evidenceindex.Rank(item.MaxSeverity) {
+				item.MaxSeverity = facts.severity
 			}
 		}
 		item.GoneEvents = item.EventCount - item.KeptEvents - item.IndexedOnlyEvents

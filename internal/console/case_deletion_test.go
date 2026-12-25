@@ -60,7 +60,7 @@ func TestADeletedCaseCanStillBeIdentified(t *testing.T) {
 		t.Errorf("%+v", record)
 	}
 	whole := call(t, s, "admin", "GET", "/api/v1/audit?limit=200", "", 200).Body.String()
-	for _, secret := range []string{title, "555", note, visit.Source} {
+	for _, secret := range []string{title, "+39 555 0100", "Rossi", note, visit.Source} {
 		if strings.Contains(whole, secret) {
 			t.Errorf("the trail keeps %q", secret)
 		}

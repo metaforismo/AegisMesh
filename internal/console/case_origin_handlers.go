@@ -92,10 +92,10 @@ func (s *Server) campaignCase(w http.ResponseWriter, r *http.Request, credential
 		}
 		events := campaign.EventSample(max, localEvent)
 		forwarded := campaign.EventCount - len(campaign.EventSample(campaign.EventCount, localEvent))
-		note := fmt.Sprintf("Opened from campaign %s. Basis: %s. %d sessions from %d sources (%s), %d events in the retained sample; "+
-			"%d attached, newest per session first, limit %d.",
+		note := fmt.Sprintf("Opened from campaign %s. Basis: %s. %d sessions from %d sources (%s), %s in the retained sample; "+
+			"%s attached, newest per session first, limit %d.",
 			campaign.ID, strings.Join(campaign.Basis, ", "), campaign.SessionCount, campaign.SourceCount,
-			safeList(campaign.Sources, 5, notifications.SafeSource), campaign.EventCount, len(events), max)
+			safeList(campaign.Sources, 5, notifications.SafeSource), evidenceview.CountText(campaign.EventCount, evidenceview.Signals(campaign.Events())), evidenceview.CountText(len(events), evidenceview.Signals(events)), max)
 		if forwarded > 0 {
 			note += fmt.Sprintf(" %d forwarded events are not attachable to an investigation and were left out.", forwarded)
 		}
@@ -129,20 +129,21 @@ func (s *Server) sessionCase(w http.ResponseWriter, r *http.Request, credentials
 	}
 	events := session.EventSample(max, localEvent)
 	source := notifications.SafeSource(session.Source)
-	note := fmt.Sprintf("Opened from session %s (source %s). %d events between %s and %s on sensors %s; %d attached, newest first, limit %d.",
-		session.ID, severityText(source), session.EventCount, session.FirstSeen, session.LastSeen,
-		safeList(session.Sensors, 10, notifications.SafeSensor), len(events), max)
+	all := evidenceview.CountText(session.EventCount, evidenceview.Signals(session.Events))
+	note := fmt.Sprintf("Opened from session %s (source %s). %s between %s and %s on sensors %s; %s attached, newest first, limit %d.",
+		session.ID, severityText(source), all, session.FirstSeen, session.LastSeen,
+		safeList(session.Sensors, 10, notifications.SafeSensor), evidenceview.CountText(len(events), evidenceview.Signals(events)), max)
 	if forwarded := session.EventCount - len(session.EventSample(session.EventCount, localEvent)); forwarded > 0 {
 		note += fmt.Sprintf(" %d forwarded events are not attachable to an investigation and were left out.", forwarded)
 	}
-	note += fmt.Sprintf(" Rules: %s. Highest severity: %s. Automation assessment: %s; actor assessment: %s. "+
-		"Both are observations from timing and rule predicates, not attribution.\n\nCaveat: a session groups consecutive "+
+	note += fmt.Sprintf(" Rules: %s. Highest severity: %s. Reading: %s. "+
+		"That is an observation from timing and rule predicates, not attribution.\n\nCaveat: a session groups consecutive "+
 		"retained events from one source key with gaps of at most 30 minutes; NAT, proxies and shared egress can merge or split real clients.",
 		safeList(session.RuleIDs, 20, notifications.SafeRule), severityText(session.MaxSeverity),
-		session.Automation.Assessment, session.Actor.Assessment)
-	title := fmt.Sprintf("Session %s: %d events", session.ID[:12], session.EventCount)
+		session.Actor.Assessment)
+	title := fmt.Sprintf("Session %s: %s", session.ID[:12], all)
 	if source != "" {
-		title = fmt.Sprintf("Session from %s: %d events", source, session.EventCount)
+		title = fmt.Sprintf("Session from %s: %s", source, all)
 	}
 	s.createFromOrigin(w, r, credentials, body, title, events, investigations.Seed{
 		Origin:       investigations.Origin{Kind: investigations.OriginSession, ID: session.ID},
