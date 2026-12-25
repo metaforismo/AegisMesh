@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +126,7 @@ func FuzzEscapers(f *testing.F) {
 			return
 		}
 		for _, out := range []string{cefHeader(input), cefValue(input), structured(input)} {
-			if strings.ContainsAny(out, "\r\n\x00") {
+			if strings.ContainsAny(out, "\r\n\x00\u2028\u2029\u0085") {
 				t.Fatal("record injection")
 			}
 		}
@@ -147,5 +148,99 @@ func TestOTLPTimestampAndStagedByteBounds(t *testing.T) {
 	}
 	if body, err := Render(many, "ecs"); err == nil || len(body) != 0 {
 		t.Fatal("byte limit did not suppress complete output")
+	}
+}
+
+func sourced(source, extra string) Record {
+	r := fixture()
+	quoted, _ := json.Marshal(source)
+	r.Envelope.Sensor.Listen = "127.0.0.1:8081"
+	r.Envelope.Observation = json.RawMessage(`{"remote_host":` + string(quoted) + `,"method":"GET","path":"/v1/models","response":{"status":200}` + extra + `}`)
+	r.Envelope.Integrity.PayloadSHA256 = event.SHA256Hex(r.Envelope.Observation)
+	return r
+}
+
+// TestStandardAddressFields: SIEMs join on src / c6a2 (CEF) and source.ip
+// (ECS); a source that is not an address leaves those fields out.
+func TestStandardAddressFields(t *testing.T) {
+	for _, tc := range []struct{ source, cef, ip string }{
+		{"192.0.2.4", " src=192.0.2.4 ", "192.0.2.4"},
+		{"::ffff:192.0.2.4", " src=192.0.2.4 ", "192.0.2.4"},
+		{"[2001:db8::4]", " c6a2Label=Source IPv6 Address c6a2=2001:db8::4 ", "2001:db8::4"},
+		{"fe80::1%en0", "", ""},
+		{"host.test", "", ""},
+		{"1.2.3.4 src=203.0.113.9", "", ""},
+		{"", "", ""},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			r := sourced(tc.source, `,"detection":{"action":"tag","findings":[{"rule_id":"LLM-001"},{"rule_id":"HT-001","token_id":"planted-key"}]}`)
+			body, err := Render([]Record{r}, "cef")
+			if err != nil {
+				t.Fatal(err)
+			}
+			line := string(body)
+			if tc.cef != "" && !strings.Contains(line, tc.cef) || tc.cef == "" && (strings.Contains(line, " src=") || strings.Contains(line, "c6a2")) {
+				t.Errorf("CEF address: %s", line)
+			}
+			if !strings.HasPrefix(line, "CEF:0|AegisMesh|AegisMesh|1|HT-001|") || !strings.Contains(line, "|10|") ||
+				!strings.Contains(line, " act=tag ") || !strings.Contains(line, " dpt=8081 ") || !strings.Contains(line, " cat=interaction ") {
+				t.Errorf("CEF rule, severity or action: %s", line)
+			}
+			body, err = Render([]Record{r}, "ecs")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc struct {
+				Source *struct {
+					Address string `json:"address"`
+					IP      string `json:"ip"`
+				} `json:"source"`
+				Rule struct {
+					ID   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"rule"`
+				Event struct {
+					Severity int    `json:"severity"`
+					Kind     string `json:"kind"`
+				} `json:"event"`
+				Native struct {
+					Envelope event.Envelope `json:"envelope"`
+				} `json:"aegismesh"`
+			}
+			if err := json.Unmarshal(body, &doc); err != nil {
+				t.Fatal(err)
+			}
+			if (doc.Source != nil) != (tc.source != "") || doc.Source != nil && (doc.Source.IP != tc.ip || doc.Source.Address != tc.source) {
+				t.Errorf("ECS source: %+v", doc.Source)
+			}
+			if doc.Rule.ID != "HT-001" || doc.Rule.Name == "" || doc.Event.Severity != 10 || doc.Event.Kind != "event" || !bytes.Equal(doc.Native.Envelope.Observation, r.Envelope.Observation) {
+				t.Errorf("ECS rule, severity or envelope: %s", body)
+			}
+		})
+	}
+}
+
+// TestCEFStaysOneRecordPerEvent: hostile text can open no header field, no
+// extension key and no line, including the Unicode line separators.
+func TestCEFStaysOneRecordPerEvent(t *testing.T) {
+	hostile := "/a|9|src=203.0.113.9 act=refuse\\\nCEF:0|x|y|1|z|q|10|\u2028src=203.0.113.9\u2029\u0085"
+	r := sourced("192.0.2.4", "")
+	path, _ := json.Marshal(hostile)
+	r.Envelope.Observation = json.RawMessage(`{"remote_host":"192.0.2.4","method":"GET","path":` + string(path) + `}`)
+	r.Envelope.Integrity.PayloadSHA256 = event.SHA256Hex(r.Envelope.Observation)
+	body, err := Render([]Record{r}, "cef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(strings.TrimSuffix(string(body), "\n"), "\r\n\u2028\u2029\u0085") {
+		t.Fatalf("line break inside a record: %q", body)
+	}
+	header := strings.SplitN(string(body), "|", 8)
+	if len(header) != 8 || strings.Contains(strings.Join(header[:7], "|"), "203.0.113.9") {
+		t.Fatalf("visitor text reached the header: %q", body)
+	}
+	unescaped := regexp.MustCompile(`(?:^| )(src|act)=`).FindAllStringSubmatch(header[7], -1)
+	if len(unescaped) != 1 || !strings.Contains(header[7], " src=192.0.2.4 ") {
+		t.Fatalf("forged extension key: %v in %q", unescaped, header[7])
 	}
 }

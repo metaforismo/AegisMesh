@@ -227,7 +227,7 @@ func TestInspectExportECSProfile(t *testing.T) {
 	if got.ECS.Version != "9.4.0" || got.Event.Action != env.Classification || got.Event.ID != env.ID {
 		t.Fatalf("unexpected mapping: %+v", got)
 	}
-	if got.Native.MappingVersion != "aegismesh.ecs/v1" || got.Native.Envelope.ID != env.ID {
+	if got.Native.MappingVersion != "aegismesh.ecs/v2" || got.Native.Envelope.ID != env.ID {
 		t.Fatalf("native envelope not preserved: %+v", got.Native)
 	}
 }
