@@ -273,6 +273,16 @@ export function digestFigures(d) {
 const t = (v) => ({ t: 'text', v });
 const num = (v) => ({ t: 'num', v: count(v) });
 
+// How the window's visits read, each with as many visits as the list filtered
+// by it. Null from an older server: its one count of automated visits comes
+// from another measure, so it is no filter's.
+export const READING_ORDER = Object.freeze(['likely_automated', 'possibly_ai_agent', 'likely_human', 'inconclusive']);
+export function digestReadings(d) {
+  const r = d?.readings;
+  return r && typeof r === 'object' && READING_ORDER.every((k) => isCount(r[k])) ? r : null;
+}
+const automatedVisits = (d) => digestReadings(d)?.likely_automated ?? d?.sessions_consistent_with_automation;
+
 // The digest's lead: a few sentences in a fixed order, built only from the
 // response. A missing count is said, never zeroed. Segments as in the
 // Overview brief: { t: 'text'|'num'|'code'|'title', v }.
@@ -306,7 +316,7 @@ export function digestLead(d) {
   }
   const groups = (digestGroups(d)?.groups || []).filter((g) => g.adds && !(isPartial(cover) && all && !g.whole)).slice(0, 3);
   if (groups.length) out.push(groups.flatMap((g, i) => [t(i ? (i === groups.length - 1 ? ' and ' : ', ') : 'Of them, '), num(g.whole?.visitors ?? g.visitors), t(` ${g.code.startsWith('rule:') ? `matched ${g.code.slice(5)}` : g.clause}`)]).concat(t('.')));
-  const auto = d?.sessions_consistent_with_automation;
+  const auto = automatedVisits(d);
   if (isCount(auto) && auto > 0) out.push([num(auto), t(` ${plural(auto, 'visit reads', 'visits read')} as automated (a reading, not a verdict).`)]);
   const ht = d?.honeytoken_hits;
   const ac = d?.agent_canary_hits;
@@ -405,7 +415,7 @@ export function digestMarkdown(d, { asOfText = '', organization = '' } = {}) {
   } else lines.push(`- ${digestFigures(d).find((f) => f.key === 'sources')?.label || 'Visitors'}: ${count(readVisitors(d?.visitors)?.total ?? d?.totals?.sources)}`);
   const who = digestGroups(d);
   if (who?.seen?.known && reachesPast(who.memory, who.period?.since)) lines.push(`- First visit since ${sinceDay(who.memory.since)}: ${count(who.seen.first)}. Here before: ${count(who.seen.before)}`);
-  lines.push(`- Visits that read as automated: ${count(d?.sessions_consistent_with_automation)}`);
+  lines.push(`- Visits that read as automated: ${count(automatedVisits(d))}`);
   lines.push('', '## Most cited rules', '');
   const rules = arr(d?.top_rules).filter((r) => typeof r?.rule_id === 'string');
   if (rules.length) {

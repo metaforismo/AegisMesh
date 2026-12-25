@@ -11,7 +11,7 @@ import { plural, listJoin } from './insight.js';
 import { groupClause, digestGroups, tellingClause, visitorEvents } from './visit.js';
 import { readCoverage, coveredWhen, isPartial, readVisitors, localWords, sinceText } from './coverage.js';
 import { severityLabel, isSeverity } from './taxonomy.js';
-import { eventCountOf, summaryOf, isOpeningNote } from './workspace.js';
+import { caseTally, eventCountOf, summaryOf, isOpeningNote } from './workspace.js';
 
 const UNSAFE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
 const line = (v, max) => Array.from(String(v ?? '').replace(UNSAFE, ' ').replace(/\s+/g, ' ').trim()).slice(0, max).join('');
@@ -74,7 +74,11 @@ export function caseSummary(inv, { conclusion = '', title = inv?.title, status =
     const names = [...new Set((Array.isArray(inv?.events) ? inv.events : []).map((e) => e?.source).filter(Boolean))];
     const who = s.sources === 1 && names.length === 1 && isAddress(names[0]) ? ` from ${names[0]}` : s.sources ? ` from ${plural(s.sources, 'address', 'addresses')}` : '';
     const span = s.firstSeen && s.lastSeen ? `, ${formatMoment(s.firstSeen)} to ${formatMoment(s.lastSeen)}` : '';
-    out.push(`Evidence: ${plural(n, 'event')}${who}${span}.${isSeverity(s.maxSeverity) ? ` Highest severity: ${severityLabel(s.maxSeverity).toLowerCase()}.` : ''}`);
+    // Whoever reads this has not met the word "signal".
+    const [what, wrote] = caseTally(inv, { rest: false }).split(' and ');
+    const told = [inv?.summary, inv].find((x) => Number.isInteger(x?.visitor_events) && Number.isInteger(x?.tool_signals));
+    const unread = told && told.visitor_events + told.tool_signals ? n - told.visitor_events - told.tool_signals : 0;
+    out.push(`Evidence: ${what}${who}${span}${wrote ? `, and ${wrote} AegisMesh wrote about ${what === '1 event' ? 'it' : 'them'}` : ''}.${unread > 0 ? ` ${formatCount(unread)} more can no longer be read.` : ''}${isSeverity(s.maxSeverity) ? ` Highest severity: ${severityLabel(s.maxSeverity).toLowerCase()}.` : ''}`);
     const did = deeds(s.ruleIds);
     if (did.length) out.push(`${s.sources === 1 ? 'It' : 'Between them they'} ${listJoin(did)}.`);
   } else out.push('No evidence is attached.');

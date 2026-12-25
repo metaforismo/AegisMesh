@@ -2,12 +2,12 @@
 
 import { h, mount } from '../lib/dom.js';
 import { ApiError, describeError } from '../lib/api.js';
-import { isMissingEndpoint } from '../lib/insight.js';
+import { isMissingEndpoint, plural } from '../lib/insight.js';
 import { formatDateTime, formatDurationMs, formatMoment } from '../lib/format.js';
 import { glossaryEntry } from '../lib/glossary.js';
 import { PREF_SOURCES } from '../lib/prefs.js';
 import {
-  roleText, sourceMeta, kindLabel, authLabel, keyStatusMeta, EXPIRY_DEFAULT, expiryLabel, ownExpiryOptions,
+  roleText, sourceMeta, kindLabel, authLabel, keyStatusMeta, EXPIRY_DEFAULT, expiryLabel, ownExpiryOptions, otherActiveKeys,
   validateKeyLabel, isSessionHandle, isKeyId, keysLine, sentence,
 } from '../lib/settings.js';
 import { panel, kv, table, badge, chip, timeEl, copyable, banner, empty, toast, helpTip, failureState } from '../ui/components.js';
@@ -277,19 +277,41 @@ export function keysTable(items, { onRevoke, caption = 'API keys' }) {
   });
 }
 
-export function revokeKeyFlow(k, { revoke, after, owner = 'your account' }) {
+// Revoking one key is not ending the access of its owner. `readNow` asks for
+// the keys as they are at the click; `disable` (administrators, where it can
+// be done) is offered beside the count of the others.
+export async function revokeKeyFlow(k, { revoke, after, readNow, owner = '', disable = null }) {
+  let others = null;
+  try {
+    const now = await readNow();
+    const mine = (now?.items || now?.keys || []).find((x) => x.id === k.id);
+    if (mine && mine.status !== 'active') { toast('error', `This key is already ${mine.status}.`); await after(); return; }
+    others = otherActiveKeys(now, k);
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+  }
+  const whose = owner || 'you';
+  const left = others === null ? banner('warn', `It could not be checked whether ${whose} ${owner ? 'has' : 'have'} other keys`, 'Any other key keeps working.')
+    : others ? banner('warn', `${plural(others, 'other key')} of ${owner || 'yours'} still ${others === 1 ? 'works' : 'work'}`, owner ? 'Revoking this one does not end the access. To end it, disable the account.' : `Whoever holds ${others === 1 ? 'it' : 'one of them'} can still sign in as you.`)
+      : h('p', { class: 'note' }, owner ? `It is the only key of ${owner} that works.` : 'It is your only key that works.');
+  let instead = false;
+  const offer = disable && others !== 0 ? h('button', { class: ['btn', 'btn--sm'], type: 'button' }, 'Disable the account instead') : null;
+  offer?.addEventListener('click', () => { instead = true; offer.closest('dialog')?.close(); });
   return confirmAction({
     title: 'Revoke this API key?',
-    consequence: `Anything that uses it (a script, a SIEM pull) is refused from its next request. This cannot be undone; ${owner} can create a new key.`,
+    consequence: `Anything that uses it (a script, a SIEM pull) is refused from its next request. This cannot be undone${others === 0 ? `; ${owner || 'you'} can be given a new one` : ''}.`,
+    details: [left, offer ? h('div', { class: 'btn-row' }, offer) : null],
     targetLabel: 'Key',
     target: `${k.label} (${k.prefix}…)`,
     typed: String(k.label || ''),
     confirmLabel: 'Revoke key',
     onConfirm: () => revoke(k.id),
     refusal: { what: 'revoking this key' },
-  }).then(async (ok) => {
-    if (!ok) return;
-    toast('ok', `Key revoked: ${k.label}.`);
+  }).then(async (done) => {
+    if (instead) { await disable(); return; }
+    if (!done) return;
+    const n = Number.isInteger(done.active_keys_left) ? done.active_keys_left : others;
+    toast('ok', `Key revoked: ${k.label}.${n ? ` ${plural(n, 'other key')} of ${owner || 'yours'} still ${n === 1 ? 'works' : 'work'}.` : ''}`);
     await after();
   });
 }
@@ -357,7 +379,7 @@ async function keys(v) {
     const items = Array.isArray(res?.items) ? res.items : [];
     mount(listSlot, panel({
       title: 'Your API keys', flush: true, meta: keysLine(items),
-      body: items.length ? keysTable(items, { onRevoke: (k) => revokeKeyFlow(k, { revoke: (id) => ctx.api.revokeMyKey(id), after: load }) })
+      body: items.length ? keysTable(items, { onRevoke: (k) => revokeKeyFlow(k, { revoke: (id) => ctx.api.revokeMyKey(id), readNow: () => ctx.api.myKeys({ signal: ctx.signal }), after: load }) })
         : empty('No API keys yet', '', null, { icon: 'key' }),
     }));
   };

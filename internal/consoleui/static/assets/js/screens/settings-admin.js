@@ -285,10 +285,11 @@ async function accountDetail(v) {
     // Status (managed only): disable or enable, with the consequence named.
     const statusMeta = accountStatusMeta(a.status);
     let statusAction = null;
+    let askStatus = null;
     if (managed) {
       const disabling = a.status === 'active';
       statusAction = h('button', { class: ['btn', disabling ? 'btn--danger' : ''], type: 'button' }, disabling ? 'Disable account' : 'Enable account');
-      statusAction.addEventListener('click', async () => {
+      askStatus = async () => {
         // The question names who is affected, so it asks about the account as
         // it is now.
         const r = await attempt(v, () => ctx.api.account(accountId, { signal: ctx.signal }));
@@ -310,7 +311,8 @@ async function accountDetail(v) {
         if (!ok) return;
         toast('ok', disabling ? `${a.name} is disabled and signed out.` : `${a.name} is enabled.`);
         await reload();
-      });
+      };
+      statusAction.addEventListener('click', askStatus);
     }
     const overview = panel({
       title: 'Account',
@@ -344,7 +346,7 @@ async function accountDetail(v) {
         managed && a.status !== 'active' ? h('p', { class: ['panel-inset', 'muted'] }, 'Enable the account to create keys for it.') : null,
         keyItems.length ? keysTable(keyItems, {
           caption: `API keys of ${a.name}`,
-          onRevoke: !ctx.can('accounts.manage') ? null : (k) => revokeKeyFlow(k, { revoke: (id) => ctx.api.revokeAccountKey(a.id, id), after: reload, owner: a.name }),
+          onRevoke: !ctx.can('accounts.manage') ? null : (k) => revokeKeyFlow(k, { revoke: (id) => ctx.api.revokeAccountKey(a.id, id), readNow: () => ctx.api.account(a.id, { signal: ctx.signal }), after: reload, owner: a.name, disable: managed && a.status === 'active' ? askStatus : null }),
         }) : empty('No keys', managed ? 'It cannot sign in without one.' : '', null, { icon: 'key' })),
     });
 

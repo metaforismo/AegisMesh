@@ -10,7 +10,7 @@ import { href, isOpaqueId, withQuery } from '../lib/route.js';
 import { INVESTIGATION_STATUSES } from '../lib/taxonomy.js';
 import { formatCount, formatRelative, formatDateTime } from '../lib/format.js';
 import { plural } from '../lib/insight.js';
-import { normalizeInvestigationFilters, filterInvestigations, readListDefault, writeListDefault, eventCountOf, orderCases, casesAnswer, STATUS_WORDS, isArchived } from '../lib/workspace.js';
+import { normalizeInvestigationFilters, filterInvestigations, readListDefault, writeListDefault, caseTally, orderCases, casesAnswer, STATUS_WORDS, isArchived } from '../lib/workspace.js';
 import { pageHead, segmented, empty, toast, sevChip } from '../ui/components.js';
 import { createListPane } from '../ui/listpane.js';
 import { caseBrief, caseHref } from '../ui/casebrief.js';
@@ -87,7 +87,7 @@ export default {
     const caseRow = (i) => h('li', { class: ['vrow', 'case'], 'data-id': i.id }, h('a', { class: ['vrow__link', 'case__link'], href: split.target(i.id), 'data-row-link': '' },
       h('span', { class: 'vrow__main' },
         h('span', { class: 'case__title' }, i.title || '(untitled)'),
-        h('span', { class: 'vrow__facts' }, [plural(eventCountOf(i), 'event'), assignable ? (i.assignee ? (i.assignee === meId ? 'yours' : i.assignee_name || i.assignee) : 'nobody has it') : '', i.priority === 'high' ? 'high priority' : '', Number(i.gone_events) > 0 ? `${i.gone_events} gone` : '', Number(i.indexed_only_events) > 0 ? `${i.indexed_only_events} not kept` : ''].filter(Boolean).join(', '))),
+        h('span', { class: 'vrow__facts' }, [caseTally(i, { rest: !(Number(i.gone_events) > 0) }), assignable ? (i.assignee ? (i.assignee === meId ? 'yours' : i.assignee_name || i.assignee) : 'nobody has it') : '', i.priority === 'high' ? 'high priority' : '', Number(i.gone_events) > 0 ? `${i.gone_events} gone` : '', Number(i.indexed_only_events) > 0 ? `${i.indexed_only_events} not kept` : ''].filter(Boolean).join(', '))),
       h('span', { class: 'vrow__side' }, 'max_severity' in i ? sevChip(i.max_severity) : null, h('span', { class: 'vrow__when', title: formatDateTime(i.updated_at) }, formatRelative(i.updated_at)))));
     for (const status of INVESTIGATION_STATUSES) {
       const some = cases.filter((i) => i.status === status);

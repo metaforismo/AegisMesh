@@ -5,7 +5,7 @@
 import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
 import { formatCount, formatRelative, formatDurationMs } from '../lib/format.js';
-import { summaryOf, mergeFeed, activityWords, newestPerSource, eventCountOf, evidenceLedger, ledgerText, tallyText, isArchived } from '../lib/workspace.js';
+import { summaryOf, mergeFeed, activityWords, newestPerSource, eventCountOf, evidenceLedger, ledgerText, caseTally, isArchived } from '../lib/workspace.js';
 import { plural, listJoin } from '../lib/insight.js';
 import { sevChip, evidence, sourceName, labelFor, timeEl } from './components.js';
 import { ruleChips } from '../screens/shared.js';
@@ -25,7 +25,7 @@ export function knownText(inv) {
   const s = summaryOf(inv);
   const n = eventCountOf(inv);
   if (!n) return 'No evidence attached yet.';
-  const parts = [tallyText(inv.events, n)];
+  const parts = [caseTally(inv)];
   if (s.sources) parts.push(`from ${plural(s.sources, 'source')}`);
   const decoys = s.sensors.filter((x) => x !== 'correlate').length;
   if (decoys) parts.push(`on ${plural(decoys, 'decoy')}`);
@@ -107,8 +107,8 @@ export function freshList(fresh) {
 export function openedNote(text) {
   const m = /^Opened from (session|campaign) /.exec(String(text ?? ''));
   if (!m) return '';
-  const n = /(\d+) attached,/.exec(text)?.[1];
-  return `Opened from a ${m[1] === 'session' ? 'visit' : 'campaign'}${n ? `, with ${n === '1' ? 'one event' : `${n} events`} attached` : ''}.`;
+  const n = /(\d+)(?: events?(?: and (\d+) signals? of AegisMesh)?)? attached,/.exec(text);
+  return `Opened from a ${m[1] === 'session' ? 'visit' : 'campaign'}${n ? `, with ${n[1] === '1' ? 'one event' : `${n[1]} events`}${n[2] ? ` and ${plural(Number(n[2]), 'signal')}` : ''} attached` : ''}.`;
 }
 
 export function caseBrief(ctx, inv, { signal } = {}) {
@@ -123,7 +123,7 @@ export function caseBrief(ctx, inv, { signal } = {}) {
       h('div', { class: 'pane__title' }, h('h2', { id: 'pane-title', tabindex: '-1' }, inv.title || '(untitled)'), sevChip(s.maxSeverity)),
       h('p', { class: 'pane__facts' }, `${listJoin([isArchived(inv) ? 'Archived' : labelFor(inv.status), `${labelFor(inv.priority || 'unknown').toLowerCase()} priority`])}.${'assignee' in inv ? ` ${whoText(inv, ctx.me?.id || '')}.` : ''} Updated ${formatRelative(inv.updated_at)}.`)),
     h('div', { class: 'btn-row' }, h('a', { class: ['btn', 'btn--primary'], href: caseHref(inv.id) }, 'Open the case')),
-    h('section', { class: 'evsec' }, h('h3', null, 'What we know'), h('p', null, knownText(inv), ' ', h('span', { class: 'muted' }, ledgerText(evidenceLedger(inv), tallyText(inv.events, eventCountOf(inv))))), s.ruleIds.length ? h('p', null, ruleChips(s.ruleIds, undefined, { max: 8 })) : null),
+    h('section', { class: 'evsec' }, h('h3', null, 'What we know'), h('p', null, knownText(inv), ' ', h('span', { class: 'muted' }, ledgerText(evidenceLedger(inv), caseTally(inv)))), s.ruleIds.length ? h('p', null, ruleChips(s.ruleIds, undefined, { max: 8 })) : null),
     h('section', { class: 'evsec' }, h('h3', null, 'What is new'), freshSlot),
     h('section', { class: 'evsec' }, h('h3', null, 'Last note'), last
       ? h('div', { class: 'feednote' }, h('p', { class: 'feed__line' }, h('span', { class: 'feed__who' }, last.author), h('span', { class: 'feed__when' }, last.at ? timeEl(last.at, { relative: true }) : '')), h('p', { class: 'note-text' }, openedNote(last.text) || last.text))

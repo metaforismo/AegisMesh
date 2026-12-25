@@ -10,11 +10,12 @@ import { href, normalizeAuditFilters } from '../lib/route.js';
 import { AUDIT_ACTIONS } from '../lib/taxonomy.js';
 import { plural } from '../lib/insight.js';
 import { onDay } from '../lib/memory.js';
+import { STATUS_WORDS } from '../lib/workspace.js';
 import { tenantInfo } from '../lib/tenant.js';
 import { formatCount, formatRelative, formatClock, shortId, dayKey, dayLabel } from '../lib/format.js';
 import { pageHead, badge, seal, empty, pager, banner, labelFor, copyable, evidence, timeEl, kv, filterChip } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
-import { parseAuditDetail, formatSettingRaw, settingLabel, isSettingKey } from '../lib/settings.js';
+import { parseAuditDetail, formatSettingRaw, settingLabel, isSettingKey, isAccountId } from '../lib/settings.js';
 import { permissionLabel, isRoleId, roleNameOf } from '../lib/perms.js';
 
 // Actions grouped for the filter, each with words beside its code.
@@ -28,6 +29,15 @@ export const ACTION_GROUPS = [
   ['Fleet', { 'fleet.token.create': 'Created an enrollment token', 'fleet.token.delete': 'Deleted an enrollment token', 'fleet.node.enroll': 'Enrolled a node', 'fleet.node.revoke': 'Revoked a node', 'fleet.node.rejected': 'Refused a node' }],
 ];
 const ACTION_WORDS = Object.assign({}, ...ACTION_GROUPS.map(([, m]) => m));
+
+const LOGIN_REASONS = Object.freeze({
+  unknown_token: 'What was entered is no key or token this console knows.',
+  key_revoked: 'The key had been revoked.',
+  key_expired: 'The key had expired.',
+  account_disabled: 'The account of the key is disabled.',
+  no_tenant: 'The account of the key has no tenant to sign in to.',
+  too_many_attempts: 'Too many attempts in a short time, so this one was not checked.',
+});
 
 // A structured detail (round 6) as words: a setting's from → to and its
 // reason; a role's name and permissions; an acceptance's end and reason.
@@ -51,14 +61,34 @@ export function structuredDetail(r) {
     // The title and the addresses are never here: the trail cannot be erased.
     const from = /^(session|campaign):([A-Za-z0-9_-]{8,64})$/.exec(d.origin || '');
     const origin = from ? [' from ', h('a', { href: from[1] === 'campaign' ? href('campaigns', from[2]) : href('sessions', from[2]) }, from[1] === 'campaign' ? 'this campaign' : 'this visit')] : null;
-    const n = plural(Number(d.events) || 0, 'event');
-    if (r.action === 'investigation.create') return h('div', { class: 'audit-change' }, h('p', null, `With ${n}`, origin, '.'));
+    // Older records of the trail hold one number for events and signals.
+    const [all, wrote] = [Number(d.events) || 0, Number(d.signals) || 0];
+    const n = wrote ? [all > wrote ? plural(all - wrote, 'event') : '', plural(wrote, 'signal')].filter(Boolean).join(' and ') : `${plural(all, 'event')}${all && !('signals' in d) ? ', signals included,' : ''}`;
+    if (r.action === 'investigation.create') return h('div', { class: 'audit-change' }, h('p', null, `With ${n.replace(/,$/, origin ? ',' : '')}`, origin, '.'));
     const day = (v) => (Number.isFinite(Date.parse(v)) ? onDay(v) : '');
     const [a, b] = [day(d.first_event), day(d.last_event)];
-    const when = !a || !b ? '' : a === b ? ` ${a}` : `, the first ${a}, the last ${b},`;
+    const when = !a || !b ? '' : a === b ? `, all ${a},` : `, the first ${a}, the last ${b},`;
     return h('div', { class: 'audit-change' },
-      h('p', null, `It held ${n}${when} and ${plural(Number(d.notes) || 0, 'note')}.${d.severity ? ` Highest severity ${d.severity}.` : ''}${d.priority ? ` Priority ${d.priority}.` : ''}`),
+      h('p', null, `It held ${when ? n.replace(/,$/, '') : n}${when} and ${plural(Number(d.notes) || 0, 'note')}.${d.severity ? ` Highest severity ${d.severity}.` : ''}${d.priority ? ` Priority ${d.priority}.` : ''}`),
       h('p', null, `Opened ${day(d.created)}`.trim(), origin, '.'));
+  }
+  if (r.action === 'investigation.update' && 'fields' in d) {
+    const word = (v) => STATUS_WORDS[v]?.label.toLowerCase() || v;
+    const fields = String(d.fields).split(',');
+    const said = [
+      d.status ? `Now ${word(d.status)}${d.status_was ? `, was ${word(d.status_was)}` : ''}.` : '',
+      d.priority ? `Priority ${d.priority}${d.priority_was ? `, was ${d.priority_was}` : ''}.` : '',
+      fields.includes('title') ? 'Its title was changed; the trail does not keep titles.' : '',
+      fields.includes('none') ? 'Nothing changed.' : '',
+    ].filter(Boolean);
+    if (said.length) return h('div', { class: 'audit-change' }, h('p', null, said.join(' ')));
+  }
+  // The record names what was changed in an account, not to what.
+  if (r.action === 'account.update' && /^[a-z,]{1,60}$/.test(d.fields || '')) {
+    return h('div', { class: 'audit-change' }, h('p', null, `Changed: ${d.fields.split(',').join(', ')}. The trail does not say to what.`));
+  }
+  if (r.action === 'session.login_failed' && LOGIN_REASONS[d.reason]) {
+    return h('div', { class: 'audit-change' }, h('p', null, LOGIN_REASONS[d.reason], isAccountId(d.account) ? [' It belongs to ', h('a', { href: href('settings', 'accounts', d.account) }, 'this account'), '.'] : null));
   }
   if (r.action?.startsWith('role.') && ('name' in d || 'permissions' in d)) {
     const perms = typeof d.permissions === 'string' && d.permissions ? d.permissions.split(',') : [];
@@ -99,7 +129,7 @@ function recordRow(r) {
       h('summary', { class: 'arow__sum' },
         h('time', { class: 'arow__when', datetime: r.time }, formatClock(r.time)),
         h('span', { class: 'arow__what' }, h('strong', null, r.actor || 'someone'), ' ', known || h('code', null, r.action),
-          r.target && (!structured || r.action.startsWith('investigation.')) ? [' ', h('code', { class: 'arow__target' }, r.target)] : null),
+          r.target && (!structured || /^investigation\.|^session\.login_failed$|^account\.update$/.test(r.action)) ? [' ', h('code', { class: 'arow__target' }, r.target)] : null),
         r.outcome && r.outcome !== 'ok' ? badge(OUTCOME[r.outcome] || 'neutral', labelFor(r.outcome)) : null),
       h('div', { class: 'arow__more' }, state, kv([
         ['Record', String(r.seq)],

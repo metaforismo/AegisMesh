@@ -11,14 +11,14 @@
 import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
 import { formatCount, formatDateTime, formatMoment } from '../lib/format.js';
-import { normalizeDigestWindow, digestFigures, groupTechniques, digestLimits, digestMarkdown, digestCoverage } from '../lib/catalogs.js';
+import { normalizeDigestWindow, digestFigures, groupTechniques, digestLimits, digestMarkdown, digestCoverage, digestReadings } from '../lib/catalogs.js';
 import { capitalize } from '../lib/taxonomy.js';
 import { plural } from '../lib/insight.js';
 import { compareWords, digestGroups, groupFacts, visitBrief, visitorEvents, previousVisitorEvents } from '../lib/visit.js';
 import { coveredWhen, coverageNote, readVisitors, isPartial } from '../lib/coverage.js';
 import { sinceDay, reachesPast, unknownNote, memoryNotes } from '../lib/memory.js';
 import { digestSummary } from '../lib/summary.js';
-import { pageHead, segmented, sevChip, empty, sourceName, toast, SIGNAL_NO_SEVERITY } from '../ui/components.js';
+import { pageHead, segmented, sevChip, empty, sourceName, toast } from '../ui/components.js';
 import { downloadMenu } from '../ui/download-menu.js';
 import { openSummary } from '../ui/summary.js';
 import { trackGlyph, carryGlyph } from '../ui/track.js';
@@ -66,6 +66,17 @@ const row = (n, text, to, note) => {
   return h('li', null, to ? h('a', { class: 'change-row', href: to }, body) : h('span', { class: 'change-row' }, body));
 };
 
+// The visits that do not read as automated, each number its own list.
+const READ_AS = [['possibly_ai_agent', 'as a possible AI agent'], ['likely_human', 'as a person']];
+function otherReadings(d, w, linked) {
+  const r = digestReadings(d);
+  if (!r) return null;
+  const to = (k, text) => (linked ? h('a', { href: href('sessions', { window: w, reading: k }) }, text) : text);
+  const read = READ_AS.filter(([k]) => r[k] > 0);
+  const parts = [...read.map(([k, words], i) => to(k, `${formatCount(r[k])}${i ? '' : r[k] === 1 ? ' reads' : ' read'} ${words}`)), r.inconclusive > 0 ? to('inconclusive', `${formatCount(r.inconclusive)} ${r.inconclusive === 1 ? 'has' : 'have'} no clear reading`) : null].filter(Boolean);
+  return parts.length ? h('p', { class: 'note' }, 'Of the other visits, ', parts.map((x, i) => [i ? (i === parts.length - 1 ? ' and ' : ', ') : null, x]), '.') : null;
+}
+
 // What to pass on: planted things that came back first, then who came.
 function notable(d, w, comparable, linked, groups) {
   const rows = [];
@@ -75,11 +86,11 @@ function notable(d, w, comparable, linked, groups) {
   const from = isPartial(cover) ? coveredWhen(cover, '') : '';
   add(d.honeytoken_hits, 'event sent a planted credential back', 'events sent a planted credential back', href('honeytokens', { window: w }), from);
   add(d.agent_canary_hits, 'event followed a planted instruction', 'events followed a planted instruction', href('honeytokens', { window: w }), from);
-  add(d.sessions_consistent_with_automation, 'visit reads as automated', 'visits read as automated', href('sessions', { window: w }), [from, 'a reading, not a verdict'].filter(Boolean).join(', '));
+  add(digestReadings(d)?.likely_automated ?? d.sessions_consistent_with_automation, 'visit reads as automated', 'visits read as automated', digestReadings(d) ? href('sessions', { window: w, reading: 'likely_automated' }) : null, [from, 'a reading, not a verdict'].filter(Boolean).join(', '));
   const { seen: split = null, memory: mem = null } = groups || {};
   if (split?.known && reachesPast(mem, groups.period?.since)) add(split.first, `visitor came for the first time since ${sinceDay(mem.since)}`, `visitors came for the first time since ${sinceDay(mem.since)}`, href('sources', { window: w, seen: 'first_time' }), split.before ? `${formatCount(split.before)} had been here before` : '');
   else if (comparable) add(d.new_sources, `visitor not seen ${BEFORE[w]}`, `visitors not seen ${BEFORE[w]}`, href('sources', { window: w }), isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
-  return rows.length ? h('ul', { class: 'changes' }, rows) : h('p', { class: 'quiet' }, 'No planted credential or instruction came back, and nothing read as automated.');
+  return rows.length ? [h('ul', { class: 'changes' }, rows), otherReadings(d, w, linked)] : h('p', { class: 'quiet' }, 'No planted credential or instruction came back, and nothing read as automated.');
 }
 
 function groupSection(g, w) {
@@ -193,7 +204,7 @@ export default {
                   h(reads ? 'a' : 'span', { class: 'digest__rulelink', href: reads ? href('events', { rule: r.rule_id, since }) : null }, h('span', { class: 'digest__ruletitle' }, typeof r.title === 'string' && r.title ? capitalize(r.title) : 'Untitled rule'), h('code', null, r.rule_id)),
                   h('strong', { class: 'num' }, formatCount(r.events)),
                   h('span', { class: 'bar-list__track', 'aria-hidden': 'true' }, fill),
-                  h('span', { class: 'digest__sev' }, sevChip(r.severity, SIGNAL_NO_SEVERITY)));
+                  h('span', { class: 'digest__sev' }, sevChip(r.severity, { none: 'Signal' })));
               }))
               : h('p', { class: 'quiet' }, 'No rule fired.')),
             cover.comparable ? section('techniques', `Techniques not seen ${BEFORE[w]}`, techs.length

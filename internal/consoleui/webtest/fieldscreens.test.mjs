@@ -211,7 +211,7 @@ test('story: title, drawing and list say the same steps; the reading is hedged o
   const root = doc.createElement('div');
   await story.render(root, ctx({ attackSession: async () => DETAIL }, { params: { id: DETAIL.id } }));
   const h1 = one(root, (n) => n.tagName === 'h1');
-  assert.match(h1.textContent, / touched 2 decoys in 2\.8 s$/);
+  assert.match(h1.textContent, / touched 2 decoys in 2\.8\u00a0s$/, 'a number stays with its unit');
   assert.ok(all(h1, has('evidence')).length === 1);
   assertEvidence(root, 'onerror');
   assert.equal(all(root, has('visit__step')).length, 4);

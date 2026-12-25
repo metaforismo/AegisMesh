@@ -18,7 +18,7 @@ import { formatCount, formatDateTime, formatRelative } from '../lib/format.js';
 import {
   STATUS_FLOW, STATUS_WORDS, MAX_EVIDENCE, normalizeOrigin, workspaceFeatures, summaryOf, groupEvidence, mergeFeed,
   activityWords, assigneeOptions, eligibleAssignees, assigneeName, readCaseSeen, writeCaseSeen, isNews, evidenceTrack, nextSteps,
-  evidenceLedger, readDeletion, tallyText, detachAsks, ledgerText, EVIDENCE_STATES, EVIDENCE_REASONS, isArchived,
+  evidenceLedger, readDeletion, tallyText, caseTally, activityDetail, detachAsks, ledgerText, EVIDENCE_STATES, EVIDENCE_REASONS, isArchived,
 } from '../lib/workspace.js';
 import { basisWords, isMissingEndpoint, plural } from '../lib/insight.js';
 import { describeError } from '../lib/api.js';
@@ -82,10 +82,11 @@ const section = (id, title, aside, ...body) => h('section', { class: ['casesec',
 function visitView(v) {
   if (!v || typeof v !== 'object') return null;
   const r = readingOf({ actor: v.reading });
+  const reads = (r.mixed ? r.whole : r.phrase).replace(/^R/, 'r');
   const why = basisWords(v.reading);
   const who = v.visitor?.seen === 'before' && v.visitor.first_seen ? `Its visitor had been here before, first ${onDay(v.visitor.first_seen)}.${visitPlace(v.visitor) ? ` ${visitPlace(v.visitor)}.` : ''}` : v.visitor?.seen === 'first_time' ? `It was the first visit of this address that is remembered.${Number(v.visitor.visits) > 1 ? ' It has come back since.' : ''}` : '';
   return h('div', { class: 'casevisit' },
-    h('p', null, !v.reading ? 'How the visit reads was not worked out before its events were gone. ' : r.key === 'plain' ? 'The visit has no clear reading. ' : [h('strong', null, `The visit ${r.phrase.replace(/^R/, 'r')}${why ? `, because ${why}` : ''}. `), h('span', { class: 'muted' }, 'A reading, not a verdict. ')], who),
+    h('p', null, !v.reading ? 'How the visit reads was not worked out before its events were gone. ' : r.key === 'plain' ? 'The visit has no clear reading. ' : [h('strong', null, `${r.mixed ? 'The kind of client changed during the visit. Taken as one, it' : 'The visit'} ${reads}${why ? `, because ${why}` : ''}. `), h('span', { class: 'muted' }, 'A reading, not a verdict. ')], who),
     isSessionId(v.id) ? h('p', null, h('a', { href: href('sessions', v.id) }, 'Read the visit step by step')) : h('p', { class: 'note' }, 'Its steps can no longer be opened; a summary is remembered.'));
 }
 
@@ -152,7 +153,7 @@ export default {
     const nextSlot = h('div');
     const feedSlot = h('div');
     const evidenceCount = h('span', { class: 'note' });
-    const paintEvidenceCount = () => { evidenceCount.textContent = eventIds.length ? `${formatCount(eventIds.length)} of at most ${MAX_EVIDENCE} events` : ''; };
+    const paintEvidenceCount = () => { evidenceCount.textContent = eventIds.length ? `${formatCount(eventIds.length)} of at most ${MAX_EVIDENCE} events and signals` : ''; };
     paintEvidenceCount();
 
     const paintKnown = () => {
@@ -182,7 +183,7 @@ export default {
           openedNote(x.text) ? [h('p', { class: 'note-text' }, openedNote(x.text)), h('details', { class: 'fold' }, h('summary', null, 'As the server recorded it'), h('p', { class: 'note-text' }, x.text))] : h('p', { class: 'note-text' }, x.text));
       }
       return h('li', { class: ['feed__item', 'feed__item--activity'] },
-        h('p', { class: 'feed__line' }, h('bdi', null, x.actorName), ` ${activityWords(x.kind).verb}`, x.detail ? `: ${x.detail}` : null, h('span', { class: 'feed__when' }, timeEl(x.at, { relative: true })), flag));
+        h('p', { class: 'feed__line' }, h('bdi', null, x.actorName), ` ${activityWords(x.kind).verb}`, x.detail ? `: ${activityDetail(x.detail)}` : null, h('span', { class: 'feed__when' }, timeEl(x.at, { relative: true })), flag));
     };
     const paintFeed = () => {
       const feed = feedOf().reverse();
@@ -307,7 +308,7 @@ export default {
     function ledgerView(l) {
       if (!l?.total) return null;
       const troubled = ['altered', 'gone', 'indexed'].filter((k) => l.by[k].length);
-      if (!troubled.length) return h('p', { class: 'ledger' }, icon('lock', { size: 'sm' }), h('span', null, ledgerText(l, tallyText(inv.events, eventIds.length)), l.total === 1 ? ' It stays readable here when the console forgets older events.' : ' They stay readable here when the console forgets older ones.'));
+      if (!troubled.length) return h('p', { class: 'ledger' }, icon('lock', { size: 'sm' }), h('span', null, ledgerText(l, caseTally(inv, { total: eventIds.length })), l.total === 1 ? ' It stays readable here when the console forgets older events.' : ' They stay readable here when the console forgets older ones.'));
       const reasons = (list) => [...new Set(list.map((e) => e.reason).filter(Boolean))].map((r) => EVIDENCE_REASONS[r]);
       let retry = null;
       if (l.retry.length && canWrite) {
@@ -323,12 +324,12 @@ export default {
             return;
           }
           const now = evidenceLedger(inv)?.by.kept.length || 0;
-          toast(now > before ? 'ok' : 'error', now > before ? `${plural(now - before, 'more event')} kept with this case.` : 'No more copies could be kept. The reason has not changed.');
+          toast(now > before ? 'ok' : 'error', now > before ? `${now - before} more kept with this case.` : 'No more copies could be kept. The reason has not changed.');
         });
       }
       return h('div', { class: ['ledger', 'ledger--list'] }, h('p', null, h('strong', null, ledgerText(l))),
         h('dl', { class: 'ledger__states' }, troubled.map((k) => [
-          h('dt', null, `${plural(l.by[k].length, 'event')} ${EVIDENCE_STATES[k].short}`),
+          h('dt', null, `${tallyText((Array.isArray(inv.events) ? inv.events : []).filter((e) => l.by[k].some((x) => x.id === e.id)), l.by[k].length)} ${EVIDENCE_STATES[k].short}`),
           h('dd', null, EVIDENCE_STATES[k].text, reasons(l.by[k]).length ? ` Why: ${reasons(l.by[k]).join('; ')}.` : '',
             k === 'gone' ? ` ${l.by.gone.every((e) => e.searched) ? 'The stored evidence was searched when the console started, and it is not there.' : 'It may still be in the stored evidence: aegismesh inspect can look.'}` : '')])),
         retry);
@@ -526,21 +527,27 @@ export default {
       }
       const ledger = evidenceLedger(now);
       const kept = check?.kept ?? ledger?.by.kept.length ?? 0;
+      // The copies in the server's own split when that is what is kept.
+      const copies = check?.events != null && check.signals != null && check.events + check.signals === kept
+        ? caseTally({ visitor_events: check.events, tool_signals: check.signals }, { total: kept })
+        : tallyText((Array.isArray(now.events) ? now.events : []).filter((e) => ledger?.by.kept.some((x) => x.id === e.id)), kept);
       const alone = ledger ? ledger.by.altered.length : 0;
+      // As it reads on the page, which is how it will be typed.
+      const named = String(now.title || state.title || '').replace(/\s+/g, ' ').trim() || 'delete';
       const done = await confirmAction({
         title: 'Delete this case for good?',
-        consequence: `Nobody can bring it back. ${[kept ? `The copies of ${plural(kept, 'event')} kept with it` : '', notesKept() ? plural(notesKept(), 'note') : ''].filter(Boolean).join(' and ') || 'Its record'} will be destroyed.`,
+        consequence: `Nobody can bring it back. ${[kept ? `The copies of ${copies} kept with it` : '', notesKept() ? plural(notesKept(), 'note') : ''].filter(Boolean).join(' and ') || 'Its record'} will be destroyed.`,
         details: check ? (check.grave ? banner('danger', 'Not all of it exists elsewhere', check.note, check.asOf ? ` Checked ${formatDateTime(check.asOf)}.` : '') : check.note ? h('p', { class: 'note' }, check.note, check.asOf ? ` Checked ${formatDateTime(check.asOf)}.` : '') : null)
           : unchecked ? banner('danger', 'It was not checked whether other copies exist', `${unchecked} Treat the copies in this case as the only ones, or close this and try again.`)
             : kept || alone ? h('p', { class: 'note' }, 'Events that are still in the stored evidence stay there. An event whose only copy is in this case is lost.') : null,
-        targetLabel: 'Case', target: state.title, typed: 'delete', confirmLabel: 'Delete for good',
+        targetLabel: 'Case', target: named, typed: named, confirmLabel: 'Delete for good',
         onConfirm: () => ctx.api.deleteInvestigation(id),
         refuse: (err) => (err?.reason === 'not_archived' ? 'Someone restored it in the meantime. Archive it again to delete it.' : ''),
         refusal: { what: 'deleting this case' },
       });
       if (!done) return;
       const gone = done.released || {};
-      toast('ok', `Case deleted, with ${plural(Number(gone.kept_events) || 0, 'kept event')} and ${plural(Number(gone.notes) || 0, 'note')}.`);
+      toast('ok', `Case deleted, with ${Number(gone.kept_events) === kept && kept ? `its copies of ${copies}` : plural(Number(gone.kept_events) || 0, 'kept copy', 'kept copies')} and ${plural(Number(gone.notes) || 0, 'note')}.`);
       ctx.navigate(href('investigations', { archived: '1' }));
     }
     const summaryBtn = act('Short summary', archived ? '' : 'btn--primary', () => openSummary({

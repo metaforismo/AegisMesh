@@ -103,7 +103,7 @@ test('what changed: from the digest and campaigns, else from the overview; zeros
 test('story title: decoys touched, not the correlation engine; "at least" when the list was cut', () => {
   const t = (sensor, classification = 'interaction') => ({ sensor, classification });
   const d = { source: 'evil‮txt', event_count: 9, duration_ms: 8500, sensors: ['a', 'b', 'correlate'], sensor_kinds: ['correlation', 'http'], timeline: [t('a'), t('b'), t('correlate', 'correlation_signal')] };
-  assert.equal(joined(V.storyAnswer(d).slice(1)), ' touched 2 decoys in 8.5 s');
+  assert.equal(joined(V.storyAnswer(d).slice(1)), ' touched 2 decoys in 8.5\u00a0s');
   assert.equal(V.storyAnswer(d)[0].t, 'ev');
   assert.ok(bidiRuns(V.storyAnswer(d)[0].v).some((r) => r.control === 'RLO'), 'the source is passed on untouched for the evidence renderer');
   assert.match(joined(V.storyAnswer({ ...d, sensors_truncated: true }).slice(1)), /touched at least 2 decoys/);

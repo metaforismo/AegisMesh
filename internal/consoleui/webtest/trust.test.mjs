@@ -55,11 +55,11 @@ test('groups: the whole window counts, with how many can still be opened and how
 const PLAN = {
   limits: { events_per_file: 16384, bytes_per_file: 67108864 },
   events: { total: 973, visitor_events: 706, tool_signals: 267, period: { ...PERIOD }, files: [{ format: 'cef', bytes: 408321, fits: true, reason: '' }, { format: 'ecs', bytes: 9e7, fits: false, reason: 'too_large' }] },
-  addresses: { source_keys: 77, included: 75, not_global: 1, not_an_address: 1, not_global_reasons: { loopback: 1 }, from_memory: 20, undecided: 2, period: { complete: true }, files: [{ format: 'txt', bytes: 1527, fits: true, reason: '' }] },
+  addresses: { source_keys: 77, included: 75, not_global: 1, not_an_address: 1, not_global_reasons: { loopback: 1 }, from_memory: 20, only_remembered: 12, partly_remembered: 8, undecided: 2, period: { complete: true }, files: [{ format: 'txt', bytes: 1527, fits: true, reason: '' }] },
 };
 test('files: what one holds, what is left out and why a format is refused, before the click', async () => {
   const p = readPlan(PLAN);
-  assert.match(addressPlan(p), /^75 addresses\. 20 of them are known only as remembered visitors\. Left out: 1 of this machine, 1 source without an IP address\. 2 more could not be judged/);
+  assert.match(addressPlan(p), /^75 addresses\. 12 of them can no longer be opened here: only a summary is remembered\. Left out: 1 of this machine, 1 source without an IP address\. 2 more could not be judged/);
   assert.match(eventPlan(p), /^706 events from visitors and 267 signals AegisMesh wrote about them\. Events before a date may be missing\.$/);
   assert.match(whyNot(p.events.files.get('ecs'), p), /16,384 events/);
   const asked = [];
@@ -207,7 +207,7 @@ test('audit: the server’s words, also for an attempt; a deleted case leads bac
     rec(1, { action: 'future.thing', label: '' }),
   ], next_cursor: '' }) }));
   assert.match(root.textContent, /ada tried without success to delete a case for good/);
-  assert.match(root.textContent, /It held 16 events .*and 1 note\. Highest severity critical\. Priority medium\./);
+  assert.match(root.textContent, /It held 16 events, signals included, all .*, and 1 note\. Highest severity critical\. Priority medium\./);
   assert.ok(hrefs(root).includes(`#/sessions/${sid(7)}`));
   assert.match(root.textContent, /future\.thing/);
 });

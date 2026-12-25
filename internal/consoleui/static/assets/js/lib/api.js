@@ -38,12 +38,14 @@ async function toApiError(res) {
   let code = codeForStatus(res.status);
   let message = '';
   let reason = '';
+  let notSeenSince = '';
   try {
     const body = await res.json();
     if (body && typeof body.error === 'object' && body.error) {
       if (KNOWN_CODES.has(body.error.code)) code = body.error.code;
       else if (typeof body.error.code === 'string' && REASON.test(body.error.code)) reason = body.error.code;
       if (typeof body.error.reason === 'string' && REASON.test(body.error.reason)) reason = body.error.reason;
+      if (typeof body.not_seen_since === 'string' && Number.isFinite(Date.parse(body.not_seen_since))) notSeenSince = body.not_seen_since;
       if (typeof body.error.message === 'string') message = body.error.message.slice(0, MAX_ERROR_MESSAGE);
     }
   } catch {
@@ -51,6 +53,8 @@ async function toApiError(res) {
   }
   const err = new ApiError(res.status, code, message || `Request failed (${res.status})`);
   err.reason = reason;
+  // An address the memory would know had it come after this moment.
+  err.notSeenSince = notSeenSince;
   const ra = Number(res.headers?.get?.('Retry-After'));
   if (Number.isFinite(ra) && ra > 0) err._retryAfter = ra;
   return err;
@@ -136,11 +140,26 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
     }
   }
 
+  // Why a live stream did not open. An EventSource cannot say, so the same
+  // address is asked once and let go as soon as it answers.
+  async function whyNoStream(url) {
+    const stop = new AbortController();
+    try {
+      const res = await fetchImpl(url, { headers: { Accept: 'text/event-stream' }, credentials: 'same-origin', cache: 'no-store', signal: stop.signal });
+      if (res.ok) return { status: res.status };
+      const err = await toApiError(res);
+      return { status: res.status, mine: /^you already have/.test(err.message), limit: Number(/ (\d{1,4}) [a-z ]*streams /.exec(err.message)?.[1]) || 0 };
+    } finally {
+      stop.abort();
+    }
+  }
+
   const seg = encodeSegment;
   const get = (path, query, opts) => request('GET', path, { query, ...opts });
 
   return {
     request,
+    whyNoStream,
     hasCsrf: () => csrf !== null,
     forgetSession() {
       csrf = null;
@@ -335,7 +354,7 @@ export function describeError(err) {
   if (!(err instanceof ApiError)) return { title: 'Something went wrong', detail: String(err?.message ?? err) };
   switch (err.code) {
     case 'unauthenticated': return { title: 'Session ended', detail: 'Sign in again to continue.' };
-    case 'forbidden': return { title: 'Not permitted', detail: 'Your role does not grant access to this. Ask an admin if you need it.' };
+    case 'forbidden': return { title: 'Not permitted', detail: 'It needs a permission your role does not have. Whoever manages the accounts here can give it.' };
     case 'not_found': return { title: 'Not found', detail: 'It may have aged out of the in-memory index. Older evidence stays on disk; the aegismesh inspect command reads it.' };
     case 'rate_limited': return { title: 'Too many attempts', detail: err.retryAfter ? `Wait ${err.retryAfter}s and try again.` : 'Wait a moment and try again.' };
     case 'too_many_requests': return { title: 'Too much at once', detail: waitDetail(err) };

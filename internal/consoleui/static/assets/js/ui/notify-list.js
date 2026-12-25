@@ -5,7 +5,7 @@
 import { h } from '../lib/dom.js';
 import { KIND_META, groupByDay } from '../lib/notify.js';
 import { formatCount, formatMoment } from '../lib/format.js';
-import { sevChip, timeEl } from './components.js';
+import { badge, sevChip, timeEl } from './components.js';
 import { icon } from './icons.js';
 
 // The kind's glyph beside its word: a shape, never colour alone.
@@ -43,7 +43,7 @@ export function notificationRow(it, { onOpen, onRead, now, hrefOf = (x) => x.hre
       title,
       it.summary ? h('p', { class: 'notify-item__summary' }, it.summary) : null,
       h('p', { class: 'notify-item__meta' },
-        sevChip(it.severity),
+        it.passed ? badge('ok', 'Has passed') : sevChip(it.severity),
         it.last_at || it.created_at ? timeEl(it.last_at || it.created_at, { relative: true, now }) : null,
         it.group_count > 1 && !it.events ? h('span', { class: 'notify-item__count', title: 'Repeats are counted here rather than listed again' }, `${formatCount(it.group_count)} times${it.last_at && it.last_at !== it.created_at ? ` since ${formatMoment(it.created_at, now)}` : ''}`) : null)),
     mark);
