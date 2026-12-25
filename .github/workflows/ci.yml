@@ -61,15 +61,16 @@ jobs:
           node --test 'internal/consoleui/webtest/*.test.mjs'
 
   # Under the race detector this one package takes longer than the ten minutes
-  # Go allows a package, so its tests are dealt out over three jobs.
+  # Go allows a package, so its tests are dealt out over four jobs. Every part
+  # makes the large history once, so more parts save less and less.
   console-race:
-    name: console tests (-race) ${{ matrix.part }}/3
+    name: console tests (-race) ${{ matrix.part }}/4
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,7 +81,7 @@ jobs:
           go-version-file: go.mod
 
       - name: console tests (-race)
-        run: scripts/test-shard.sh ./internal/console ${{ matrix.part }} 3
+        run: scripts/test-shard.sh ./internal/console ${{ matrix.part }} 4
 
   fuzz-smoke:
     name: fuzz seeds (bounded)

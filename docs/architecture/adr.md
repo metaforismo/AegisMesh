@@ -1916,3 +1916,52 @@ reads the stored files directly, but not more than the same 16,384 events. The r
 of the visit in the list of cases. Detaching still uses the narrower
 search of ADR-0029, which can ask for `investigations.delete` where a copy exists but was
 stored long after its event, as in the seeded demo.
+
+## ADR-0033 — files and figures that other people's tools can use
+
+Status: accepted (2026-12-25)
+
+**Context.** A third operator would now use the address lists in a firewall process, and
+found places where two views still said different things: a rule that was critical in the
+inbox and severity 0 in the SIEM, 314 automated visits in the digest and 244 in the
+filter, a file described as every event of the visitors that held only their matching
+visits, and one visit made by two clients under one reading.
+
+**Decision — a severity belongs to the rule.** Correlation signals had none in the
+catalogue, on the ground that a signal is a conclusion and not a finding. The inbox gave them one of
+its own. The catalogue has it now, next to the rule, and nothing else decides it. A
+severity says how much attention the pattern deserves, not that an incident happened.
+Remembered visits are raised to the catalogue when the memory is read; its files keep
+what they have.
+
+**Decision — two scopes, both named.** The matching visits stay what a filtered file holds, so
+nobody's file grows without a change on their side. The whole of what those visitors did
+in the window is offered beside it.
+
+**Decision — a change of client is a fact, a second visitor would be a guess.** One address
+can be two people, or one person with two tools. A visit is never divided on that ground.
+The parts are listed with their own pace, and with a reading where there are enough
+interactions for one. The rules of the overall reading and its code are the same,
+so the analysis version did not change and stored readings stay valid. A remembered
+visit does not say that it was mixed: its parts were not kept.
+
+**Decision — containing is not belonging.** A campaign is defined by how visits begin.
+A visit that makes those steps later on is not made a member, which would change every count.
+It says that it contains them.
+
+**Decision — a failed sign-in is explained to the administrator only.** The audit trail has
+the reason and the ids of key and account. The caller gets one answer for every key
+that does not work, or a finder of an old key would learn that it was real. All stored
+keys are compared in constant time, as for a sign-in.
+
+**Decision — revoking says what is left, and does nothing more.** Ending all keys of a person is what
+disabling the account is for; a revoked key that took others with it would surprise people
+who replace a key.
+
+**Not done.** An end date for accounts: it needs a new version of the accounts file, a rule
+for the last administrator whose account ends, an end for running sessions and streams,
+and a screen. Until then a key's life is the end date, and an account is disabled by hand.
+Names of address files say nothing about completeness; headers and the files do.
+
+**Consequences.** Existing SIEM rules on severity will see signals; the changelog lists the
+values. A plan now reads each event once for all formats, so it takes under 1 s for a week.

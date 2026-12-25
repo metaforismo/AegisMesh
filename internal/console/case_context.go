@@ -18,12 +18,16 @@ import (
 // store it: the note a case opens with has the reading of that moment.
 type CaseVisit struct {
 	// ID opens the visit, or is null when only the memory still knows it.
-	ID          *string `json:"id"`
-	Source      string  `json:"source"`
-	FirstSeen   string  `json:"first_seen"`
-	LastSeen    string  `json:"last_seen"`
-	EventCount  int     `json:"event_count"`
-	MaxSeverity string  `json:"max_severity"`
+	ID         *string `json:"id"`
+	Source     string  `json:"source"`
+	FirstSeen  string  `json:"first_seen"`
+	LastSeen   string  `json:"last_seen"`
+	EventCount int     `json:"event_count"`
+	// VisitorEvents and ToolSignals split EventCount, or are null for a visit
+	// that is only remembered.
+	VisitorEvents *int   `json:"visitor_events"`
+	ToolSignals   *int   `json:"tool_signals"`
+	MaxSeverity   string `json:"max_severity"`
 	// Reading is null when the visit was never read. From the memory it has
 	// neither summary nor basis.
 	Reading     *evidenceview.Reading `json:"reading"`
@@ -75,8 +79,10 @@ func (s *Server) caseVisit(investigation investigations.Investigation, evidence 
 	now := s.now()
 	sessions := s.analysis().Sessions()
 	live := func(session *evidenceview.Session) *CaseVisit {
-		brief := session.Brief()
+		brief, signals := session.Brief(), evidenceview.Signals(session.Events)
+		done := session.EventCount - signals
 		return &CaseVisit{ID: &session.ID, Source: session.Source, FirstSeen: session.FirstSeen, LastSeen: session.LastSeen, EventCount: session.EventCount,
+			VisitorEvents: &done, ToolSignals: &signals,
 			MaxSeverity: session.MaxSeverity, Reading: &brief.Actor, FiguresFrom: figuresIndex, Visitor: s.placeOf(session, now)}
 	}
 	if origin := investigation.Origin; origin != nil {
@@ -118,17 +124,46 @@ func (s *Server) caseVisit(investigation investigations.Investigation, evidence 
 	return nil
 }
 
-// caseSources remembers which addresses the events of each case came from. A
-// case is read again only after it changed, because the copies of evidence are
-// verified on every read.
-type caseSources struct {
+// caseFacts remembers what the events of each case say. A case is read again
+// only after it changed, because the copies of evidence are verified on every
+// read.
+type caseFacts struct {
 	mu    sync.Mutex
-	cases map[string]caseAddresses
+	cases map[string]factsOfCase
 }
 
-type caseAddresses struct {
-	updated string
-	events  map[string]int // by source
+type factsOfCase struct {
+	updated                    string
+	bySource                   map[string]int
+	visitorEvents, toolSignals int
+	severity                   string
+}
+
+// factsOf reads one case unless it is known as it is now. The caller holds the
+// lock. It is false for a case that was deleted a moment ago.
+func (s *Server) factsOf(id, updated string) (factsOfCase, bool) {
+	known, ok := s.caseFacts.cases[id]
+	if ok && known.updated == updated {
+		return known, true
+	}
+	_, evidence, err := s.cases.Detail(id, false)
+	if err != nil {
+		delete(s.caseFacts.cases, id)
+		return factsOfCase{}, false
+	}
+	summary := summarizeCase(evidence)
+	known = factsOfCase{updated: updated, bySource: map[string]int{}, visitorEvents: summary.VisitorEvents, toolSignals: summary.ToolSignals, severity: summary.MaxSeverity}
+	for _, e := range evidence.Summaries {
+		if e.Source != "" {
+			known.bySource[e.Source]++
+		}
+	}
+	// Deleted cases stay until there are more entries than there can be cases.
+	if s.caseFacts.cases == nil || len(s.caseFacts.cases) >= investigations.MaxInvestigations+investigations.MaxArchived {
+		s.caseFacts.cases = map[string]factsOfCase{}
+	}
+	s.caseFacts.cases[id] = known
+	return known, true
 }
 
 // sourceCases lists the investigations, neither closed nor archived, that hold
@@ -143,33 +178,21 @@ func (s *Server) sourceCases(sources []string, credentials caller) *map[string][
 		wanted[source] = true
 	}
 	out := map[string][]VisitCase{}
-	s.caseSources.mu.Lock()
-	defer s.caseSources.mu.Unlock()
-	current := map[string]caseAddresses{}
+	s.caseFacts.mu.Lock()
+	defer s.caseFacts.mu.Unlock()
 	for _, item := range s.cases.List("") {
 		if item.Status == "closed" {
 			continue
 		}
-		known, ok := s.caseSources.cases[item.ID]
-		if !ok || known.updated != item.UpdatedAt {
-			_, evidence, err := s.cases.Detail(item.ID, false)
-			if err != nil {
-				continue // deleted a moment ago
-			}
-			known = caseAddresses{updated: item.UpdatedAt, events: map[string]int{}}
-			for _, e := range evidence.Summaries {
-				if e.Source != "" {
-					known.events[e.Source]++
-				}
-			}
+		known, ok := s.factsOf(item.ID, item.UpdatedAt)
+		if !ok {
+			continue
 		}
-		current[item.ID] = known
-		for source, events := range known.events {
+		for source, events := range known.bySource {
 			if wanted[source] {
 				out[source] = append(out[source], VisitCase{ID: item.ID, Title: item.Title, Status: item.Status, Events: events})
 			}
 		}
 	}
-	s.caseSources.cases = current
 	return &out
 }

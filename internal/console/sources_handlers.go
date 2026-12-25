@@ -13,6 +13,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
+	"github.com/metaforismo/aegismesh/internal/peeraddr"
 )
 
 // sourceCursor continues a list after the last source shown. It carries that
@@ -193,6 +194,26 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, credentials cal
 	})
 }
 
+// neverSeen answers for an address nothing is known of. Where the visitor memory
+// is complete it can say since when the address did not come; without one the
+// events may simply be gone.
+func (s *Server) neverSeen(w http.ResponseWriter, source string) {
+	body := struct {
+		Error map[string]string `json:"error"`
+		// NotSeenSince: no stored event of this address is later than this. Null
+		// when that cannot be said.
+		NotSeenSince *string `json:"not_seen_since"`
+	}{Error: map[string]string{"code": "not_found", "message": "source is neither indexed nor remembered; it may have come before what is kept"}}
+	since, _, ok := s.memory.Reach(s.now())
+	// The memory knows an address by one spelling, so another one proves nothing.
+	if addr, valid := peeraddr.Parse(source); ok && valid && addr.String() == source {
+		at := evidenceview.Stamp(since)
+		body.NotSeenSince = &at
+		body.Error["message"] = "this address was not seen since " + since.Format("2006-01-02 15:04") + " UTC; every address that came after that is remembered"
+	}
+	send(w, 404, body)
+}
+
 func (s *Server) source(w http.ResponseWriter, r *http.Request, credentials caller) {
 	source := r.PathValue("source")
 	if len(source) == 0 || len(source) > 255 {
@@ -223,7 +244,7 @@ func (s *Server) source(w http.ResponseWriter, r *http.Request, credentials call
 	memory := s.sourceMemory(source)
 	if summary == nil {
 		if memory == nil {
-			fail(w, 404, "not_found", "source is neither indexed nor remembered")
+			s.neverSeen(w, source)
 			return
 		}
 		remembered := asSummary(memory.Source)

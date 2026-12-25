@@ -195,7 +195,7 @@ func TestNotificationPermissionsAndAccountSecurity(t *testing.T) {
 		token: "synthetic-admin", body: `{"role":"viewer"}`}), 200)
 	second := createKey(t, h, "synthetic-admin", account.ID)
 	requireStatus(t, h.request(t, apiRequest{method: "DELETE", path: "/api/v1/admin/accounts/" + account.ID + "/keys/" + second.Key.ID,
-		token: "synthetic-admin"}), 204)
+		token: "synthetic-admin"}), 200)
 	titles := []string{}
 	for _, item := range inbox(t, h, token, "?kind=account_security").Items {
 		titles = append(titles, item.Title)
@@ -433,7 +433,7 @@ func TestNotificationStreamDeliveryAndClosure(t *testing.T) {
 	}](t, h.request(t, apiRequest{method: "GET", path: "/api/v1/admin/accounts/" + account.ID, token: "synthetic-admin"}))
 	for _, key := range keys.Keys {
 		requireStatus(t, h.request(t, apiRequest{method: "DELETE", path: "/api/v1/admin/accounts/" + account.ID + "/keys/" + key.ID,
-			token: "synthetic-admin"}), 204)
+			token: "synthetic-admin"}), 200)
 	}
 	select {
 	case <-closed:

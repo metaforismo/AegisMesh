@@ -67,6 +67,11 @@ type Session struct {
 	Automation     Automation                     `json:"automation"`
 	// CampaignID references the campaign this session joined, or null.
 	CampaignID *string `json:"campaign_id"`
+	// ContainedCampaigns are campaigns the visit is no member of although it
+	// made their steps later on.
+	ContainedCampaigns []ContainedCampaign `json:"contained_campaigns"`
+	// ClientChanges counts how often the claimed client changed in the visit.
+	ClientChanges int `json:"client_changes"`
 	// Actor is a hedged behavioural assessment with every evaluated signal.
 	Actor  Actor                   `json:"actor"`
 	Events []evidenceindex.Summary `json:"-"`
@@ -75,6 +80,7 @@ type Session struct {
 	stepsTruncated bool
 	stages         []string // of every interaction, past MaxShapeSteps too
 	client         string
+	marks          []mark // every step, past MaxShapeSteps too
 }
 
 // TimelineEvent carries safe display metadata and an origin for fleet collisions.
@@ -106,6 +112,10 @@ type Phase struct {
 // Detail adds the oldest TimelineLimit events and their contiguous stage runs.
 type Detail struct {
 	Session
+	// Parts are the stretches between changes of client: empty when it never
+	// changed, and the first MaxVisitParts when PartsTruncated.
+	Parts             []VisitPart     `json:"parts"`
+	PartsTruncated    bool            `json:"parts_truncated"`
 	Timeline          []TimelineEvent `json:"timeline"`
 	Phases            []Phase         `json:"phases"`
 	TimelineTruncated bool            `json:"timeline_truncated"`
@@ -254,6 +264,8 @@ func summarize(tenant string, events []evidenceindex.Summary) Session {
 	s.Automation = automation(items, rules)
 	s.steps, s.stepsTruncated = collapse(items)
 	s.client = singleClient(items)
+	s.ClientChanges = clientChanges(items)
+	s.marks = marksOf(events, items)
 	stages, clients := map[string]bool{}, map[string]bool{}
 	for _, item := range items {
 		stages[item.stage] = true
@@ -346,6 +358,7 @@ func automation(items []interaction, rules map[string]bool) Automation {
 // SessionDetail segments the capped timeline using rule/kind stage precedence.
 func SessionDetail(s Session) Detail {
 	d := Detail{Session: s, Timeline: []TimelineEvent{}, Phases: []Phase{}, TimelineTruncated: len(s.Events) > TimelineLimit}
+	d.Parts, d.PartsTruncated = s.parts()
 	previous := time.Time{}
 	for _, e := range s.Events[:min(len(s.Events), TimelineLimit)] {
 		node := "local"

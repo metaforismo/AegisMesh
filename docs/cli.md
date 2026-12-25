@@ -211,16 +211,15 @@ history requires matching `--identity FILE` values under the same rules as
 
 List and explain every rule the binaries can emit — detection findings and
 correlation signals — from one catalog derived from the owning engine
-registries. Deterministic order; `--json` emits stable keys (signals carry
-no severity). Read-only: nothing is loaded, contacted, or evaluated.
+registries. Deterministic order; `--json` emits stable keys, with a severity
+for every rule, signals included. Read-only: nothing is loaded, contacted, or evaluated.
 
 `rules list` prints an `ID FAMILY CLASS SEV SUMMARY` table; `--family`
 filters with exact validation.
 
-`rules explain PI-001` prints `ID`, `FAMILY`, `CLASS`, `SEVERITY` (`-` for
-signals), and `SUMMARY`. With `--json` it emits the catalog entry object
-with the severity key omitted for signals. `--json` is accepted before or
-after the rule id: both `rules explain COR-001 --json` and
+`rules explain PI-001` prints `ID`, `FAMILY`, `CLASS`, `SEVERITY`,
+and `SUMMARY`. With `--json` it emits the catalog entry object. `--json` is
+accepted before or after the rule id: both `rules explain COR-001 --json` and
 `rules explain --json COR-001` are identical.
 
 Unknown ids fail with deterministic, fuzz-free suggestions: a case-only

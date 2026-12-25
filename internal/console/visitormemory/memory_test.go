@@ -955,3 +955,28 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// A memory written before correlation signals had a severity says none for
+// them. What is stored is corrected by the rules stored with it.
+func TestOldSeveritiesFollowTheCatalog(t *testing.T) {
+	n := newNode(t)
+	n.append(probe(t, 1, start, "192.0.2.1", "/a"))
+	n.memory.mu.Lock()
+	s := n.memory.mutable(n.memory.sources["192.0.2.1"])
+	s.Rules, s.Severity = []string{"COR-005", "COR-008"}, 0
+	s.Visits[0].Rules, s.Visits[0].Severity = 1, 0
+	s.Older = &older{Visits: 1, FirstEnd: s.First, End: s.First, Folds: []fold{{Campaign: "0123456789ab", Steps: 3, Start: s.First, End: s.First, Visits: 1, Events: 1, Rules: 2}}}
+	old := *s.clone(0)
+	n.memory.mu.Unlock()
+	body, err := json.Marshal(shard{Schema: Schema, Part: shardOf(old.Key), Sources: []*source{&old}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := decodeShard(body, shardOf(old.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read[0]; severity[got.Severity] != "critical" || severity[got.Visits[0].Severity] != "low" || severity[got.Older.Folds[0].Severity] != "critical" || !got.valid() {
+		t.Fatalf("%+v %+v", got, got.Older)
+	}
+}

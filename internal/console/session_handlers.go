@@ -1,6 +1,7 @@
 package console
 
 import (
+	"crypto/sha256"
 	"net/http"
 
 	"github.com/metaforismo/aegismesh/internal/console/auth"
@@ -13,7 +14,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ caller) {
 	}
 	if !s.auth.AllowLogin(remote(r)) {
 		s.failures.Inc()
-		if s.record(r, auth.Principal{}, "session.login_failed", "", "denied") != nil {
+		if s.recordDetail(r, auth.Principal{}, "session.login_failed", "", "denied", "reason=too_many_attempts") != nil {
 			fail(w, 503, "unavailable", "audit trail is unavailable")
 			return
 		}
@@ -40,7 +41,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, _ caller) {
 	principal, expiry, ok := s.auth.AuthenticateUntil(body.Token)
 	if !ok {
 		s.failures.Inc()
-		if s.record(r, auth.Principal{}, "session.login_failed", "", "denied") != nil {
+		// The trail names the key that was tried; the answer never tells a known
+		// key from an unknown one.
+		reason, account, key := s.accounts.Refusal(sha256.Sum256([]byte(body.Token)))
+		detail := "reason=" + reason
+		if account != "" {
+			detail += " account=" + account
+		}
+		if s.recordDetail(r, auth.Principal{}, "session.login_failed", key, "denied", detail) != nil {
 			fail(w, 503, "unavailable", "audit trail is unavailable")
 			return
 		}

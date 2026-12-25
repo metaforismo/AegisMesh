@@ -70,21 +70,24 @@ func TestCatalogCoversBothRegistriesExactly(t *testing.T) {
 	}
 }
 
-func TestSeverityInvariantPerClass(t *testing.T) {
+// TestEveryRuleHasOneSeverity: signals had none, so COR-008 left for a SIEM
+// with severity 0 while the inbox called it critical.
+func TestEveryRuleHasOneSeverity(t *testing.T) {
+	signals := map[string]string{
+		"COR-001": "high", "COR-002": "low", "COR-003": "medium", "COR-004": "low",
+		"COR-005": "low", "COR-006": "low", "COR-007": "medium", "COR-008": "critical",
+	}
 	for _, e := range All() {
-		switch e.Class {
-		case ClassFinding:
-			switch e.Severity {
-			case "info", "low", "medium", "high", "critical":
-			default:
-				t.Fatalf("finding %s has invalid severity %q", e.ID, e.Severity)
-			}
-		case ClassSignal:
-			if e.Severity != "" {
-				t.Fatalf("signal %s must carry no severity, has %q", e.ID, e.Severity)
-			}
+		switch e.Severity {
+		case "info", "low", "medium", "high", "critical":
 		default:
+			t.Errorf("%s has severity %q", e.ID, e.Severity)
+		}
+		if e.Class != ClassFinding && e.Class != ClassSignal {
 			t.Fatalf("entry %s unknown class %q", e.ID, e.Class)
+		}
+		if want, ok := signals[e.ID]; ok != (e.Class == ClassSignal) || ok && e.Severity != want {
+			t.Errorf("%s has severity %q, want %q", e.ID, e.Severity, want)
 		}
 		if e.Summary == "" {
 			t.Fatalf("entry %s has empty summary", e.ID)
@@ -136,9 +139,8 @@ func TestEntryJSONShapeIsStable(t *testing.T) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	delete(wantKeys, "severity") // omitempty: signals marshal without it
 	if len(m) != len(wantKeys) || !reflect.DeepEqual(keySet(m), wantKeys) {
-		t.Fatalf("signal entry keys drifted (severity must be omitted): %v", m)
+		t.Fatalf("signal entry keys drifted: %v", m)
 	}
 }
 

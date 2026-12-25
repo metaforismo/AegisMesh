@@ -15,11 +15,17 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/notifications"
 	"github.com/metaforismo/aegismesh/internal/console/permission"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
+	"github.com/metaforismo/aegismesh/internal/evidenceview"
 )
 
 // caseSummary is computed from the attached events that can still be read, kept
 // or indexed; it is never persisted.
 type caseSummary struct {
+	// VisitorEvents and ToolSignals split the events that can be read into what
+	// visitors did and what AegisMesh concluded from it.
+	VisitorEvents int `json:"visitor_events"`
+	ToolSignals   int `json:"tool_signals"`
+
 	Sources     int      `json:"sources"`
 	Sensors     []string `json:"sensors"`
 	FirstSeen   *string  `json:"first_seen"`
@@ -54,8 +60,12 @@ type investigationDetail struct {
 
 type investigationItem struct {
 	investigations.Investigation
-	EventCount  int    `json:"event_count"`
-	MaxSeverity string `json:"max_severity"`
+	EventCount int `json:"event_count"`
+	// VisitorEvents and ToolSignals split EventCount; what they leave could not
+	// be read when the case was last looked at.
+	VisitorEvents int    `json:"visitor_events"`
+	ToolSignals   int    `json:"tool_signals"`
+	MaxSeverity   string `json:"max_severity"`
 	// From the case record; a listing does not open and verify the copies.
 	KeptEvents        int `json:"kept_events"`
 	IndexedOnlyEvents int `json:"indexed_only_events"`
@@ -67,6 +77,8 @@ func summarizeCase(evidence investigations.Evidence) caseSummary {
 	out := caseSummary{Sensors: []string{}, RuleIDs: []string{},
 		IndexedEvents: counts.InIndex, MissingEvents: evidence.Unavailable(),
 		KeptEvents: counts.Kept, IndexedOnlyEvents: counts.Indexed, GoneEvents: counts.Gone, AlteredEvents: counts.Altered}
+	out.ToolSignals = evidenceview.Signals(events)
+	out.VisitorEvents = len(events) - out.ToolSignals
 	sources, sensors, rules := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range events {
 		if e.Source != "" {
@@ -151,6 +163,8 @@ func (s *Server) listCases(w http.ResponseWriter, r *http.Request, credentials c
 	}
 
 	items := []investigationItem{}
+	s.caseFacts.mu.Lock()
+	defer s.caseFacts.mu.Unlock()
 	for _, listed := range s.cases.Select(investigations.Selection{Status: status, Assignee: assignee, Archived: archived}) {
 		summaries, _ := s.index.LocalSummaries(listed.EventIDs)
 		item := investigationItem{Investigation: listed.Investigation, EventCount: len(listed.EventIDs),
@@ -165,6 +179,12 @@ func (s *Server) listCases(w http.ResponseWriter, r *http.Request, credentials c
 			}
 			if evidenceindex.Rank(e.Severity) > evidenceindex.Rank(item.MaxSeverity) {
 				item.MaxSeverity = e.Severity
+			}
+		}
+		if facts, ok := s.factsOf(listed.ID, listed.UpdatedAt); ok {
+			item.VisitorEvents, item.ToolSignals = facts.visitorEvents, facts.toolSignals
+			if evidenceindex.Rank(facts.severity) > evidenceindex.Rank(item.MaxSeverity) {
+				item.MaxSeverity = facts.severity
 			}
 		}
 		item.GoneEvents = item.EventCount - item.KeptEvents - item.IndexedOnlyEvents
@@ -358,9 +378,9 @@ func (s *Server) patchCase(w http.ResponseWriter, r *http.Request, credentials c
 		}
 	}
 
-	investigation, previous, err := s.cases.PatchBy(r.PathValue("id"), patch, actorOf(credentials))
+	investigation, changed, err := s.cases.PatchBy(r.PathValue("id"), patch, actorOf(credentials))
 	if patch.Assign == nil {
-		s.caseResult(w, r, credentials, investigation, err, "investigation.update", 200)
+		s.caseResultDetail(w, r, credentials, investigation, err, "investigation.update", changeDetail(changed, investigation, err), 200)
 		return
 	}
 	// A patch that also changes other fields is audited as both actions.
@@ -369,7 +389,7 @@ func (s *Server) patchCase(w http.ResponseWriter, r *http.Request, credentials c
 		if err != nil {
 			outcome, target = "error", ""
 		}
-		if s.record(r, credentials.session.Principal, "investigation.update", target, outcome) != nil {
+		if s.recordDetail(r, credentials.session.Principal, "investigation.update", target, outcome, changeDetail(changed, investigation, err)) != nil {
 			fail(w, 503, "unavailable", "audit trail is unavailable")
 			return
 		}
@@ -380,10 +400,29 @@ func (s *Server) patchCase(w http.ResponseWriter, r *http.Request, credentials c
 	}
 	// The new assignee (never the actor assigning to themselves) gets an
 	// assignment notification in this tenant only.
-	if err == nil && assigned != "" && assigned != previous && assigned != credentials.session.Principal.ID {
+	if err == nil && assigned != "" && assigned != changed.Assignee && assigned != credentials.session.Principal.ID {
 		s.notify([]string{s.tenantID}, notifications.Assignment(assigned, investigation.ID, s.now().UTC()))
 	}
 	s.caseResultDetail(w, r, credentials, investigation, err, "investigation.assign", detail, 200)
+}
+
+// changeDetail says in the audit trail what a patch changed. Status and priority
+// are from fixed vocabularies; a title is operator text, so only the fact is kept.
+func changeDetail(changed investigations.Changed, now investigations.Investigation, err error) string {
+	if err != nil {
+		return "" // what was asked for need not be a known word
+	}
+	if len(changed.Fields) == 0 {
+		return "fields=none"
+	}
+	out := "fields=" + strings.Join(changed.Fields, ",")
+	if changed.Status != now.Status {
+		out += " status=" + now.Status + " status_was=" + changed.Status
+	}
+	if changed.Priority != now.Priority {
+		out += " priority=" + now.Priority + " priority_was=" + changed.Priority
+	}
+	return out
 }
 
 // noBody accepts an absent body or an empty JSON object.

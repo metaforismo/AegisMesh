@@ -20,6 +20,12 @@
   "new_sources": 1,
   "returning_sources": 1,
   "sessions_consistent_with_automation": 1,
+  "readings": {
+    "inconclusive": 1,
+    "likely_automated": 1,
+    "likely_human": 0,
+    "possibly_ai_agent": 0
+  },
   "top_rules": [
     {
       "title": "a credential that exists only in decoy material was presented",
@@ -141,7 +147,8 @@
               "summary": "Timing, credential or client signals suggest scripted or automated traffic (regular_cadence); this does not establish whether an AI model was involved.",
               "basis": [
                 "regular_cadence"
-              ]
+              ],
+              "mixed": false
             }
           }
         ]
@@ -187,7 +194,8 @@
             "actor": {
               "assessment": "inconclusive",
               "summary": "Only 1 interaction(s) retained; at least 8 are needed before timing is assessed.",
-              "basis": []
+              "basis": [],
+              "mixed": false
             }
           }
         ]

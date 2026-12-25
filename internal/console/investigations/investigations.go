@@ -646,11 +646,18 @@ func (s *Store) Patch(id string, patch Patch) (Investigation, error) {
 	return investigation, err
 }
 
+// Changed says what a patch did: the fields that are different now, and what
+// status and priority were. A title is only named, never quoted.
+type Changed struct {
+	Fields                     []string
+	Assignee, Status, Priority string // as they were
+}
+
 // PatchBy is Patch with an actor for the activity log. It also reports the
 // previous assignee id ("" when none) so callers can notify a new assignee.
-func (s *Store) PatchBy(id string, patch Patch, actor Actor) (Investigation, string, error) {
+func (s *Store) PatchBy(id string, patch Patch, actor Actor) (Investigation, Changed, error) {
 	if patch.Title == nil && patch.Status == nil && patch.Priority == nil && patch.Assign == nil {
-		return Investigation{}, "", ErrInvalid
+		return Investigation{}, Changed{}, ErrInvalid
 	}
 	if patch.Assign != nil {
 		assign := Actor{ID: patch.Assign.ID, Name: truncateRunes(patch.Assign.Name, 80)}
@@ -661,29 +668,34 @@ func (s *Store) PatchBy(id string, patch Patch, actor Actor) (Investigation, str
 	}
 	if patch.Assign != nil && patch.Assign.ID != "" &&
 		(!principalIDPattern.MatchString(patch.Assign.ID) || !printable(patch.Assign.Name, 80)) {
-		return Investigation{}, "", ErrInvalid
+		return Investigation{}, Changed{}, ErrInvalid
 	}
 
-	previous := ""
+	changed := Changed{}
 	investigation, err := s.change(id, func(investigation *edit) error {
+		changed = Changed{Status: investigation.Status, Priority: investigation.Priority}
 		if investigation.Assignee != nil {
-			previous = *investigation.Assignee
+			changed.Assignee = *investigation.Assignee
 		}
 		if patch.Title != nil && *patch.Title != investigation.Title {
 			investigation.Title = *patch.Title
 			logChange(&investigation.Investigation, actor, ActivityTitle, "title changed")
+			changed.Fields = append(changed.Fields, "title")
 		}
 		if patch.Status != nil && *patch.Status != investigation.Status {
 			detail := investigation.Status + " → " + *patch.Status
 			investigation.Status = *patch.Status
 			logChange(&investigation.Investigation, actor, ActivityStatus, detail)
+			changed.Fields = append(changed.Fields, "status")
 		}
 		if patch.Priority != nil && *patch.Priority != investigation.Priority {
 			detail := investigation.Priority + " → " + *patch.Priority
 			investigation.Priority = *patch.Priority
 			logChange(&investigation.Investigation, actor, ActivityPriority, detail)
+			changed.Fields = append(changed.Fields, "priority")
 		}
-		if patch.Assign != nil && patch.Assign.ID != previous {
+		if patch.Assign != nil && patch.Assign.ID != changed.Assignee {
+			changed.Fields = append(changed.Fields, "assignee")
 			if patch.Assign.ID == "" {
 				investigation.Assignee, investigation.AssigneeName = nil, nil
 				logChange(&investigation.Investigation, actor, ActivityAssignee, "unassigned")
@@ -695,7 +707,7 @@ func (s *Store) PatchBy(id string, patch Patch, actor Actor) (Investigation, str
 		}
 		return nil
 	})
-	return investigation, previous, err
+	return investigation, changed, err
 }
 
 // AddNote appends a bounded operator annotation and atomically persists the snapshot.

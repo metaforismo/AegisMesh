@@ -268,6 +268,16 @@ export/delivery or new runtime network destination exists.
   index from the console, the wider search for a detach, recognising the
   operator's own public addresses.
 
+## Round 12 backend — files for other people's tools (ADR-0033)
+
+- [x] One severity per rule, both scopes of a filtered export, one count of readings, parts
+  of a visit with several clients, campaigns whose steps a visit contains, events and
+  signals told apart in cases, keys left after a revocation, reasons of failed sign-ins in
+  the trail.
+- Not done: an end date for accounts (ADR-0033 says what it needs), whether a
+  remembered visit had several clients, and cheaper redaction expressions: matching one
+  can take a buffer of more than 100 KB, which concurrent sensors each need.
+
 ## Round 11 backend — numbers that agree (ADR-0030)
 
 - [x] Readings that do not contradict correlation rules, one definition of

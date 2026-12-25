@@ -99,7 +99,7 @@ func TestManagedAccountKeyLifecycle(t *testing.T) {
 		strings.Count(string(listed.body), `"status":"active"`) != 2 {
 		t.Fatalf("own keys = %s", listed.body)
 	}
-	requireStatus(t, h.request(t, apiRequest{method: "DELETE", path: "/api/v1/me/keys/" + second.Key.ID, token: key.Token}), 204)
+	requireStatus(t, h.request(t, apiRequest{method: "DELETE", path: "/api/v1/me/keys/" + second.Key.ID, token: key.Token}), 200)
 	requireStatus(t, h.request(t, apiRequest{method: "GET", path: "/api/v1/me", token: second.Token}), 401)
 
 	// Disabling cuts off the key and the browser session immediately.
@@ -118,7 +118,7 @@ func TestManagedAccountKeyLifecycle(t *testing.T) {
 		token: "synthetic-admin", body: `{"status":"active"}`}), 200)
 	requireStatus(t, h.request(t, apiRequest{method: "GET", path: "/api/v1/me", token: key.Token}), 200)
 	requireStatus(t, h.request(t, apiRequest{method: "DELETE",
-		path: "/api/v1/admin/accounts/" + account.ID + "/keys/" + key.Key.ID, token: "synthetic-admin"}), 204)
+		path: "/api/v1/admin/accounts/" + account.ID + "/keys/" + key.Key.ID, token: "synthetic-admin"}), 200)
 	h.clock.advance(time.Minute)
 	requireStatus(t, h.request(t, apiRequest{method: "GET", path: "/api/v1/me", token: key.Token}), 401)
 
@@ -525,7 +525,7 @@ func TestManagedKeyStreamsCloseOnRevocationAndDisable(t *testing.T) {
 
 	first := openStream(t, h, revoked.Token)
 	requireStatus(t, h.request(t, apiRequest{method: "DELETE",
-		path: "/api/v1/admin/accounts/" + account.ID + "/keys/" + revoked.Key.ID, token: "synthetic-admin"}), 204)
+		path: "/api/v1/admin/accounts/" + account.ID + "/keys/" + revoked.Key.ID, token: "synthetic-admin"}), 200)
 	select {
 	case <-first:
 	case <-time.After(3 * heartbeat * 10):

@@ -102,6 +102,9 @@ type Result struct {
 	MergedSources int
 	// FromMemory counts the indicators whose figures are remembered ones.
 	FromMemory int
+	// OnlyRemembered of them have no event left to open, PartlyRemembered have
+	// some and were counted more.
+	OnlyRemembered, PartlyRemembered int
 	// Documentation counts included addresses from ranges reserved for
 	// examples, such as those of the seeded demo.
 	Documentation int
@@ -233,6 +236,13 @@ func collect(in Input) (Result, error) {
 			indicator.RuleIDs = append(indicator.RuleIDs, id)
 		}
 		indicator.Events = max(indicator.Events, len(refs))
+		switch {
+		case !indicator.Remembered || indicator.Events == len(refs):
+		case len(refs) == 0:
+			out.OnlyRemembered++
+		default:
+			out.PartlyRemembered++
+		}
 		sort.Strings(indicator.EventRefs)
 		sort.Strings(indicator.RuleIDs)
 		out.Indicators = append(out.Indicators, indicator)
@@ -356,7 +366,8 @@ func (x *Export) text(w io.Writer) error {
 		fmt.Fprintf(&head, "# Written once although stored in two notations: %d.\n", x.MergedSources)
 	}
 	if x.FromMemory > 0 {
-		fmt.Fprintf(&head, "# Taken from the visitor memory, because events of theirs can no longer be opened in the console: %d.\n", x.FromMemory)
+		fmt.Fprintf(&head, "# Figures from the visitor memory: %d address(es). Of these, %d have no event left that can be opened in the console, and %d have only some.\n",
+			x.FromMemory, x.OnlyRemembered, x.PartlyRemembered)
 	}
 	if x.Documentation > 0 {
 		fmt.Fprintf(&head, "# Included from ranges reserved for documentation: %d address(es). They are synthetic; no real peer has them.\n", x.Documentation)
@@ -375,14 +386,14 @@ func (x *Export) text(w io.Writer) error {
 func (x *Export) csv(w io.Writer) error {
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{"indicator", "type", "first_seen", "last_seen", "event_count", "confidence", "interpretation", "skipped_non_ip_sources", "skipped_non_ip_events", "excluded_non_global_addresses", "excluded_non_global_events", "excluded_reasons",
-		"figures_from", "scope", "source_keys_in_scope", "scope_complete", "covers_since"})
+		"figures_from", "scope", "source_keys_in_scope", "scope_complete", "covers_since", "seen_times_cover"})
 	for _, indicator := range x.Indicators {
 		from := "events"
 		if indicator.Remembered {
 			from = "visitor_memory"
 		}
 		_ = writer.Write([]string{indicator.IP, indicator.Type, indicator.FirstSeen, indicator.LastSeen, strconv.Itoa(indicator.Events), strconv.Itoa(Confidence), "observation_not_incident", strconv.Itoa(x.SkippedSource), strconv.Itoa(x.SkippedEvents), strconv.Itoa(x.ExcludedSource), strconv.Itoa(x.ExcludedEvents), x.Excluded(),
-			from, x.scope.Title, strconv.Itoa(x.Sources), strconv.FormatBool(x.scope.Complete), x.scope.Since})
+			from, x.scope.Title, strconv.Itoa(x.Sources), strconv.FormatBool(x.scope.Complete), x.scope.Since, "the_selection_only"})
 	}
 	writer.Flush()
 	return writer.Error()
@@ -430,6 +441,10 @@ func (x *Export) stix(w io.Writer) error {
 	_, err := io.WriteString(w, "\n],\"type\":\"bundle\"}\n")
 	return err
 }
+
+// selectionTimes keeps readers from taking the first event of a selection for
+// the first time an address came.
+const selectionTimes = "Times are those of this selection, not of the first contact."
 
 // objects makes the STIX objects one after another.
 func (x *Export) objects(yield func([]byte) error) error {
@@ -480,7 +495,7 @@ func (x *Export) objects(yield func([]byte) error) error {
 		object := common("indicator", id, indicator.FirstSeen, identityID)
 		object["modified"] = indicator.LastSeen
 		object["name"] = "Decoy contact observation: " + indicator.IP
-		object["description"] = "Proposed operator-review indicator. Decoy contact alone does not prove malice, compromise or attribution."
+		object["description"] = "Proposed operator-review indicator. Decoy contact alone does not prove malice, compromise or attribution. " + selectionTimes
 		object["indicator_types"] = []string{"anomalous-activity"}
 		object["pattern"] = "[" + indicator.Type + ":value = '" + indicator.IP + "']"
 		object["pattern_type"], object["pattern_version"] = "stix", "2.1"
@@ -516,7 +531,7 @@ func (x *Export) objects(yield func([]byte) error) error {
 	}
 	text := fmt.Sprintf("Proposed indicators for operator review; never applied. Confidence %d/100.", Confidence)
 	if x.scope.Title != "" {
-		text += fmt.Sprintf(" Scope: %s. %s Source keys in the scope: %d; addresses in this file: %d; %d of them from the visitor memory.", x.scope.Title, x.scope.coverage(), x.Sources, len(x.Indicators), x.FromMemory)
+		text += fmt.Sprintf(" Scope: %s. %s Source keys in the scope: %d; addresses in this file: %d; figures of %d from the visitor memory, of which %d have no event left to open.", x.scope.Title, x.scope.coverage(), x.Sources, len(x.Indicators), x.FromMemory, x.OnlyRemembered)
 	}
 	text += fmt.Sprintf(" Skipped non-IP sources: %d; events: %d. Left out, not globally reachable: %d address(es), %d event(s) (%s). Retained redacted observations only. No incident claim.",
 		x.SkippedSource, x.SkippedEvents, x.ExcludedSource, x.ExcludedEvents, x.Excluded())

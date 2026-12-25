@@ -706,6 +706,46 @@ func (s *Store) Match(digest [32]byte) (auth.Principal, time.Time, bool) {
 	return auth.Principal{}, time.Time{}, false
 }
 
+// Reasons a stored key does not open the console.
+const (
+	RefusedRevoked  = "key_revoked"
+	RefusedExpired  = "key_expired"
+	RefusedDisabled = "account_disabled"
+	RefusedTenants  = "no_tenant"
+	RefusedUnknown  = "unknown_token"
+)
+
+// Refusal says, for the audit trail and never for the caller, why Match turned
+// a digest down. Like Match it compares every stored key in constant time.
+func (s *Store) Refusal(digest [32]byte) (reason, accountID, keyID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ref := range s.refs {
+		if subtle.ConstantTimeCompare(digest[:], ref.digest[:]) == 1 {
+			accountID, keyID = ref.account, ref.key
+		}
+	}
+	index := find(s.data, accountID)
+	if index < 0 {
+		return RefusedUnknown, "", ""
+	}
+	account, now := s.data.Accounts[index], s.now().UTC()
+	for _, key := range account.Keys {
+		switch {
+		case key.ID != keyID:
+			continue
+		case key.RevokedAt != nil:
+			return RefusedRevoked, accountID, keyID
+		case key.Status(now) != KeyActive:
+			return RefusedExpired, accountID, keyID
+		}
+	}
+	if account.Status != StatusActive {
+		return RefusedDisabled, accountID, keyID
+	}
+	return RefusedTenants, accountID, keyID
+}
+
 // Verify re-checks a previously authenticated managed key without recording use:
 // it fails once the key is revoked or expired, the account is disabled, or no
 // declared membership remains. Long-lived requests such as event streams call it.

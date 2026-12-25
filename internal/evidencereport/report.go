@@ -76,7 +76,7 @@ func Render(input Input) ([]byte, error) {
 		out.WriteString(MarkdownText("Title: " + input.Investigation.Title))
 		out.WriteString(MarkdownText("Status: " + input.Investigation.Status + "; priority: " + input.Investigation.Priority))
 		counts := input.Evidence.Counts
-		fmt.Fprintf(&out, "Attached events: %d; kept with the investigation and matching their recorded hash: %d; only in the console index, which does not last: %d; gone: %d; altered: %d.\n\n",
+		fmt.Fprintf(&out, "Attached events, signals of AegisMesh included: %d; kept with the investigation and matching their recorded hash: %d; only in the console index, which does not last: %d; gone: %d; altered: %d.\n\n",
 			len(input.Investigation.EventIDs), counts.Kept, counts.Indexed, counts.Gone, counts.Altered)
 		if input.Evidence.Unavailable() > 0 {
 			out.WriteString("Attached events this report cannot show:\n")
@@ -92,7 +92,7 @@ func Render(input Input) ([]byte, error) {
 			}
 		}
 	}
-	fmt.Fprintf(&out, "Selected events: %d. Index events: %d; scan limit: %d; scanned: %d; scan truncated: %t.\n", len(input.Events), input.Bounds.Index.Events, input.Bounds.Limit, input.Bounds.Scanned, input.Bounds.Truncated)
+	fmt.Fprintf(&out, "Selected: %s. Index events: %d; scan limit: %d; scanned: %d; scan truncated: %t.\n", evidenceview.CountText(len(input.Events), evidenceview.Signals(input.Events)), input.Bounds.Index.Events, input.Bounds.Limit, input.Bounds.Scanned, input.Bounds.Truncated)
 	out.WriteString(MarkdownText("Index history: " + input.Bounds.Index.History + "; oldest retained: " + input.Bounds.Index.Oldest))
 
 	sources, rules := map[string]bool{}, map[string]bool{}
@@ -128,15 +128,15 @@ func Render(input Input) ([]byte, error) {
 		out.WriteString(MarkdownText(text))
 	}
 
-	out.WriteString("## Automation observations\n\nAssessments describe retained evidence; they are never a verdict about the client.\n")
+	out.WriteString("## How the visits read\n\nA reading describes retained evidence; it is never a verdict about the client.\n")
 	sessions := evidenceview.Sessions(input.Tenant, input.Events)
 	for _, session := range sessions[:min(len(sessions), evidenceview.TimelineLimit)] {
-		out.WriteString(MarkdownText(session.Source + " | " + session.FirstSeen + " | " + session.LastSeen + " | " + session.Automation.Assessment))
+		out.WriteString(MarkdownText(session.Source + " | " + session.FirstSeen + " | " + session.LastSeen + " | " + session.Actor.Assessment + " | " + session.Actor.Summary))
 		for _, evidence := range session.Automation.Evidence {
 			out.WriteString(MarkdownText(evidence.Code + ": " + evidence.Detail))
 		}
 	}
-	fmt.Fprintf(&out, "Assessment groups omitted: %d.\n\n", max(0, len(sessions)-evidenceview.TimelineLimit))
+	fmt.Fprintf(&out, "Visits omitted from this section: %d.\n\n", max(0, len(sessions)-evidenceview.TimelineLimit))
 
 	out.WriteString("## Attached notes\n")
 	if input.Investigation != nil {

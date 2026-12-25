@@ -2,7 +2,6 @@ package console
 
 import (
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +21,8 @@ type PlannedFile struct {
 	// Reason is a code when Fits is false: too_large, or unavailable for
 	// evidence that cannot be exported.
 	Reason string `json:"reason"`
+	// Name is what the file is called: fixed words, never an address or a title.
+	Name string `json:"name"`
 }
 
 // PlannedEvents describes the event files of a scope.
@@ -46,8 +47,13 @@ type PlannedAddresses struct {
 	NotGlobalReasons map[string]int `json:"not_global_reasons"`
 	NotAnAddress     int            `json:"not_an_address"`
 	// Merged source keys are another notation of an address already counted.
-	Merged     int `json:"merged"`
-	FromMemory int `json:"from_memory"`
+	Merged int `json:"merged"`
+	// FromMemory counts the addresses whose figures are remembered ones.
+	// OnlyRemembered of them have no event left to open, and PartlyRemembered
+	// have only some.
+	FromMemory       int `json:"from_memory"`
+	OnlyRemembered   int `json:"only_remembered"`
+	PartlyRemembered int `json:"partly_remembered"`
 	// Undecided addresses are left out because it cannot be told whether their
 	// older visits match the filters; they are not in SourceKeys.
 	Undecided int                 `json:"undecided"`
@@ -58,6 +64,10 @@ type PlannedAddresses struct {
 // ExportPlan is the GET /api/v1/export/plan body.
 type ExportPlan struct {
 	Scope string `json:"scope"`
+	// Include says how filters were read: visits holds only the visits that
+	// match, visitors all that their visitors did in the window. Empty when
+	// there are no filters.
+	Include string `json:"include"`
 	// AsOf is when the evidence was counted, not when the plan was finished: a
 	// remembered plan can hold events that have left the window since.
 	AsOf      string           `json:"as_of"`
@@ -78,7 +88,7 @@ type ExportLimits struct {
 // it would leave out, and how large it would be. It takes the parameters of
 // the export routes without a format, and discloses no address or event.
 func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, credentials caller) {
-	values, ok := query(w, r, slices.Concat(exportScopes, exportFilters)...)
+	values, ok := query(w, r, planParameters...)
 	if !ok {
 		return
 	}
@@ -106,7 +116,7 @@ func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, credentials 
 		return
 	}
 	plan := ExportPlan{
-		Scope: selected.title, AsOf: evidenceview.Stamp(selected.asOf),
+		Scope: selected.title, Include: selected.include, AsOf: evidenceview.Stamp(selected.asOf),
 		Events:    PlannedEvents{Total: len(selected.events), Period: selected.eventPeriod, Files: []PlannedFile{}},
 		Addresses: PlannedAddresses{NotGlobalReasons: map[string]int{}, Undecided: selected.undecided, Period: selected.addressPeriod, Files: []PlannedFile{}},
 		Limits:    ExportLimits{EventsPerFile: eventexport.MaxEvents, BytesPerFile: eventexport.MaxBytes, AtOnce: downloadsPrincipal},
@@ -119,24 +129,35 @@ func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, credentials 
 		}
 	}
 	records, err := s.records(selected)
+	var evidence *eventexport.Evidence
+	var invalid error
+	if err == nil {
+		evidence, invalid = eventexport.Check(records)
+	}
 	for _, format := range eventexport.Formats() {
 		file := PlannedFile{Format: format, Reason: "unavailable"}
 		if err == nil {
-			export, err := eventexport.Prepare(records, format, selected.notice())
+			export, err := (*eventexport.Export)(nil), invalid
+			if err == nil {
+				export, err = evidence.Prepare(format, selected.notice())
+			}
 			file = planned(format, export, err)
 		}
+		file.Name, _ = selected.eventFile(format)
 		plan.Events.Files = append(plan.Events.Files, file)
 	}
 	input := selected.addresses()
 	for _, format := range indicatorexport.Formats() {
 		export, err := indicatorexport.Prepare(input, format, s.instanceID+":"+s.tenantID)
-		plan.Addresses.Files = append(plan.Addresses.Files, planned(format, export, err))
+		file := planned(format, export, err)
+		file.Name, _ = selected.addressFile(format)
+		plan.Addresses.Files = append(plan.Addresses.Files, file)
 		if err != nil {
 			continue
 		}
 		a := &plan.Addresses
 		a.SourceKeys, a.Included, a.NotGlobal, a.NotAnAddress = export.Sources, len(export.Indicators), export.ExcludedSource, export.SkippedSource
-		a.Merged, a.FromMemory = export.MergedSources, export.FromMemory
+		a.Merged, a.FromMemory, a.OnlyRemembered, a.PartlyRemembered = export.MergedSources, export.FromMemory, export.OnlyRemembered, export.PartlyRemembered
 		for reason, n := range export.ExcludedReasons {
 			a.NotGlobalReasons[reason] = n
 		}

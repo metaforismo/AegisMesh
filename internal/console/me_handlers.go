@@ -287,7 +287,8 @@ func (s *Server) myKeys(w http.ResponseWriter, r *http.Request, credentials call
 		// key this request or its session was authenticated with.
 		LatestExpiry *time.Time `json:"latest_expiry"`
 		Rule         string     `json:"rule"`
-	}{Items: keyViews(account, s.now()), Rule: ownKeyRule}
+		ActiveKeys   int        `json:"active_keys"`
+	}{Items: keyViews(account, s.now()), Rule: ownKeyRule, ActiveKeys: account.ActiveKeys(s.now())}
 	for _, key := range out.Items {
 		if key.ID == credentials.session.Principal.KeyID {
 			out.LatestExpiry = &key.ExpiresAt
@@ -367,5 +368,18 @@ func (s *Server) revokeKey(w http.ResponseWriter, r *http.Request, principal aut
 	if changed {
 		s.notify(s.accountTenants(accountID), notifications.Account(accountID, notifications.ReasonKeyRevoked, accountID != principal.ID, s.now()))
 	}
-	w.WriteHeader(204)
+	account, err := s.accounts.Get(accountID)
+	if err != nil {
+		accountError(w, err)
+		return
+	}
+	// One key fewer is not the end of the access while others work.
+	send(w, 200, keyRevoked{AccountID: accountID, KeyID: keyID, ActiveKeysLeft: account.ActiveKeys(s.now())})
+}
+
+type keyRevoked struct {
+	AccountID string `json:"account_id"`
+	KeyID     string `json:"key_id"`
+	// ActiveKeysLeft counts the keys of the account that still sign in.
+	ActiveKeysLeft int `json:"active_keys_left"`
 }

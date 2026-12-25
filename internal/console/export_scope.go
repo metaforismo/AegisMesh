@@ -1,10 +1,12 @@
 package console
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +26,14 @@ var (
 	exportScopes  = []string{"session", "source", "investigation", "campaign", "window"}
 	exportFilters = []string{"severity", "reading", "rule", "group"}
 	// exportParameters are the query parameters of every export route.
-	exportParameters = slices.Concat(exportScopes, exportFilters, []string{"format"})
+	exportParameters = slices.Concat(exportScopes, exportFilters, []string{"include", "format"})
+	planParameters   = slices.Concat(exportScopes, exportFilters, []string{"include"})
+)
+
+// With filters a window can be read in two ways, and a file says which.
+const (
+	includeVisits   = "visits"   // the visits that match, and nothing else
+	includeVisitors = "visitors" // all that the visitors of those visits did in the window
 )
 
 func isTooLarge(err error) bool {
@@ -54,7 +63,11 @@ type selection struct {
 	undecided  int
 	// title names the scope in fixed words, filters the filters in canonical
 	// form.
-	title, filters             string
+	title, filters string
+	// name says the same in a file name: fixed words and catalog codes only.
+	name string
+	// include is includeVisits or includeVisitors, or "" without filters.
+	include                    string
 	eventPeriod, addressPeriod evidenceview.Period
 	// evidence is set for an investigation: its events come from kept copies
 	// and the whole index, not from the bounded analysis sample.
@@ -98,7 +111,7 @@ func (e selection) notice() *eventexport.Notice {
 func (e selection) detail(format string, items int, period evidenceview.Period) string {
 	out := fmt.Sprintf("format=%s items=%d complete=%t", format, items, period.Complete)
 	if e.filters != "" {
-		out += " " + e.filters
+		out += " " + e.filters + " include=" + e.include
 	}
 	return out
 }
@@ -167,6 +180,7 @@ func (s *Server) exportScope(w http.ResponseWriter, r *http.Request) (selection,
 		}
 		visit := &sessions[at]
 		out.events, out.title = visit.Events, "one visit"
+		out.name = "one-visit"
 		out.eventPeriod = visitPeriod(visit, stats)
 		out.addressPeriod = out.eventPeriod
 	case values.Get("investigation") != "":
@@ -176,6 +190,7 @@ func (s *Server) exportScope(w http.ResponseWriter, r *http.Request) (selection,
 			return selection{}, false
 		}
 		out.events, out.evidence, out.title = evidence.Summaries, &evidence, "the events attached to one case"
+		out.name = "one-case"
 		out.eventPeriod = evidenceview.Period{Until: evidenceview.Stamp(now), Complete: true}
 		if missing := evidence.Unavailable(); missing > 0 {
 			out.eventPeriod = evidenceview.Period{Until: evidenceview.Stamp(now), LimitedBy: limitCaseEvents,
@@ -187,7 +202,7 @@ func (s *Server) exportScope(w http.ResponseWriter, r *http.Request) (selection,
 		if !campaignIDPattern.MatchString(id) {
 			return refuse(400, "invalid_argument", "campaign is not a campaign id")
 		}
-		out.title = "the visits of one campaign"
+		out.title, out.name = "the visits of one campaign", "one-campaign"
 		campaigns := analysis.Campaigns().Campaigns
 		s.remember(analysis)
 		_, known := s.memory.Campaigns().Get(id)
@@ -201,7 +216,7 @@ func (s *Server) exportScope(w http.ResponseWriter, r *http.Request) (selection,
 		}
 	case values.Get("source") != "":
 		source := values.Get("source")
-		out.title = "one address"
+		out.title, out.name = "one address", "one-address"
 		for _, e := range out.snapshot.Events {
 			if e.Source == source {
 				out.events = append(out.events, e)
@@ -227,18 +242,27 @@ func (s *Server) exportScope(w http.ResponseWriter, r *http.Request) (selection,
 		if err != nil {
 			return refuse(400, "invalid_argument", "severity, reading, rule or group is not a known value")
 		}
-		s.windowScope(&out, analysis, window, now.Add(-duration), now, keep, filters != "", values.Get("group"))
+		out.name = "last-" + window
+		if filters != "" {
+			out.include = cmp.Or(values.Get("include"), includeVisits)
+		}
+		s.windowScope(&out, analysis, window, now.Add(-duration), now, keep, values.Get("group"))
 		out.filters = strings.TrimPrefix(filters, "|")
 		if words := filterWords(values); words != "" {
-			out.title = "visits of the last " + window + " with " + words
+			out.title = "only the visits of the last " + window + " with " + words
+			if out.include == includeVisitors {
+				out.title = "every event of the last " + window + " of the visitors who had a visit with " + words
+			}
+			out.name += "-" + nameWords(values) + "-" + out.include
 		}
 	}
 	return out, true
 }
 
 // windowScope selects everything of a window or, with filters, the visits of
-// the window that the visit list shows for the same filters.
-func (s *Server) windowScope(out *selection, analysis *analysisResult, window string, from, now time.Time, keep func(*evidenceview.Session) bool, filtered bool, group string) {
+// the window that the visit list shows for the same filters, or everything that
+// their visitors did in it.
+func (s *Server) windowScope(out *selection, analysis *analysisResult, window string, from, now time.Time, keep func(*evidenceview.Session) bool, group string) {
 	in := func(e evidenceindex.Summary) bool {
 		at := evidenceview.Time(e)
 		return !at.Before(from) && !at.After(now)
@@ -246,7 +270,7 @@ func (s *Server) windowScope(out *selection, analysis *analysisResult, window st
 	out.title = "the last " + window
 	out.eventPeriod, out.addressPeriod = eventPeriod(analysis.snapshot.Index, from, now), s.addressPeriod(from, now)
 	complete := out.eventPeriod.Complete
-	if !filtered {
+	if out.include == "" {
 		for _, e := range out.snapshot.Events {
 			if in(e) {
 				out.events = append(out.events, e)
@@ -272,6 +296,9 @@ func (s *Server) windowScope(out *selection, analysis *analysisResult, window st
 			}
 		}
 	}
+	if out.include == includeVisitors {
+		defer s.wholeVisitors(out, in, complete, from, now)
+	}
 	if complete {
 		return
 	}
@@ -293,6 +320,68 @@ func (s *Server) windowScope(out *selection, analysis *analysisResult, window st
 		out.addressPeriod.Complete, out.addressPeriod.LimitedBy = false, limitUndecided
 		out.addressPeriod.Note = fmt.Sprintf("%d addresses are left out because their older visits are no longer known one by one: whether they match cannot be told.", out.undecided)
 	}
+}
+
+// wholeVisitors replaces the matching visits by all that their visitors did in
+// the window.
+func (s *Server) wholeVisitors(out *selection, in func(evidenceindex.Summary) bool, complete bool, from, now time.Time) {
+	matched := map[string]bool{}
+	for _, e := range out.events {
+		matched[e.Source] = true
+	}
+	for _, p := range out.remembered {
+		matched[p.Source] = true
+	}
+	out.events, out.remembered = []evidenceindex.Summary{}, nil
+	for _, e := range out.snapshot.Events {
+		if matched[e.Source] && in(e) {
+			out.events = append(out.events, e)
+		}
+	}
+	if complete {
+		return
+	}
+	for _, a := range s.windowAddresses(from, now) {
+		if matched[a.source] && a.remembered != nil {
+			out.remembered = append(out.remembered, *a.remembered)
+		}
+	}
+}
+
+var notInName = regexp.MustCompile(`[^a-z0-9]+`)
+
+// nameWords is filterWords for a file name. The values are validated catalog
+// codes; what a name cannot hold becomes a hyphen all the same.
+func nameWords(values url.Values) string {
+	parts := []string{}
+	for _, key := range exportFilters {
+		if v := values.Get(key); v != "" {
+			parts = append(parts, key, strings.Trim(notInName.ReplaceAllString(strings.ToLower(v), "-"), "-"))
+		}
+	}
+	return strings.Join(parts, "-")
+}
+
+func (e selection) eventFile(format string) (name, contentType string) {
+	extension, contentType := "log", "text/plain; charset=utf-8"
+	switch format {
+	case "ecs":
+		extension, contentType = "ndjson", "application/x-ndjson"
+	case "otlp-json":
+		extension, contentType = "json", "application/json"
+	}
+	return "aegismesh-events-" + e.name + "-" + format + "." + extension, contentType
+}
+
+func (e selection) addressFile(format string) (name, contentType string) {
+	name = "aegismesh-addresses-" + e.name
+	switch format {
+	case "stix":
+		return name + "-stix.json", "application/stix+json"
+	case "csv":
+		return name + ".csv", "text/csv; charset=utf-8"
+	}
+	return name + ".txt", "text/plain; charset=utf-8"
 }
 
 // filterWords describes validated filters in words; every value is from a fixed
@@ -333,7 +422,8 @@ func exportTarget(values url.Values) string {
 	return ""
 }
 
-// validExportScope accepts exactly one scope, and filters only for a window.
+// validExportScope accepts exactly one scope, filters only for a window, and
+// include only with filters.
 func validExportScope(values map[string][]string) bool {
 	count := 0
 	for _, key := range exportScopes {
@@ -349,6 +439,12 @@ func validExportScope(values map[string][]string) bool {
 			if _, ok := values[key]; ok {
 				return false
 			}
+		}
+	}
+	if v, ok := values["include"]; ok {
+		filtered := slices.ContainsFunc(exportFilters, func(key string) bool { return len(values[key]) > 0 && values[key][0] != "" })
+		if !filtered || len(v) != 1 || v[0] != includeVisits && v[0] != includeVisitors {
+			return false
 		}
 	}
 	source := ""

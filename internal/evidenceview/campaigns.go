@@ -452,19 +452,22 @@ func (c Campaign) Detail() CampaignDetail {
 	return d
 }
 
-// assignCampaigns sets CampaignID on every member of a qualifying campaign.
+// assignCampaigns sets CampaignID on every member of a qualifying campaign, and
+// ContainedCampaigns on the visits that made its steps without being one.
 func assignCampaigns(tenant string, sessions []Session) {
 	index := map[string]int{}
 	for i := range sessions {
 		index[sessions[i].ID] = i
 	}
-	for _, campaign := range Campaigns(tenant, sessions).Campaigns {
+	campaigns := Campaigns(tenant, sessions).Campaigns
+	for _, campaign := range campaigns {
 		id := campaign.ID
 		for _, member := range campaign.members {
 			value := id
 			sessions[index[member.ID]].CampaignID = &value
 		}
 	}
+	assignContained(sessions, campaigns)
 }
 
 // Events returns every sampled event of every member session, so an export of

@@ -8,6 +8,23 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Added
 
+- **Files for other people's tools** (ADR-0033): a filtered export offers the matching
+  visits (`include=visits`, as before) or every event of their visitors
+  (`include=visitors`), and its scope says which. File names carry scope and window
+  from fixed words, and address files say whose first and last seen they hold.
+- An export plan reads each event once for all formats: about 0.8 s instead of 1.4 s for the
+  seven days of the large demo history. The demo history is made three times faster.
+- One severity for every correlation rule, in the catalogue, the console, notices and
+  every file. `signals_by_severity` in the overview.
+- A visit in which the kind of client changed says that its reading is mixed, and lists
+  its parts with their own pace and reading. `contained_campaigns` names campaigns whose
+  steps a visit made without being a member.
+- Cases count events and signals apart (`visitor_events`, `tool_signals`), in the text report too.
+- Revoking a key answers how many keys of the account still work (`active_keys_left`),
+  and `/me/keys` has `active_keys`.
+- The audit trail says what changed in a case, and why a sign-in failed and with which
+  stored key. A posture notice says what its check says now (`check_status`). An address
+  that never came is answered with the time since when it did not (`not_seen_since`).
 - `GET /api/v1/export/plan`: what each address or event file would hold, how large it
   is and whether it fits, before the click (ADR-0032). Window exports take the filters
   `severity`, `reading`, `rule` and `group` of the visit list.
@@ -397,6 +414,26 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Compatibility
 
+- **SIEM rules will see correlation signals with a severity.** COR-001..COR-008 were
+  exported as none (CEF 0, syslog 6, OTLP 9, ECS 0). They now have: COR-008 critical (CEF 10,
+  syslog 2, OTLP 21); COR-001 high (7, 3, 17); COR-003 and COR-007 medium (4, 4, 13);
+  COR-002, COR-004, COR-005 and COR-006 low (1, 5, 9). A rule that alerts on severity will
+  fire on them, beside the event that caused the signal. To keep the old behaviour, leave
+  out what has `cat=correlation_signal` in CEF or the same classification in the other formats.
+- Visits, addresses and cases whose highest severity came from a signal are now higher,
+  also remembered ones, so severity filters and address files made with them can hold more.
+  A visit with only COR rules is low or more instead of none. `aegismesh rules` shows and emits
+  `severity` for signals.
+- `sessions_consistent_with_automation` in the digest counts the visits read as
+  `likely_automated`, as the filter does, so it is lower: 244 instead of 314 in the demo's day. The
+  digest and the report have a section "How the visits read" instead of the one on
+  automation.
+- `DELETE /me/keys/{id}` and `/admin/accounts/{id}/keys/{id}` answer 200 with a body, not 204.
+- Export files have other names. The address CSV has a new last column
+  `seen_times_cover`. `X-AegisMesh-Indicators-From-Memory` keeps its meaning; the new
+  `-Only-Remembered` is the number the screens show. Scope texts and STIX descriptions are
+  worded differently, so STIX ids of the same content differ from those of older files.
+- `investigation.update` and `session.login_failed` have a `detail` in the audit trail.
 - **Any console request can answer 429 or 503 with `Retry-After`**, not only downloads:
   open requests, downloads and waiting answers now have shares per tenant and per
   principal. Scripts should wait and try again.

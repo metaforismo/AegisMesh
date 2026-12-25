@@ -28,11 +28,11 @@
 "{\"groups\":[{\"code\":\"planted_credential_returned\",\"label\":\"Planted credential sent back\",\"visitors\":1,\"visits\":1,\"seen\":null,\"this_machine\":0,\"whole_window\":null},{\"code\":\"planted_instruction_followed\",\"label\":\"Planted instruction followed\",\"visitors\":1,\"visits\":1,\"seen\":null,\"this_machine\":0,\"whole_window\":null}],\"local\":{\"this_machine\":0,\"other\":0,\"note\":\"\"},\"note\":\"Counts are distinct source keys and their visits, from the events still at hand; whole_window, where it is not null, adds the visits that are only remembered. A visitor can be in several groups. Observations, not incidents or identities.\",\"seen_before_the_window\":null,\"ungrouped\":{\"visitors\":0,\"visits\":0},\"visitors\":2,\"visits\":2,\"whole_window\":null}"
 ```
 
-## Automation observations
+## How the visits read
 
 
 ```text
-"1"
+"{\"inconclusive\":1,\"likely_automated\":1,\"likely_human\":0,\"possibly_ai_agent\":0}"
 ```
 
 ## Top rules

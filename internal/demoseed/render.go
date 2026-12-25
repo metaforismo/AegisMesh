@@ -80,6 +80,52 @@ type renderer struct {
 	ids     *rand.Rand
 	seq     uint64
 	mcp     map[int]*mcpState
+	headers redact.HeaderPolicy
+	// A history says the same few things tens of thousands of times, and
+	// redaction runs a dozen expressions over each. What it made of a value is
+	// kept while one history is made.
+	scrubs   map[string]string
+	kept     map[[2]string]string
+	previews map[previewKey]preview
+}
+
+type previewKey struct {
+	text string
+	max  int
+}
+
+type preview struct {
+	text      string
+	truncated bool
+}
+
+func (r *renderer) scrub(s string) string {
+	out, ok := r.scrubs[s]
+	if !ok {
+		out = r.enf.Scrub(s)
+		r.scrubs[s] = out
+	}
+	return out
+}
+
+func (r *renderer) header(name, value string) string {
+	key := [2]string{name, value}
+	out, ok := r.kept[key]
+	if !ok {
+		out = r.headers.Header(name, value)
+		r.kept[key] = out
+	}
+	return out
+}
+
+func (r *renderer) preview(s string, max int) (string, bool) {
+	key := previewKey{s, max}
+	out, ok := r.previews[key]
+	if !ok {
+		out.text, out.truncated = redact.Preview([]byte(s), max)
+		r.previews[key] = out
+	}
+	return out.text, out.truncated
 }
 
 type mcpState struct {
@@ -126,6 +172,7 @@ func Generate(profile Profile, cfg *config.Config, anchor time.Time, emit func(e
 	r := &renderer{
 		cfg: cfg, sensors: found, enf: enf, http: httpGate, tcp: tcpGate,
 		ids: rand.New(rand.NewPCG(profile.Seed, 0x6964_7300)), mcp: map[int]*mcpState{},
+		headers: redact.DefaultHeaderPolicy(), scrubs: map[string]string{}, kept: map[[2]string]string{}, previews: map[previewKey]preview{},
 	}
 	corrOpts := correlate.Options{
 		Window:              time.Duration(cfg.Correlation.WindowSeconds) * time.Second,
@@ -369,25 +416,25 @@ func (r *renderer) renderHTTP(s step) (event.Envelope, []string, error) {
 		return event.Envelope{}, nil, fmt.Errorf("demoseed: http decision: %w", err)
 	}
 
-	policyHeaders := redact.DefaultHeaderPolicy()
+	policyHeaders := r.headers
 	obs := httpObservation{
-		Method: r.enf.Scrub(s.method), Path: r.enf.Scrub(s.path), Proto: "HTTP/1.1",
+		Method: r.scrub(s.method), Path: r.scrub(s.path), Proto: "HTTP/1.1",
 		Headers: map[string]string{}, RemoteHost: s.source, BodyCapturedBytes: len(s.body),
 		DurationMS: int64(len(s.path) % 3), Detection: detectionOf(decision.Detection), Synthetic: true,
 	}
 	for _, h := range headers {
 		value := h.value
 		if policyHeaders.KeepValue[strings.ToLower(h.name)] {
-			value = r.enf.Scrub(value)
+			value = r.scrub(value)
 		}
-		obs.Headers[r.enf.Scrub(h.name)] = policyHeaders.Header(h.name, value)
+		obs.Headers[r.scrub(h.name)] = r.header(h.name, value)
 	}
-	obs.UserAgent = policyHeaders.Header("User-Agent", r.enf.Scrub(s.userAgent))
+	obs.UserAgent = r.header("User-Agent", r.scrub(s.userAgent))
 	if len(obs.UserAgent) > 160 {
 		obs.UserAgent = obs.UserAgent[:160]
 	}
 	var previewTruncated bool
-	obs.BodyPreview, previewTruncated = redact.Preview([]byte(r.enf.Scrub(s.body)), redact.MaxPreviewBytes)
+	obs.BodyPreview, previewTruncated = r.preview(r.scrub(s.body), redact.MaxPreviewBytes)
 	obs.BodyTruncated = previewTruncated
 	sum := sha256.Sum256([]byte(s.body))
 	obs.BodySHA256 = hex.EncodeToString(sum[:])
@@ -418,9 +465,9 @@ func (r *renderer) renderTCP(s step) (event.Envelope, error) {
 	}
 	sum := sha256.Sum256([]byte(last))
 	obs.LastLineSHA256 = hex.EncodeToString(sum[:])
-	obs.LastLinePreview, obs.LastLineTruncated = redact.Preview([]byte(r.enf.Scrub(last)), redact.MaxPreviewBytes)
+	obs.LastLinePreview, obs.LastLineTruncated = r.preview(r.scrub(last), redact.MaxPreviewBytes)
 	obs.Response.RuleID, obs.Response.Via = decision.RuleID, string(decision.From)
-	obs.Response.ReplyPreview, _ = redact.Preview([]byte(r.enf.Scrub(string(decision.Response))), 128)
+	obs.Response.ReplyPreview, _ = r.preview(r.scrub(string(decision.Response)), 128)
 	rules := []string{"credential_scrub", "honeytoken_scrub"}
 	if obs.LastLineTruncated {
 		rules = append(rules, "preview_truncated")
@@ -436,7 +483,7 @@ func (r *renderer) renderMCP(s step) (event.Envelope, error) {
 	}
 	state.step++
 	if s.rpc == "tools/call" && len(state.tools) < 32 {
-		state.tools = append(state.tools, r.enf.Scrub(s.tool))
+		state.tools = append(state.tools, r.scrub(s.tool))
 	}
 	params := ""
 	if s.rpc == "tools/call" {
@@ -472,11 +519,11 @@ func (r *renderer) renderMCP(s step) (event.Envelope, error) {
 		obs.Step, obs.ToolSequence = 0, nil
 	}
 	if s.rpc != "tools/call" || decision.Action == policy.ActionRefuse {
-		obs.Method = r.enf.Scrub(s.rpc)
+		obs.Method = r.scrub(s.rpc)
 		return r.envelope(s.at, ref(r.sensors.mcp), event.ClassificationInteraction, obs, []string{"honeytoken_scrub"})
 	}
-	obs.Method, obs.ToolName, obs.ArgsLength = "tools/call", r.enf.Scrub(s.tool), len(s.args)
-	obs.ArgsPreview, obs.ArgsTruncated = redact.Preview([]byte(r.enf.Scrub(s.args)), redact.MaxPreviewBytes)
+	obs.Method, obs.ToolName, obs.ArgsLength = "tools/call", r.scrub(s.tool), len(s.args)
+	obs.ArgsPreview, obs.ArgsTruncated = r.preview(r.scrub(s.args), redact.MaxPreviewBytes)
 	sum := sha256.Sum256([]byte(s.args))
 	obs.ArgsSHA256 = hex.EncodeToString(sum[:])
 	switch {
@@ -533,7 +580,7 @@ func (r *renderer) renderSSH(s step) (event.Envelope, []string, error) {
 	if decision != nil {
 		obs.Detection = detectionOf(*decision)
 	}
-	obs.ClientVersionPreview, _ = redact.Preview([]byte(r.enf.Scrub(s.clientVersion)), 255)
+	obs.ClientVersionPreview, _ = r.preview(r.scrub(s.clientVersion), 255)
 	rules := []string{"honeytoken_scrub", "username_content_dropped", "credential_content_dropped", "request_payload_dropped", "channel_payload_dropped"}
 	envelope, err := r.envelope(s.at, ref(r.sensors.ssh), event.ClassificationInteraction, obs, rules)
 	return envelope, digests, err

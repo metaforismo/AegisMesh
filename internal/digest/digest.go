@@ -39,14 +39,18 @@ type Input struct {
 // Report is a comparison of adjacent half-open windows, not incident attribution.
 type Report struct {
 	// OrganizationName is the console's organization setting, omitted when unset.
-	OrganizationName      string                         `json:"organization_name,omitempty"`
-	Window                string                         `json:"window"`
-	AsOf                  string                         `json:"as_of"`
-	Totals                evidenceindex.Totals           `json:"totals"`
-	PreviousTotals        evidenceindex.Totals           `json:"previous_totals"`
-	NewSources            int                            `json:"new_sources"`
-	ReturningSources      int                            `json:"returning_sources"`
-	AutomationSessions    int                            `json:"sessions_consistent_with_automation"`
+	OrganizationName string               `json:"organization_name,omitempty"`
+	Window           string               `json:"window"`
+	AsOf             string               `json:"as_of"`
+	Totals           evidenceindex.Totals `json:"totals"`
+	PreviousTotals   evidenceindex.Totals `json:"previous_totals"`
+	NewSources       int                  `json:"new_sources"`
+	ReturningSources int                  `json:"returning_sources"`
+	// AutomationSessions counts the visits whose reading is likely_automated,
+	// the same visits GET /api/v1/sessions?reading=likely_automated lists.
+	AutomationSessions int `json:"sessions_consistent_with_automation"`
+	// Readings counts the visits of the window for each reading, zeros included.
+	Readings              map[string]int                 `json:"readings"`
 	TopRules              []evidenceindex.RuleCount      `json:"top_rules"`
 	NewTechniques         []rulecatalog.FrameworkMapping `json:"new_techniques"`
 	HoneytokenHits        int                            `json:"honeytoken_hits"`
@@ -163,18 +167,16 @@ func Build(in Input) (Report, error) {
 	} else {
 		out.Visitors = evidenceview.SampleVisitors(current, out.WindowCoverage, from, in.AsOf)
 	}
-	for _, s := range sessions {
-		if s.Automation.Assessment != "consistent_with_automation" {
-			continue
-		}
-		for _, e := range s.Events {
-			t := evidenceview.Time(e)
-			if !t.Before(from) && t.Before(in.AsOf) {
-				out.AutomationSessions++
-				break
-			}
+	out.Readings = map[string]int{}
+	for _, reading := range evidenceview.Readings() {
+		out.Readings[reading] = 0
+	}
+	for i := range sessions {
+		if sessions[i].InWindow(from, in.AsOf.Add(-time.Nanosecond)) {
+			out.Readings[sessions[i].Actor.Assessment]++
 		}
 	}
+	out.AutomationSessions = out.Readings[evidenceview.AssessmentAutomated]
 	rules := map[string]int{}
 	for _, e := range current {
 		for _, id := range e.RuleIDs {
@@ -299,7 +301,7 @@ func Render(report Report, format string) ([]byte, error) {
 		{"Totals and preceding window", map[string]any{"totals": report.Totals, "previous_totals": report.PreviousTotals, "visitor_events": report.VisitorEvents, "previous_visitor_events": report.PreviousVisitorEvents, "new_sources": report.NewSources, "returning_sources": report.ReturningSources}},
 		{"Who came", report.Visitors},
 		{"What visitors did", visitLines(report.VisitGroups)},
-		{"Automation observations", report.AutomationSessions},
+		{"How the visits read", report.Readings},
 		{"Top rules", report.TopRules},
 		{"Newly observed technique relations", report.NewTechniques},
 		{"Planted markers", map[string]int{"honeytoken_hits": report.HoneytokenHits, "agent_canary_hits": report.AgentCanaryHits}},

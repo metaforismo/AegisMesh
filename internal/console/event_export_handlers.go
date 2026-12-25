@@ -45,14 +45,6 @@ func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request, credential
 		return
 	}
 	selected.setHeaders(w, selected.eventPeriod)
-	contentType, extension := "text/plain; charset=utf-8", "log"
-	if format == "ecs" {
-		contentType = "application/x-ndjson"
-		extension = "ndjson"
-	}
-	if format == "otlp-json" {
-		contentType = "application/json"
-		extension = "json"
-	}
-	file.send(contentType, "aegismesh-events-"+format+"."+extension)
+	name, contentType := selected.eventFile(format)
+	file.send(contentType, name)
 }

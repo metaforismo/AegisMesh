@@ -65,7 +65,8 @@ func patient(s *Server) {
 	}
 }
 
-const bigFile = "/api/v1/export/events?window=7d&format=ecs"
+// bigFile is 14 MB, far more than any socket takes in when nobody reads.
+const bigFile = "/api/v1/export/events?window=24h&format=ecs"
 
 // slowly asks for a path and reads the headers and nothing else.
 func slowly(t *testing.T, s *Server, token, path string) (net.Conn, *http.Response) {
