@@ -48,7 +48,9 @@ jobs:
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath ./...
 
       - name: test (-race)
-        run: go test -race ./...
+        run: |
+          go test -race ./...
+          go test ./internal/console/visitormemory
 
       # Uses the runner's preinstalled Node.js; the UI has no npm dependencies.
       - name: console UI tests (node)
@@ -75,6 +77,7 @@ jobs:
         run: |
           go test -run '^$' -fuzz=FuzzEvidenceBatch ./internal/fleet/protocol -fuzztime=15s -fuzzminimizetime=0
           go test -run '^$' -fuzz=FuzzFleetProtocol ./internal/fleet/protocol -fuzztime=15s -fuzzminimizetime=0
+          go test -run '^$' -fuzz=FuzzDecode ./internal/console/visitormemory -fuzztime=15s -fuzzminimizetime=0
           go test -run '^$' -fuzz=FuzzObservationProjection ./internal/evidenceindex -fuzztime=15s -fuzzminimizetime=0
           go test -run '^$' -fuzz=FuzzCursorFilter ./internal/evidenceindex -fuzztime=15s -fuzzminimizetime=0
           go test -run '^$' -fuzz=FuzzParseConfig         ./internal/config            -fuzztime=15s -fuzzminimizetime=0
