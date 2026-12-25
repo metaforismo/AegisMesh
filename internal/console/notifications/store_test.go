@@ -91,7 +91,7 @@ func TestTemplatesNeverInterpolateUntrustedText(t *testing.T) {
 		t.Fatalf("invalid facts rendered %q %q", title, text)
 	}
 	_, text = Render(KindHoneytoken, SeverityCritical, Facts{RuleID: "HT-001", Source: "203.0.113.7", Sensor: "web"}, 3)
-	if text != "HT-001 matched 3 observations from source 203.0.113.7 on sensor web. The marker is operator-owned; its use is an observation, not proof of who used it." {
+	if text != "A credential that only a decoy gives out came back from 203.0.113.7: 3 observations on sensor web (rule HT-001). That is an observation, not proof of who used it." {
 		t.Fatalf("summary = %q", text)
 	}
 }
@@ -130,19 +130,25 @@ func TestGroupingWindow(t *testing.T) {
 
 func TestFoldedTitlesSayWhatHappened(t *testing.T) {
 	for _, testCase := range []struct {
-		kind  string
-		count int
-		want  string
+		kind, rule string
+		count      int
+		want       string
 	}{
-		{KindHoneytoken, 172, "172 more planted-credential alerts in 10 minutes"},
-		{KindHoneytoken, 1, "1 more planted-credential alert in 10 minutes"},
-		{KindCritical, 12, "12 more high-severity findings in 10 minutes"},
-		{KindCanary, 2, "2 more agent-canary alerts in 10 minutes"},
-		{KindCampaign, 1, "1 more new campaign in 10 minutes"},
-		{KindCritical, MaxGroupCount, "At least 1000000 more high-severity findings in 10 minutes"},
+		{KindHoneytoken, "HT-001", 172, "172 uses of a planted credential"},
+		{KindHoneytoken, "", 1, "1 use of a planted credential"}, // stored before the rule was
+		{KindCritical, "EXF-001", 12, "12 serious findings of rule EXF-001"},
+		{KindCanary, "AGT-001", 2, "2 times an instruction planted for AI agents was followed"},
+		{KindCampaign, "", 1, "1 new campaign"},
+		{KindCritical, "", MaxGroupCount, "At least 1000000 serious findings"},
 	} {
-		if got, _ := Render(testCase.kind, SeverityHigh, Facts{Overflow: true}, testCase.count); got != testCase.want {
+		got, summary := Render(testCase.kind, SeverityHigh, Facts{Overflow: true, RuleID: testCase.rule}, testCase.count)
+		if got != testCase.want {
 			t.Errorf("%s ×%d = %q; want %q", testCase.kind, testCase.count, got, testCase.want)
+		}
+		// The window that folds them is one of the clock on the wall and says
+		// nothing about when they happened.
+		if strings.Contains(got+summary, "minute") || strings.Contains(got+summary, "tenant") {
+			t.Errorf("%s: %q %q", testCase.kind, got, summary)
 		}
 	}
 }
@@ -164,8 +170,9 @@ func TestRateLimitFoldsIntoOverflow(t *testing.T) {
 	}
 	page := store.List(everything("cfg:admin"), Filter{Limit: 200})
 	overflow := page.Items[0]
-	if overflow.Title != "80 more planted-credential alerts in 10 minutes" || overflow.GroupCount != 100-ObservationBudget ||
-		!overflow.Overflow || page.Items[1].Overflow || !strings.Contains(overflow.Summary, "20 a minute for this tenant") {
+	if overflow.Title != "80 uses of a planted credential" || overflow.GroupCount != 100-ObservationBudget ||
+		!overflow.Overflow || page.Items[1].Overflow || overflow.RuleID != "HT-001" ||
+		overflow.CreatedAt != base.Add(2*time.Second).Format(time.RFC3339Nano) || overflow.UpdatedAt != base.Add(9900*time.Millisecond).Format(time.RFC3339Nano) {
 		t.Fatalf("overflow = %+v", overflow)
 	}
 	// Account and assignment items are not limited.
