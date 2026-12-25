@@ -57,7 +57,7 @@ func TestSlowReadersHoldNoRequestSlot(t *testing.T) {
 		}
 	}
 	if !s.slots.empty() {
-		t.Errorf("requests waiting for their readers hold slots: %+v", s.slots.byTenant)
+		t.Error("requests waiting for their readers hold slots")
 	}
 	if w := bearer(s, "synthetic-charlie-viewer", "GET", path, ""); w.Code != 200 || len(w.Body.String()) < len(answer)/2 {
 		t.Errorf("a third tenant: %d %.200s", w.Code, w.Body)

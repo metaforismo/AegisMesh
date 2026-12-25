@@ -178,11 +178,19 @@ func TestSlowReadersKeepNobodyWaiting(t *testing.T) {
 			t.Errorf("the other tenant, %s: %d, %d bytes of %d", path, response.StatusCode, len(body), response.ContentLength)
 		}
 	}
-	t.Logf("%d stalled downloads keep %d KiB; the other tenant took %v", len(waiting), s.downloads.usedBytes>>10, time.Since(start))
+	t.Logf("%d stalled downloads keep %d KiB; the other tenant took %v", len(waiting), keptBytes(s.downloads)>>10, time.Since(start))
 	for _, conn := range waiting {
 		_ = conn.Close() // a client that goes away midway
 	}
 	settled(t, s)
+}
+
+// keptBytes reads under the lock: a handler gives its seat back after its client
+// has read the last byte.
+func keptBytes(s *shares) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.usedBytes
 }
 
 // TestSeatsAreShared: how seats divide between principals and tenants, and what
