@@ -245,7 +245,7 @@ each newly stored envelope; `event: heartbeat` with `data: {"time":"…"}` every
 15 s. The stream accepts optional `node=<id>|local`; other filters remain client-side. A browser
 `EventSource` cannot read the status of a failed stream, so on close the UI
 calls `GET /api/v1/session` to tell an expired session from an outage. A slow client is disconnected rather than buffered without bound. At most
-16 concurrent streams (503 beyond). Observation JSON is encoded once per tenant/event
+16 concurrent streams, 8 of one principal and, with several tenants, 12 of one tenant (429 or 503 beyond). Observation JSON is encoded once per tenant/event
 and shared across its node-filter classes; heartbeat frames remain per stream.
 
 ## Audit actions
@@ -1331,9 +1331,8 @@ kind on, `min_severity` `info`.
 the item's first observation increase `group_count` and `updated_at`; they
 do not mark a read item unread. Rate limit per tenant: 20 new
 evidence-derived items per observation minute and 60 per wall minute;
-excess candidates fold into one item per kind per 10 wall minutes, marked
-`"overflow": true` and titled by what happened, for example "172 more
-planted-credential alerts in 10 minutes"; `group_count` is that number. Ring of 2,000 items per tenant, read state for 256 principals,
+excess candidates fold into one item per rule per 10 wall minutes, marked
+`"overflow": true`. It is titled and counted by its events, see round 12. Ring of 2,000 items per tenant, read state for 256 principals,
 16 notification streams (separate from the event streams' 16; streams do not
 take request slots). Live items are sent once when created; grouping
 increments are visible on the next list.
@@ -1915,7 +1914,9 @@ request slot. Two files are made at once; 16 are sent at once, 6 per tenant and 
 principal, counted by its id over all its keys and sessions. A file may take 30 s plus
 its size at 64 KiB/s, and no part of it longer than 15 s. A request slot covers only the
 work: the body is read before it, and the answer, which has 15 s of its own, is written
-after it. Open requests are limited to 64 per tenant, 32 per principal and 32 without
+after it. Live streams, events and
+notifications counted apart, are limited to 8 per principal, 12 per tenant when there are
+several tenants, and 16 in all. Open requests are limited to 64 per tenant, 32 per principal and 32 without
 sign-in, and finished answers to 8 MiB per tenant. Any request can therefore answer 429
 `too_many_requests` or 503 `unavailable`, with `Retry-After`. The answer to a change is
 never dropped for its size.

@@ -375,6 +375,8 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 - **Any console request can answer 429 or 503 with `Retry-After`**, not only downloads:
   open requests, downloads and waiting answers now have shares per tenant and per
   principal. Scripts should wait and try again.
+- One principal can hold 8 live event streams and 8 notification streams instead of all
+  16 of each. A ninth browser tab of the same person gets 429 and no live updates.
 - Exports hold up to 16,384 events and 64 MiB instead of 8,192 and 2 MiB. A file above
   that is refused with 413 `export_too_large`, not 503. The same limits hold for
   `aegismesh export`, `digest`, `campaigns` and `posture`.
