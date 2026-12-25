@@ -122,6 +122,7 @@ func (m *Memory) Between(from, to, open time.Time, test func(*evidenceview.Sessi
 		}
 	}
 	slices.SortFunc(out, func(a, b Period) int { return strings.Compare(a.Source, b.Source) })
+	slices.Sort(undecided)
 	return out, undecided
 }
 
