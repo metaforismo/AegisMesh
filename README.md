@@ -38,7 +38,7 @@ with the checks recorded in the verification ledger and carry the limits stated 
 
 ## Five-minute demo
 
-Requires Go 1.27.4. Local gates, CI, releases, and the container builder use
+Requires Go 1.27.5. Local gates, CI, releases, and the container builder use
 the same security-patched toolchain; local tools derive it from `go.mod`.
 
 ```bash
@@ -132,7 +132,8 @@ Or with Docker: `docker compose -f deploy/compose/docker-compose.yaml up` (see
 
 An authenticated web console and HTTP API inside the same binary. **Opt-in** (`console.enabled`, default
 off), on its own listener (default `127.0.0.1:9120`). Operators sign in with named viewer, analyst or
-admin tokens (`aegismesh console token` generates one). It shows a bounded in-memory evidence index
+admin tokens (`aegismesh console token` generates one). Its first screen draws each recent visit as a
+track across the decoys, and a top bar with five areas leads to the rest. It shows a bounded in-memory evidence index
 (default 50,000 events), a live stream, investigations and a hash-chained audit trail, plus derived
 views: attacker sessions with an actor profile (signals checked, present or not), campaigns (several
 sources that followed the same steps; similar behaviour, not attribution) and a posture review of the
@@ -149,8 +150,9 @@ effective settings. A short allowlist of console settings (session and key lifet
 name, sign-in banner, default window) can be changed in place with a reason when the config file
 allows it, with a change history; everything else stays file-driven. These need a server that
 provides the account endpoints; an older server says so. The UI is plain
-HTML, CSS and ES modules embedded in the binary: no build step, no third-party code, evidence rendered
-as text only.
+HTML, CSS and ES modules embedded in the binary: no build step and no third-party code (the two
+[B612 font files](docs/license-policy.md#typeface-review-2026-12-21) are the only third-party files),
+evidence rendered as text only.
 
 **Limits:** it cannot control sensors or change policy, configuration or evidence. It is single-node
 unless the experimental features below are enabled. With evidence encryption on, the console shows only

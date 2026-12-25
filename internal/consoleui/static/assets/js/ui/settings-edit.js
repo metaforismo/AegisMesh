@@ -153,16 +153,10 @@ function settingRow(initial, ctx, opts) {
     const label = settingLabel(item.key, item);
     const isPosture = item.key === 'posture.accepted';
     row.setAttribute('class', ['setting', st.editable || EDITABLE_KEYS.includes(item.key) ? 'setting--allow' : '', item.overridden ? 'is-overridden' : '', open ? 'is-editing' : ''].filter(Boolean).join(' '));
-    const change = st.editable && !open ? h('button', { class: ['btn', 'btn--sm'], type: 'button', 'aria-label': `Change ${label}` }, icon('settings', { size: 'sm' }), 'Change') : null;
+    const change = st.editable && !open ? h('button', { class: ['btn', 'btn--sm'], type: 'button', 'aria-label': `Change ${label}` }, 'Change') : null;
     const revert = st.editable && !open && item.overridden ? h('button', { class: ['btn', 'btn--sm', 'btn--ghost'], type: 'button' }, 'Revert to file value') : null;
     const history = EDITABLE_KEYS.includes(item.key) && !isPosture && opts.history
       ? h('a', { class: 'setting__history', href: href('settings', 'history', { key: item.key }) }, icon('history', { size: 'sm' }), 'History', h('span', { class: 'visually-hidden' }, ` of ${label}`)) : null;
-    const why = {
-      // Said once, in the page's banner.
-      permission: '',
-      off: 'Editable here when console editing is on (see above).',
-      posture: '',
-    }[st.why] || '';
     const fileText = item.overridden ? formatSettingRaw(item, item.file_value) : '';
     // Allowlisted values read in the same words as the file value they
     // override and the history ("12 hours", not "12h" beside "8 hours").
@@ -171,20 +165,19 @@ function settingRow(initial, ctx, opts) {
       : String(item.value ?? '—');
     const multiline = item.key === 'console.sign_in_banner' && valueText.length > 60;
     const children = [
-      h('dt', { class: 'setting__label' }, label,
-        // The server's word: editable in the console (for whoever may).
-        item.editable === true && !isPosture ? h('span', { class: 'setting__tag' }, 'Editable') : null),
+      h('dt', { class: 'setting__label' }, label),
       h('dd', { class: 'setting__value' },
         h('span', { class: ['setting__text', valueKind(item), multiline ? 'setting__text--block' : ''] }, valueText),
         sourceChip(item)),
+      change || revert || history ? h('dd', { class: 'setting__actions' }, change, revert, history) : null,
       h('dd', { class: 'setting__how' },
-        item.overridden ? h('span', { class: 'setting__override' }, 'Overrides the config file value ', h('strong', null, fileText), '.') : null,
+        item.overridden ? h('span', { class: 'setting__override' }, 'Overrides file value ', h('strong', null, fileText), '.') : null,
         isPosture ? h('span', { class: 'setting__note' }, 'Accepted and revoked on ', h('a', { href: '#/posture' }, 'Posture'), ', one check at a time, with a reason and an end date.') : null,
-        !isPosture && item.note ? h('span', { class: 'setting__note' }, String(item.note)) : null,
-        st.editable || (EDITABLE_KEYS.includes(item.key) && !isPosture && item.constraints) ? h('span', { class: ['setting__note', 'muted'] }, [constraintText(item), item.applies ? `${appliesText(item.applies)}.` : ''].filter(Boolean).join(' ')) : null,
-        why ? h('span', { class: ['setting__note', 'muted'] }, why) : null,
-        change || revert || history ? h('span', { class: ['btn-row', 'setting__actions'] }, change, revert, history) : null,
-        typeof item.key === 'string' && item.key ? copyable(item.key, { label: `config key ${item.key}` }) : null,
+        // The key names the setting; opened, it can be copied and explained.
+        typeof item.key === 'string' && item.key ? h('details', { class: 'setting__key' }, h('summary', null, h('code', null, item.key)),
+          h('p', null, copyable(item.key, { label: `config key ${item.key}` })),
+          !isPosture && item.note ? h('p', null, String(item.note)) : null,
+          st.editable || (EDITABLE_KEYS.includes(item.key) && !isPosture && item.constraints) ? h('p', null, [constraintText(item), item.applies ? `${appliesText(item.applies)}.` : ''].filter(Boolean).join(' ')) : null) : null,
         status),
     ];
     if (open) {
@@ -244,13 +237,9 @@ export const settingsAreRound6 = (body) => typeof body?.editing === 'string' || 
 // Editing is off: why, and how to turn it on. Calm, specific, no
 // disabled-looking forms anywhere on the page.
 export function editingOffNotice() {
-  return h('section', { class: ['panel', 'editing-off'], 'aria-labelledby': 'editing-off-title' },
-    h('div', { class: 'panel__body' },
-      h('h2', { class: 'editing-off__title', id: 'editing-off-title' }, icon('lock', { size: 'sm' }), 'Console editing is off'),
-      h('p', null, 'Every value on this page comes from the config file. That is the default: the file stays the one source of truth, and every change goes through your usual configuration review.'),
-      h('p', null, 'To let people with “', permissionLabel('settings.manage'), '” change the allowlisted console settings here (session lifetime and idle timeout, API key lifetimes, organisation name, sign-in banner, default time window, accepted posture risk), set this in the config file and restart:'),
-      h('pre', { class: ['code', 'editing-off__code'] }, 'console:\n  settings_editing: console'),
-      h('p', { class: 'muted' }, 'Changes made in the console are stored in its state directory and applied over the config file; the file itself is never written. Each change needs a reason and is kept in the change history and the audit trail. Nothing touching sensors, listeners, TLS, evidence storage, detection actions, fleet or tenants can be changed this way.')));
+  return ['Every value comes from the config file, so each change goes through your usual review. To let people with “', permissionLabel('settings.manage'), '” change session and key lifetimes, the organisation name, the sign-in banner, the default window and accepted risks here, set this and restart:',
+    h('code', { class: 'cmd' }, 'console:\n  settings_editing: console'),
+    'Changes are then stored in the console’s state directory and applied over the file; the file itself is never written. Sensors, listeners, TLS, storage, detection, fleet and tenants can never be changed this way.'];
 }
 
 // ---- Change history ------------------------------------------------------------------
@@ -283,7 +272,7 @@ export function historyView({ entries, keyFilter, labels, constraints = {}, onFi
       { label: 'Reason', className: 'col-summary', cell: (e) => (e.reason ? h('span', { class: 'change__reason' }, e.reason) : h('span', { class: 'muted' }, '—')) },
     ],
     rows: shown,
-  }) : empty(keyFilter ? 'No changes to this setting' : 'No setting has been changed here', keyFilter ? 'It still has the value from the config file, or it was changed before the history was kept.' : 'Changes made in the console appear here with who made them, the old and new value, and the reason.', null, { icon: 'history' });
+  }) : empty(keyFilter ? 'No changes to this setting' : 'No setting has been changed here', keyFilter ? 'It still has the value from the config file, or it was changed before the history was kept.' : '', null, { icon: 'history' });
   return { filter, body, count: shown.length };
 }
 

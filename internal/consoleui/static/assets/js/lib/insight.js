@@ -10,6 +10,7 @@
 // posture review is a configuration review, never a security guarantee.
 
 import { formatCount } from './format.js';
+import { surfacesOf } from './taxonomy.js';
 
 // ---- Shared helpers -----------------------------------------------------------
 
@@ -169,7 +170,7 @@ export function normalizeCampaign(c) {
     eventCount: num(o.event_count),
     firstSeen: typeof o.first_seen === 'string' ? o.first_seen : '',
     lastSeen: typeof o.last_seen === 'string' ? o.last_seen : '',
-    sensorKinds: arr(o.sensor_kinds).map(String),
+    sensorKinds: surfacesOf(o),
     ruleIds: arr(o.rule_ids).filter((r) => typeof r === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(r)),
     maxSeverity: typeof o.max_severity === 'string' ? o.max_severity : '',
     stages: arr(o.stages).map(String),
@@ -371,10 +372,3 @@ export function postureCounts(res) {
   return { attention: count('attention'), accepted: count('accepted'), ok: count('ok'), info: count('info') };
 }
 
-// The Overview's one quiet line.
-export function postureLine(counts) {
-  if (!counts) return '';
-  const acc = counts.accepted ? `; ${counts.accepted} accepted as a known risk` : '';
-  if (!counts.attention) return `Configuration review: nothing needs attention${acc} (${plural(counts.ok, 'check')} ${counts.ok === 1 ? 'looks' : 'look'} right).`;
-  return `Configuration review: ${plural(counts.attention, 'item')} ${counts.attention === 1 ? 'needs' : 'need'} attention${acc}.`;
-}

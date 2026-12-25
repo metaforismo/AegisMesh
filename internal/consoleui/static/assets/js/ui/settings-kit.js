@@ -138,7 +138,7 @@ export function keyReveal(minted, { onDone, owner = '' } = {}) {
   const status = h('p', { class: 'field__hint', role: 'status' });
   const copy = h('button', { class: ['btn', 'btn--primary'], type: 'button' }, icon('copy', { size: 'sm' }), 'Copy key');
   const done = h('button', { class: 'btn', type: 'button' }, 'I have stored it');
-  const valueEl = h('pre', { class: ['code', 'token-value', 'reveal__value'], tabindex: '0', 'aria-label': 'API key, shown once' }, text);
+  const valueEl = h('pre', { class: ['token-value', 'reveal__value'], tabindex: '0', 'aria-label': 'API key, shown once' }, text);
   const el = h('section', { class: 'reveal', role: 'region', 'aria-labelledby': titleId, tabindex: '-1' },
     h('div', { class: 'reveal__head' },
       h('h2', { class: 'reveal__title', id: titleId }, icon('key'), owner ? `New API key for ${owner}` : 'Your new API key'),
@@ -328,8 +328,9 @@ export function settingsSection(section) {
         h('span', { class: ['src-chip', `src-chip--${['config', 'default', 'env', 'runtime'].includes(it.source) ? it.source : 'unknown'}`], title: src.hint },
           h('span', { class: 'src-chip__mark', 'aria-hidden': 'true' }), src.label)),
       h('dd', { class: 'setting__how' },
-        it.note ? h('span', { class: 'setting__note' }, String(it.note)) : null,
-        typeof it.key === 'string' && it.key ? copyable(it.key, { label: `config key ${it.key}` }) : null));
+        typeof it.key === 'string' && it.key ? h('details', { class: 'setting__key' }, h('summary', null, h('code', null, it.key)),
+          h('p', null, copyable(it.key, { label: `config key ${it.key}` })), it.note ? h('p', null, String(it.note)) : null)
+          : it.note ? String(it.note) : null));
   }));
 }
 

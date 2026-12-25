@@ -142,7 +142,7 @@ function createAccountDialog(v, roles = []) {
 
 async function accounts(v) {
   const { ctx } = v;
-  v.hint = 'Open an account to change its role, tenants or status, or to manage its keys and sessions. Configured and single sign-on accounts are read-only here.';
+  v.about = ['config', 'oidc', 'managed'].map((s) => [sourceMeta(s).long, sourceMeta(s).why]);
   const holder = h('div');
   let filter = 'all';
   let roleList = [];
@@ -152,6 +152,7 @@ async function accounts(v) {
     roleList = rl.items || [];
     const items = Array.isArray(r.value?.items) ? r.value.items : [];
     const limits = r.value?.limits || {};
+    v.title ||= items.length ? `${plural(items.length, 'account')}, ${items.filter((a) => Number(a.active_sessions) > 0).length} signed in` : 'No accounts yet';
     const count = (s) => items.filter((a) => s === 'all' || a.source === s).length;
     const create = ctx.can('accounts.manage') ? h('button', { class: ['btn', 'btn--primary'], type: 'button' }, icon('plus', { size: 'sm' }), 'Create account') : null;
     create?.addEventListener('click', async () => {
@@ -165,8 +166,8 @@ async function accounts(v) {
       const shown = items.filter((a) => filter === 'all' || a.source === filter);
       mount(holder, h('div', { class: 'stack-lg' },
         panel({
-          title: 'Accounts', primary: true, flush: true,
-          meta: `${plural(items.length, 'account')}${limits.max_accounts ? ` of at most ${formatCount(limits.max_accounts)}` : ''}${limits.max_keys_per_account ? ` · up to ${limits.max_keys_per_account} active keys each` : ''}`,
+          title: 'Accounts', flush: true,
+          meta: limits.max_accounts ? `Up to ${formatCount(limits.max_accounts)}${limits.max_keys_per_account ? `, ${limits.max_keys_per_account} keys each` : ''}` : null,
           actions: [helpTip(glossaryEntry('account')), create],
           body: h('div', null,
             h('div', { class: 'panel-toolbar' }, segmented({
@@ -175,9 +176,7 @@ async function accounts(v) {
               onChange: (k) => { filter = k; paint(); },
             })),
             shown.length ? accountsTable(shown, roleList) : empty('No accounts from this source', filter === 'oidc' ? 'Single sign-on identities appear after their first sign-in.' : 'Create a managed account for a person or a service.')),
-        }),
-        h('div', { class: ['grid', 'grid--3', 'source-notes'] }, ['config', 'oidc', 'managed'].map((s) => h('div', { class: 'source-note' },
-          sourceBadge(s), h('p', null, sourceMeta(s).why))))));
+        }),));
     };
     paint();
   };
@@ -209,8 +208,12 @@ async function accountDetail(v) {
     return panel({ body: sectionFailure(v, first.error, () => ctx.rerender()) });
   }
   v.detailName = String(first.value?.name || accountId);
-  v.subtitle = `${sourceMeta(first.value?.source).long} · ${kindLabel(first.value?.kind)}`;
-  v.hint = accountEditable(first.value) ? 'Change role, tenants or status; create or revoke its keys; sign out its sessions.' : 'Read-only here. You can still revoke its keys and sign out its sessions.';
+  v.lead = `${sourceMeta(first.value?.source).long}, ${kindLabel(first.value?.kind).toLowerCase()}. ${accountEditable(first.value) ? '' : 'Read-only here, except for revoking its keys and sessions.'}`;
+  v.about = [
+    [sourceMeta(first.value?.source).long, sourceMeta(first.value?.source).why],
+    ['Its keys', first.value?.source === 'config' ? 'A configured operator creates its own keys in its Settings. You can revoke them here.' : first.value?.source === 'oidc' ? 'Single sign-on identities do not use API keys on this server.' : 'The account signs in with API keys; there is no password. A key keeps working when the role changes, with the new role.'],
+    ['Its sessions', 'They end when they expire, idle out or are revoked.'],
+  ];
 
   const paint = (a) => {
     const src = sourceMeta(a.source);
@@ -242,7 +245,7 @@ async function accountDetail(v) {
         summary.el,
         h('div', { class: 'form__row' }, name.el, h('div', null, role.el, roleHint)),
         tenants.el,
-        h('div', { class: 'form__actions' }, submit, h('span', { class: 'field__hint' }, 'Takes effect on the account’s next request. Its keys keep working with the new role.')));
+        h('div', { class: 'form__actions' }, submit, h('span', { class: 'field__hint' }, 'Applies from its next request. Existing keys get the new role.')));
       wireForm(form, {
         submit, summary,
         checks: [
@@ -261,14 +264,14 @@ async function accountDetail(v) {
           await reload();
         },
       });
-      access = panel({ title: 'Access', primary: true, body: form });
+      access = panel({ title: 'Access', body: form });
     } else {
       access = panel({
-        title: 'Access', primary: true, meta: 'Read-only here',
+        title: 'Access',
         body: h('div', { class: 'stack' },
           accountEditable(a)
-            ? banner('info', 'Read-only for you', `Changing accounts needs “${permissionLabel('accounts.manage')}”, which your role does not include.`)
-            : banner('info', `${src.long}: changed outside the console`, src.why),
+            ? h('p', { class: 'note' }, `Changing accounts needs “${permissionLabel('accounts.manage')}”, which your role does not include.`)
+            : h('p', { class: 'note' }, `${src.long}: changed outside the console.`),
           kv([
             ['Role', isRoleId(a.role) ? h('a', { href: href('settings', 'roles', a.role) }, roleNameOf(a.role, roleList)) : roleNameOf(a.role, roleList)],
             ['Tenants', h('span', { class: 'chip-row' }, (a.tenants || []).map((t) => chip(t, { mono: true })))],
@@ -305,7 +308,7 @@ async function accountDetail(v) {
       actions: statusAction,
       body: kv([
         ['Account id', copyable(a.id, { label: 'account id' })],
-        ['Source', h('span', { class: 'stack-tight' }, sourceBadge(a.source), h('span', { class: 'muted' }, src.why))],
+        ['Source', sourceBadge(a.source)],
         ['Kind', kindLabel(a.kind)],
         ['Status', badge(statusMeta.badge, statusMeta.label)],
         ['Created', a.created_at ? h('span', null, timeEl(a.created_at), a.created_by ? h('span', { class: 'muted' }, ` by ${a.created_by}`) : null) : h('span', { class: 'muted' }, a.created_by ? `Not recorded (${a.created_by})` : 'Not recorded')],
@@ -330,18 +333,17 @@ async function accountDetail(v) {
           },
         })) : null,
         managed && a.status !== 'active' ? h('p', { class: ['panel-inset', 'muted'] }, 'Enable the account to create keys for it.') : null,
-        !managed ? h('p', { class: ['panel-inset', 'muted'] }, a.source === 'config' ? 'A configured operator creates its own keys in its Settings. You can revoke them here.' : 'Single sign-on identities do not use API keys on this server.') : null,
         keyItems.length ? keysTable(keyItems, {
           caption: `API keys of ${a.name}`,
           onRevoke: !ctx.can('accounts.manage') ? null : (k) => revokeKeyFlow(k, { revoke: (id) => ctx.api.revokeAccountKey(a.id, id), after: reload, owner: a.name }),
-        }) : empty('No keys', managed ? 'This account cannot sign in until it has a key.' : 'This account has no API keys.', null, { icon: 'key' })),
+        }) : empty('No keys', managed ? 'It cannot sign in without one.' : '', null, { icon: 'key' })),
     });
 
     const sessionPanel = panel({
       title: 'Sessions', flush: true, meta: plural(sessionItems.length, 'signed-in session'),
       body: sessionItems.length ? sessionsTable(sessionItems, {
         onRevoke: !ctx.can('sessions.manage') ? null : (s) => revokeSessionFlow(ctx, s, { revoke: (handle) => ctx.api.revokeAnySession(handle), after: reload, who: a.name }),
-      }) : empty('No sessions', 'This account is not signed in anywhere right now.', null, { icon: 'devices' }),
+      }) : empty('Not signed in anywhere', '', null, { icon: 'devices' }),
     });
 
     mount(holder, h('div', { class: 'stack-lg' },
@@ -362,7 +364,7 @@ async function accountDetail(v) {
 
 async function activeSessions(v) {
   const { ctx } = v;
-  v.hint = 'Sign out a session you do not recognise. Revoking your own session here signs you out.';
+  v.about = [['Active sessions', 'They end when they expire, idle out or are revoked. Revoking your own signs you out.']];
   const holder = h('div');
   const load = async () => {
     const r = await attempt(v, () => ctx.api.allSessions({ signal: ctx.signal }));
@@ -370,15 +372,15 @@ async function activeSessions(v) {
     const items = Array.isArray(r.value?.items) ? r.value.items : [];
     const accountsSeen = new Set(items.map((s) => s.account_id)).size;
     mount(holder, panel({
-      title: 'Active sessions', primary: true, flush: true,
-      meta: `${plural(items.length, 'session')} across ${plural(accountsSeen, 'account')}. Sessions end when they expire, idle out or are revoked.`,
+      title: 'Signed in now', flush: true,
+      meta: `${plural(items.length, 'session')} across ${plural(accountsSeen, 'account')}`,
       body: items.length ? sessionsTable(items, {
         showAccount: true,
         accountCell: (s) => (isAccountId(s.account_id)
           ? h('a', { href: href('settings', 'accounts', s.account_id) }, String(s.account_name || s.account_id))
           : String(s.account_name || 'unknown')),
         onRevoke: !ctx.can('sessions.manage') ? null : (s) => revokeSessionFlow(ctx, s, { revoke: (handle) => ctx.api.revokeAnySession(handle), after: load, who: s.account_name || 'that account' }),
-      }) : empty('No sessions', 'Nobody is signed in, which only happens right after a restart.'),
+      }) : empty('Nobody is signed in', ''),
     }));
   };
   await load();
@@ -387,58 +389,61 @@ async function activeSessions(v) {
 
 // ---- Effective settings (read-only) -------------------------------------------------
 
-const FILE_NOTE = 'Read-only in the console. These are the values the server is running with: change them in the config file (or the environment, where marked) and restart. Copy a key to find it in the file.';
+// The effective settings, read once for every section of a page.
+const adminSettings = (v) => (v.shared.settings ||= attempt(v, () => v.ctx.api.adminSettings({ signal: v.ctx.signal })));
 
 async function configPage(v, page) {
   const { ctx } = v;
-  v.hint = 'Read the values in effect, where each comes from and how to change it.';
-  const r = await attempt(v, () => ctx.api.adminSettings({ signal: ctx.signal }));
-  if (r.error) return panel({ body: sectionFailure(v, r.error, () => ctx.rerender()) });
+  const r = await adminSettings(v);
+  if (r.error) return panel({ title: page.label, body: sectionFailure(v, r.error, () => ctx.rerender()) });
   const body = r.value || {};
   const { byId } = groupSettings(body);
   const sections = (page.settings || []).map((id) => byId.get(id)).filter(Boolean);
-  const generated = body.generated_at;
   const round6 = settingsAreRound6(body);
   const canManage = ctx.can('settings.manage');
   const hasAllowlisted = sections.some((sec) => (sec.items || []).some((it) => EDITABLE_KEYS.includes(it.key) && it.key !== 'posture.accepted'));
   const editingOff = round6 && body.editing === 'off';
-  const anyEditable = round6 && sections.some((sec) => (sec.items || []).some((it) => it.editable && it.key !== 'posture.accepted'));
-  if (anyEditable && canManage) v.hint = 'Change a value marked Editable: give a reason, save, and read the server’s answer. Everything else comes from the config file.';
   // Organisation name and banner live in /meta too: refresh the top bar.
   const onChanged = (item) => { if (['console.organization_name', 'console.sign_in_banner'].includes(item.key)) ctx.refreshMeta?.(); };
-  const note = typeof body.note === 'string' && body.note ? `${sentence(body.note)} Copy a key to find it in the file.` : FILE_NOTE;
-  let lead;
-  if (!round6) lead = banner('info', 'File-driven settings', note);
-  else if (editingOff && hasAllowlisted) lead = editingOffNotice();
-  else if (editingOff) lead = banner('info', 'File-driven settings', note);
-  else if (hasAllowlisted && !canManage) lead = banner('info', 'Some values can be changed in the console', `They are marked Editable for people with “${permissionLabel('settings.manage')}”, which your role does not include. The rest come from the config file.`);
-  else if (hasAllowlisted) lead = banner('info', 'Some values can be changed here', 'Values marked Editable can be changed with a reason; the console stores the change and the config file is never written. Everything else comes from the config file: change it there and restart.');
-  else lead = banner('info', 'File-driven settings', note);
-  return h('div', { class: 'stack-lg' },
-    lead,
-    page.id === 'sso' ? ssoGuide(byId.get('sso')) : null,
-    page.id === 'console' && !sections.length ? olderServerState({ title: 'This server does not provide console settings yet', detail: 'The organisation name, sign-in banner and default window arrive with a newer AegisMesh server. Until then, the console shows no organisation name and no banner.', actions: [] }) : null,
-    sections.length ? sections.map((sec, i) => panel({
-      title: String(sec.title || sec.id), primary: i === 0,
-      meta: generated ? h('span', null, 'Effective values, read ', timeEl(generated, { relative: true })) : 'Effective values',
-      body: round6 ? editableSection(sec, ctx, { body, canManage, history: ctx.can('settings.read'), onChanged }) : settingsSection(sec),
-    })) : page.id === 'console' ? null : panel({ body: empty('This server does not report these settings', 'It may be older than the console, or the section is not enabled. Check the config file directly.', null, { icon: 'info' }) }));
+  // One line says who may change what here; the panel says how.
+  const line = !hasAllowlisted || !round6 ? 'Set in the config file. Change it there and restart.'
+    : editingOff ? 'Read-only: console editing is off on this server.'
+      : !canManage ? `Some values can be changed here by people with “${permissionLabel('settings.manage')}”, which your role does not include.`
+        : 'Values with a Change button can be changed here, with a reason. The rest come from the config file.';
+  if (!v.shared.told) {
+    v.shared.told = true;
+    v.about = [
+      ['Effective values', ['What the server is running with', body.generated_at ? [', read ', timeEl(body.generated_at, { relative: true })] : null, '. Each says where it comes from; open its key to copy it and find it in the file.']],
+      typeof body.note === 'string' && body.note ? ['The server’s own words', sentence(body.note)] : null,
+      editingOff && hasAllowlisted ? ['How to turn editing on', editingOffNotice()] : null,
+      round6 && !editingOff && hasAllowlisted ? ['What changing one does', 'The console stores the change and applies it over the config file, which is never written. Each change needs a reason and is kept in Records and in the audit trail.'] : null,
+    ].filter(Boolean);
+  }
+  const sso = page.id === 'sso' ? ssoGuide(byId.get('sso')) : null;
+  if (page.id === 'console' && !sections.length) return olderServerState({ title: 'This server does not provide console settings yet', detail: 'The organisation name, sign-in banner and default window arrive with a newer AegisMesh server. Until then, the console shows no organisation name and no banner.', actions: [] });
+  if (!sections.length) return sso || panel({ title: page.label, body: empty('This server does not report these settings', 'Check the config file directly.', null, { icon: 'info' }) });
+  return h('div', { class: 'stack-lg' }, sections.map((sec, i) => panel({
+    title: page.id === 'console' ? 'Values in effect' : sections.length === 1 ? page.label : String(sec.title || sec.id),
+    meta: i ? null : line,
+    body: [i ? null : sso, round6 ? editableSection(sec, ctx, { body, canManage, history: ctx.can('settings.read'), onChanged }) : settingsSection(sec)],
+  })));
 }
 
 // ---- Change history -------------------------------------------------------------------
 
 async function historyPage(v) {
   const { ctx } = v;
-  v.hint = 'Read who changed which console setting, from what to what, and why. Filter by setting; each setting links here.';
+  v.about = [['Change history', 'Who changed which console setting, from what to what, and why. The server keeps a bounded history; the audit trail keeps every record.']];
   const keyFilter = isSettingKey(ctx.route.query?.key) ? ctx.route.query.key : '';
   const [hist, set] = await Promise.all([
     attempt(v, () => ctx.api.settingsHistory('', { signal: ctx.signal })),
-    attempt(v, () => ctx.api.adminSettings({ signal: ctx.signal })),
+    adminSettings(v),
   ]);
   if (hist.error) {
     return panel({ body: sectionFailure(v, hist.error, () => ctx.rerender(), { title: 'This server does not record setting changes yet', detail: 'Settings on this server come only from the config file, so there is no change history in the console. Your configuration repository’s history is the record.', actions: [h('a', { class: 'btn', href: '#/settings/security' }, 'Read the effective settings')] }) });
   }
   const entries = normalizeHistory(hist.value);
+  v.title = entries.length ? `${plural(entries.length, 'setting change')} made here` : 'No setting has been changed here';
   const labels = { ...SETTING_LABELS };
   const constraints = {};
   for (const sec of Array.isArray(set.value?.sections) ? set.value.sections : []) {
@@ -450,8 +455,8 @@ async function historyPage(v) {
   const paint = (k) => {
     const view = historyView({ entries, keyFilter: k, labels, constraints, onFilter: (next) => ctx.navigate(href('settings', 'history', next ? { key: next } : {})) });
     mount(holder, panel({
-      title: 'Change history', primary: true, flush: true,
-      meta: `${plural(view.count, 'change')}${k ? '' : ', newest first'}. The server keeps a bounded history; the audit trail keeps every record.`,
+      title: 'Setting changes', flush: true,
+      meta: `${plural(view.count, 'change')}, newest first`,
       actions: ctx.can('audit.read') ? h('a', { class: 'btn', href: href('audit', { action: 'settings.update' }) }, 'In the audit trail') : null,
       body: h('div', null, h('div', { class: ['panel-toolbar', 'history-filter'] }, view.filter), view.body),
     }));
@@ -463,8 +468,7 @@ async function historyPage(v) {
 function ssoGuide(section) {
   const enabled = (section?.items || []).some((it) => it.key === 'console.oidc.enabled' && /^(enabled|on|true)$/i.test(String(it.value)));
   if (enabled) return null;
-  return banner('info', 'Single sign-on is not configured',
-    h('p', null, 'Operators sign in with configured tokens and managed API keys. To add OpenID Connect, set the console.oidc section of the config file and restart; the console never stores the client secret. '),
+  return h('p', { class: 'reading' }, h('strong', null, 'Single sign-on is not configured.'), ' Operators sign in with tokens and API keys. To add OpenID Connect, set ', h('code', null, 'console.oidc'), ' in the config file and restart. ',
     h('a', { href: 'https://github.com/metaforismo/AegisMesh/blob/master/docs/configuration.md' }, 'Configuration reference'));
 }
 
@@ -479,7 +483,11 @@ export function sinceValue(key, now = Date.now()) {
 
 function auditExport(v) {
   const { ctx } = v;
-  v.hint = 'Download the audit chain for review or archive. The download is itself recorded in the audit trail.';
+  v.about = [
+    ['The audit file', 'The chain of the tenant you are in, oldest first: who did what, when, from where, and the outcome. The download is itself recorded.'],
+    ['What its hashes show', 'Each record carries its own hash and the one before it, so a copy can be checked later: it shows nothing was altered after the fact, not what was never recorded.'],
+    ['No secrets', 'Tokens, keys and session cookies are never written to the audit trail.'],
+  ];
   const summary = errorSummary();
   const format = choices({ legend: 'Format', name: 'format', value: 'jsonl', options: [['jsonl', 'JSON Lines', 'One record per line, with the hash-chain fields'], ['csv', 'CSV', 'For a spreadsheet']] });
   const since = choices({ legend: 'Records', name: 'since', value: '', options: SINCE });
@@ -498,36 +506,29 @@ function auditExport(v) {
       toast('ok', `Audit export saved as ${saved.name}. The export is recorded in the audit trail.`);
     },
   });
-  return h('div', { class: ['grid', 'grid--2'] },
-    panel({ title: 'Export the audit trail', primary: true, body: form }),
-    panel({
-      title: 'What the file holds',
-      actions: helpTip(glossaryEntry('audit')),
-      body: h('ul', { class: 'bullets' },
-        h('li', null, 'The audit chain of the tenant you are in, oldest first, at most 10,000 records: who did what, when, from where, and the outcome. For a longer chain, export a shorter period.'),
-        h('li', null, 'Each record carries its hash and the previous record’s hash, so a copy can be checked against the chain later. It shows the chain was not altered after the fact; it cannot show what was never recorded.'),
-        h('li', null, 'No secrets: tokens, keys and session cookies are never written to the audit trail.'),
-        h('li', null, h('a', { href: '#/audit' }, 'Read the audit trail in the console'))),
-    }));
+  return panel({ title: 'Export the audit trail', meta: 'At most 10,000 records; for a longer chain, export a shorter period.', actions: [helpTip(glossaryEntry('audit')), h('a', { href: '#/audit' }, 'Read it here')], body: form });
 }
 
 // ---- System ------------------------------------------------------------------------
 
 async function system(v) {
   const { ctx } = v;
-  v.hint = 'Check the version and the health of each component. Support asks for these first.';
   const [sys, set] = await Promise.all([
     attempt(v, () => ctx.api.system({ signal: ctx.signal })),
-    attempt(v, () => ctx.api.adminSettings({ signal: ctx.signal })),
+    adminSettings(v),
   ]);
   if (sys.error) return panel({ body: sectionFailure(v, sys.error, () => ctx.rerender()) });
   const s = sys.value || {};
   const comps = Array.isArray(s.components) ? s.components : [];
+  const working = comps.filter((c) => c.status === 'ok').length;
+  const off = comps.filter((c) => c.status === 'off').length;
+  v.title = !comps.length ? `AegisMesh ${s.version || ''}`.trim() : working + off === comps.length ? 'Every part is working' : `${plural(comps.length - working - off, 'part')} not working as ${comps.length - working - off === 1 ? 'it' : 'they'} should`;
+  v.about = [['Licence', 'Apache-2.0. Third-party notices are in the release’s NOTICE file.']];
   const other = set.value ? groupSettings(set.value).other : [];
   return h('div', { class: 'stack-lg' },
     h('div', { class: ['grid', 'grid--2'] },
       panel({
-        title: 'Build', primary: true,
+        title: 'Build',
         body: kv([
           ['Version', h('strong', null, String(s.version || '—'))],
           ['Commit', s.commit ? copyable(String(s.commit), { label: 'commit' }) : '—'],
@@ -536,14 +537,11 @@ async function system(v) {
           ['Config schema', String(s.config_schema || '—')],
           ['Started', s.started_at ? timeEl(s.started_at, { relative: true }) : '—'],
           ['Uptime', formatDuration(s.uptime_seconds)],
-          // The server has no licence page (licenses_url is empty); the
-          // release's LICENSE and NOTICE files list them.
-          ['Licences', h('span', { class: 'muted' }, 'Apache-2.0; third-party notices are in the release’s NOTICE file')],
         ]),
       }),
       panel({
         title: 'Components', flush: true,
-        meta: `${comps.filter((c) => c.status === 'ok').length} of ${comps.length} working`,
+        meta: `${working} working${off ? `, ${off} off` : ''}`,
         body: comps.length ? table({
           caption: 'Component health',
           columns: [
@@ -552,9 +550,9 @@ async function system(v) {
             { label: 'Detail', className: 'col-summary', cell: (c) => String(c.detail || '—') },
           ],
           rows: comps,
-        }) : empty('No components reported', 'This server does not report component health.'),
+        }) : empty('This server does not report component health', ''),
       })),
-    other.length ? other.map((sec) => panel({ title: String(sec.title || sec.id), meta: 'Other settings (read-only)', body: settingsSection(sec) })) : null);
+    other.length ? other.map((sec) => panel({ title: String(sec.title || sec.id), body: settingsSection(sec) })) : null);
 }
 
 const RENDER = {
