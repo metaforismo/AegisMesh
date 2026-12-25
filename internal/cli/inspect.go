@@ -39,7 +39,7 @@ canary_invocation, correlation_signal); it applies before --limit, so
 --limit N caps matching rows. Export keeps the native envelope by default;
 --profile ecs emits the documented ECS-compatible mapping while preserving
 the complete native envelope under the aegismesh field. Encrypted segments
-require one or more explicit native age/X25519 identity files; repeat
+require one or more explicit native age identity files; repeat
 --identity during key rotation. Open v3 segments return the last checkpoint prefix
 with a notice; --require-sealed rejects them. Exit 0 means the requested read
 succeeded (possibly incomplete); exit 1 means a read/output failure; exit 2
@@ -73,7 +73,7 @@ func (c *inspectCmd) list(args []string) error {
 	var class singleValueFlag
 	fs.Var(&class, "classification", "filter to one evidence class (interaction|canary_invocation|correlation_signal)")
 	var identities identityFilesFlag
-	fs.Var(&identities, "identity", "native age/X25519 identity file (repeatable)")
+	fs.Var(&identities, "identity", "native age identity file (repeatable)")
 	requireSealed := fs.Bool("require-sealed", false, "reject segments without a final seal")
 	verify := fs.Bool("verify", false, "recompute integrity hashes while reading")
 	if err := parseIdentityFlags(fs, args); err != nil {
@@ -184,7 +184,7 @@ func (c *inspectCmd) show(args []string) error {
 	dataDir := fs.String("data-dir", "./data", "evidence directory")
 	id := fs.String("id", "", "event id to display")
 	var identities identityFilesFlag
-	fs.Var(&identities, "identity", "native age/X25519 identity file (repeatable)")
+	fs.Var(&identities, "identity", "native age identity file (repeatable)")
 	requireSealed := fs.Bool("require-sealed", false, "reject segments without a final seal")
 	verify := fs.Bool("verify", true, "verify this event's integrity hash")
 	if err := parseIdentityFlags(fs, args); err != nil {
@@ -250,7 +250,7 @@ func (c *inspectCmd) export(args []string) error {
 	var profile singleValueFlag
 	fs.Var(&profile, "profile", "export mapping profile (ecs)")
 	var identities identityFilesFlag
-	fs.Var(&identities, "identity", "native age/X25519 identity file (repeatable)")
+	fs.Var(&identities, "identity", "native age identity file (repeatable)")
 	requireSealed := fs.Bool("require-sealed", false, "reject segments without a final seal")
 	verify := fs.Bool("verify", true, "refuse to export events failing integrity checks")
 	if err := parseIdentityFlags(fs, args); err != nil {

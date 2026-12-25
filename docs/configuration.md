@@ -51,10 +51,10 @@ for parallel test runs; still subject to host-loopback rules.
 
 | field | default | notes |
 |---|---|---|
-| `max_file_bytes` | `16777216` (16 MiB) | rotate evidence segment above this size |
+| `max_file_bytes` | `16777216` (16 MiB) | rotate evidence segment above this size; at least 4096, or 8192 with a post-quantum recipient |
 | `max_event_bytes` | `262144` (256 KiB) | reject an encoded event above this size before it reaches a segment; hard maximum 1 MiB so every accepted record remains readable |
-| `encryption.enabled` | `false` / omitted | write new evidence as bounded native age/X25519 `.jsonl.age` segments; once an encrypted data directory is initialized it refuses later plaintext writes |
-| `encryption.recipient` | none | one native public `age1...` X25519 recipient; required when encryption is enabled; no passphrase, SSH recipient, plugin, KMS or private identity is accepted here |
+| `encryption.enabled` | `false` / omitted | write new evidence as bounded native age `.jsonl.age` segments; once an encrypted data directory is initialized it refuses later plaintext writes |
+| `encryption.recipient` | none | one native age public key: `age1pq1...` (post-quantum, what `age-keygen` makes since 1.4.0) or `age1...` (X25519, still accepted); required when encryption is enabled; no list, passphrase, SSH recipient, plugin, KMS or private identity is accepted here |
 | `retention.max_events` | `100000` | delete oldest closed segments beyond this, across plaintext/encrypted history |
 | `retention.max_age_days` | `30` | delete segments older than this |
 | `retention.max_bytes` | `0` (off) | delete oldest closed segments until local segment bytes fit; when set, at least `2 * max_file_bytes`, at most 2^50. Off by default because deleting evidence by size is an operator decision |
@@ -75,8 +75,9 @@ segments never age out; the next append after sealing opens a new file.
 Live CLI reads return only the last authenticated checkpoint prefix with an
 incompleteness notice; `--require-sealed` rejects any open segment. Older open
 files are interrupted-segment warnings, also reported structurally by doctor.
-Each checkpoint/seal is 250 bytes with pinned age/X25519 and counts against
-`max_file_bytes`; the 1 KiB seal reserve is retained. No new cadence setting or
+Each checkpoint/seal is 1709 bytes with a post-quantum recipient or 250 with
+X25519 and counts against `max_file_bytes`, as does a seal reserve of 2 KiB or
+1 KiB. Post-quantum headers also add 1663 bytes to every event (X25519: 204). No new cadence setting or
 private runtime identity is introduced. Sealed v2 keeps its strict read semantics.
 See [evidence-encryption.md](evidence-encryption.md) for the exact format and
 rollback limits: a removed seal is indistinguishable from an open checkpointed
