@@ -34,7 +34,7 @@ type Entry struct {
 	ID          string             `json:"id"`
 	Family      string             `json:"family"`
 	Class       string             `json:"class"`
-	Severity    string             `json:"severity,omitempty"` // detection only; signals carry none
+	Severity    string             `json:"severity"`
 	Summary     string             `json:"summary"`
 }
 
@@ -71,10 +71,11 @@ func buildEntries() []Entry {
 	}
 	for _, s := range signals {
 		out = append(out, Entry{
-			ID:      string(s.ID),
-			Family:  FamilyCorrelation,
-			Class:   ClassSignal,
-			Summary: s.Summary,
+			ID:       string(s.ID),
+			Family:   FamilyCorrelation,
+			Class:    ClassSignal,
+			Severity: string(s.Severity),
+			Summary:  s.Summary,
 		})
 	}
 	for i := range out {

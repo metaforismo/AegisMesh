@@ -50,11 +50,6 @@ func TestRulesListJSONShapeStable(t *testing.T) {
 			t.Fatalf("rule %d drifted: %+v vs %+v", i, rep.Rules[i], want[i])
 		}
 	}
-	// Signals must marshal without a severity key at all.
-	raw, _ := json.Marshal(rep.Rules[len(rep.Rules)-1])
-	if strings.Contains(string(raw), "severity") {
-		t.Fatalf("signal entry leaked empty severity: %s", raw)
-	}
 }
 
 func TestRulesListFamilyFilter(t *testing.T) {
@@ -133,12 +128,12 @@ func TestRulesExplainKnownDetectionHuman(t *testing.T) {
 	}
 }
 
-func TestRulesExplainSignalShowsDashAndJSONOmitsSeverity(t *testing.T) {
+func TestRulesExplainSignalShowsItsSeverity(t *testing.T) {
 	code, out, _ := run(t, "rules", "explain", "COR-002")
 	if code != 0 {
 		t.Fatal(out)
 	}
-	if !strings.Contains(out, "SEVERITY:  -") || !strings.Contains(out, "CLASS:     signal") {
+	if !strings.Contains(out, "SEVERITY:  low") || !strings.Contains(out, "CLASS:     signal") {
 		t.Fatalf("signal rendering wrong:\n%s", out)
 	}
 	code, out, _ = run(t, "rules", "explain", "COR-002", "--json")
@@ -152,10 +147,6 @@ func TestRulesExplainSignalShowsDashAndJSONOmitsSeverity(t *testing.T) {
 	want, ok := rulecatalog.Lookup("COR-002")
 	if !ok || !reflect.DeepEqual(e, want) {
 		t.Fatalf("json entry drifted: %+v vs %+v", e, want)
-	}
-	raw, _ := json.Marshal(e)
-	if strings.Contains(string(raw), "severity") {
-		t.Fatalf("signal entry leaked empty severity key: %s", raw)
 	}
 }
 

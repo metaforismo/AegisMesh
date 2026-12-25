@@ -11,6 +11,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/permission"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
+	"github.com/metaforismo/aegismesh/internal/rulecatalog"
 )
 
 // caseVisitor is an agent-like visitor of the last day that came before.
@@ -75,7 +76,7 @@ func TestACaseKeepsTheReadingOfItsVisit(t *testing.T) {
 			t.Errorf("%+v", step)
 		}
 	}
-	if *steps[1].RuleID != "HT-001" && *steps[1].RuleID != "AGT-001" {
+	if first, ok := rulecatalog.Lookup(*steps[1].RuleID); !ok || first.Severity != created.Summary.MaxSeverity {
 		t.Errorf("the most severe rule is not first: %+v", steps)
 	}
 }

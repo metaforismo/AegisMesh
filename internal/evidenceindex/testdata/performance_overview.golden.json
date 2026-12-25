@@ -1491,11 +1491,19 @@
     ],
     "by_severity": {
       "critical": 0,
-      "high": 8,
+      "high": 12,
       "info": 0,
       "low": 0,
       "medium": 0,
-      "none": 5
+      "none": 1
+    },
+    "signals_by_severity": {
+      "critical": 0,
+      "high": 4,
+      "info": 0,
+      "low": 0,
+      "medium": 0,
+      "none": 0
     },
     "top_rules": [
       {
@@ -1508,7 +1516,7 @@
         "title": "repeated injection findings from one source",
         "rule_id": "COR-001",
         "events": 4,
-        "severity": ""
+        "severity": "high"
       }
     ],
     "top_sources": [
@@ -1560,7 +1568,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -1582,7 +1590,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -1600,7 +1608,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -1622,7 +1630,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -2847,11 +2855,19 @@
     ],
     "by_severity": {
       "critical": 0,
-      "high": 16,
+      "high": 24,
       "info": 0,
       "low": 0,
       "medium": 0,
-      "none": 9
+      "none": 1
+    },
+    "signals_by_severity": {
+      "critical": 0,
+      "high": 8,
+      "info": 0,
+      "low": 0,
+      "medium": 0,
+      "none": 0
     },
     "top_rules": [
       {
@@ -2864,7 +2880,7 @@
         "title": "repeated injection findings from one source",
         "rule_id": "COR-001",
         "events": 8,
-        "severity": ""
+        "severity": "high"
       }
     ],
     "top_sources": [
@@ -2916,7 +2932,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -2938,7 +2954,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -2956,7 +2972,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -2978,7 +2994,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -2996,7 +3012,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -3018,7 +3034,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -3036,7 +3052,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -3054,7 +3070,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4471,11 +4487,19 @@
     ],
     "by_severity": {
       "critical": 0,
-      "high": 24,
+      "high": 36,
       "info": 0,
       "low": 0,
       "medium": 0,
-      "none": 13
+      "none": 1
+    },
+    "signals_by_severity": {
+      "critical": 0,
+      "high": 12,
+      "info": 0,
+      "low": 0,
+      "medium": 0,
+      "none": 0
     },
     "top_rules": [
       {
@@ -4488,7 +4512,7 @@
         "title": "repeated injection findings from one source",
         "rule_id": "COR-001",
         "events": 12,
-        "severity": ""
+        "severity": "high"
       }
     ],
     "top_sources": [
@@ -4540,7 +4564,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4562,7 +4586,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4580,7 +4604,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4602,7 +4626,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4620,7 +4644,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4642,7 +4666,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4660,7 +4684,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4678,7 +4702,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4700,7 +4724,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],
@@ -4718,7 +4742,7 @@
         "classification": "correlation_signal",
         "source": "203.0.113.7",
         "summary": "COR-001 · Synthetic signal",
-        "severity": "",
+        "severity": "high",
         "rule_ids": [
           "COR-001"
         ],

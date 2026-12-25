@@ -51,6 +51,20 @@ var ruleSummaries = map[RuleID]string{
 	RuleCredentialReplay:   "a decoy-only credential was presented after the same source interacted with a different sensor",
 }
 
+// ruleSeverities rate a signal like the findings it is made of: injection
+// attempts are high and the use of a planted credential is critical, once or
+// repeated. Patterns of ordinary contact, which every scanner shows, are low.
+var ruleSeverities = map[RuleID]detect.Severity{
+	RuleRepeatedInjection:  detect.SevHigh,
+	RuleProtocolHopping:    detect.SevLow,
+	RuleToolProbing:        detect.SevMedium,
+	RuleSustainedRecon:     detect.SevLow,
+	RuleAutomationCadence:  detect.SevLow,
+	RuleAIEnumeration:      detect.SevLow,
+	RuleCredentialStuffing: detect.SevMedium,
+	RuleCredentialReplay:   detect.SevCritical,
+}
+
 // KnownRuleIDs returns all correlation rule IDs in stable order.
 func KnownRuleIDs() []string {
 	return []string{

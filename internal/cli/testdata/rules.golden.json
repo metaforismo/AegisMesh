@@ -460,6 +460,7 @@
       "id": "COR-001",
       "family": "correlation",
       "class": "signal",
+      "severity": "high",
       "summary": "repeated injection findings from one source"
     },
     {
@@ -476,6 +477,7 @@
       "id": "COR-002",
       "family": "correlation",
       "class": "signal",
+      "severity": "low",
       "summary": "one source probing multiple decoy protocols"
     },
     {
@@ -502,6 +504,7 @@
       "id": "COR-003",
       "family": "correlation",
       "class": "signal",
+      "severity": "medium",
       "summary": "one source invoking many distinct canary tools"
     },
     {
@@ -523,6 +526,7 @@
       "id": "COR-004",
       "family": "correlation",
       "class": "signal",
+      "severity": "low",
       "summary": "sustained interaction across several sensors"
     },
     {
@@ -539,6 +543,7 @@
       "id": "COR-005",
       "family": "correlation",
       "class": "signal",
+      "severity": "low",
       "summary": "short regular interaction gaps; consistent with scripted or agent-driven activity"
     },
     {
@@ -560,6 +565,7 @@
       "id": "COR-006",
       "family": "correlation",
       "class": "signal",
+      "severity": "low",
       "summary": "one source touched multiple AI API families"
     },
     {
@@ -576,6 +582,7 @@
       "id": "COR-007",
       "family": "correlation",
       "class": "signal",
+      "severity": "medium",
       "summary": "one source presented many distinct credential attempts; consistent with credential stuffing"
     },
     {
@@ -602,6 +609,7 @@
       "id": "COR-008",
       "family": "correlation",
       "class": "signal",
+      "severity": "critical",
       "summary": "a decoy-only credential was presented after the same source interacted with a different sensor"
     }
   ]

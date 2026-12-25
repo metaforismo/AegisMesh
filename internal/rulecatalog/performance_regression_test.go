@@ -16,7 +16,7 @@ func TestImmutableMetadataMatchesOwnersAndSurvivesCallerMutation(t *testing.T) {
 		want = append(want, Entry{ID: string(rule.ID), Family: FamilyDetection, Class: ClassFinding, Severity: string(rule.Severity), Summary: rule.Summary})
 	}
 	for _, rule := range correlate.SignalCatalog() {
-		want = append(want, Entry{ID: string(rule.ID), Family: FamilyCorrelation, Class: ClassSignal, Summary: rule.Summary})
+		want = append(want, Entry{ID: string(rule.ID), Family: FamilyCorrelation, Class: ClassSignal, Severity: string(rule.Severity), Summary: rule.Summary})
 	}
 	for i := range want {
 		want[i].Frameworks = frameworks(want[i].ID)

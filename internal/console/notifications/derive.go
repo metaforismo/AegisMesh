@@ -44,21 +44,21 @@ func Observation(summary evidenceindex.Summary) []Candidate {
 		if !ok || SafeRule(rule) == "" {
 			continue
 		}
-		kind, severity := "", ""
+		kind := ""
 		switch {
 		case rule == "HT-001" || rule == "COR-008":
-			kind, severity = KindHoneytoken, SeverityCritical
+			kind = KindHoneytoken
 		case rule == "AGT-001":
-			kind, severity = KindCanary, SeverityHigh
+			kind = KindCanary
 		case entry.Severity == SeverityHigh || entry.Severity == SeverityCritical:
-			kind, severity = KindCritical, entry.Severity
+			kind = KindCritical
 		default:
 			continue
 		}
 		ruleFacts := facts
 		ruleFacts.RuleID = rule
 		out = append(out, Candidate{
-			Kind: kind, Severity: severity, At: at, Link: link, Facts: ruleFacts, Perm: PermEvidence, Limited: true,
+			Kind: kind, Severity: entry.Severity, At: at, Link: link, Facts: ruleFacts, Perm: PermEvidence, Limited: true,
 			GroupKey: kind + "|" + rule + "|" + sourceGroup(summary.Source),
 		})
 	}

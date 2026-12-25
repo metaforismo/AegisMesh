@@ -50,7 +50,7 @@ type Summary struct {
 	Source string `json:"source"`
 	// Summary is a sanitized one-line projection of at most 160 characters.
 	Summary string `json:"summary"`
-	// Severity is the highest associated catalog detection severity.
+	// Severity is the highest catalog severity of its rules.
 	Severity string `json:"severity"`
 	// RuleIDs contains bounded, deduplicated catalog rule references.
 	RuleIDs []string `json:"rule_ids"`
@@ -204,7 +204,7 @@ func Project(envelope event.Envelope) (Summary, []Finding, []string) {
 		summary.Source = sourceText(observation, "source_key")
 		id := text(observation, "rule_id", 32)
 		if rule, ok := rulecatalog.Lookup(id); ok && rule.Family == rulecatalog.FamilyCorrelation {
-			summary.RuleIDs = append(summary.RuleIDs, id)
+			summary.RuleIDs, summary.Severity = append(summary.RuleIDs, id), rule.Severity
 		}
 		var ids []json.RawMessage
 		if raw := observation["source_event_ids"]; len(raw) > 0 && json.Unmarshal(raw, &ids) == nil {

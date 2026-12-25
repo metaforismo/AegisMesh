@@ -73,6 +73,30 @@ func TestFormatGoldensAndDeterminism(t *testing.T) {
 		})
 	}
 }
+
+// TestSignalsLeaveWithTheirSeverity: a signal of AegisMesh itself had severity
+// 0 in a SIEM, whatever its rule.
+func TestSignalsLeaveWithTheirSeverity(t *testing.T) {
+	body := json.RawMessage(`{"rule_id":"COR-008","source_key":"192.0.2.4","summary":"synthetic","source_event_ids":[]}`)
+	record := fixture()
+	record.Envelope.Classification, record.Envelope.Observation = event.ClassificationCorrelationSignal, body
+	record.Envelope.Integrity.PayloadSHA256 = event.SHA256Hex(body)
+	for format, want := range map[string][]string{
+		"cef": {"|COR-008|", "|10|"}, "syslog-rfc5424": {"<130>1 ", `severity="critical"`},
+		"otlp-json": {`"severityNumber":21`, `"severityText":"critical"`}, "ecs": {`"severity":10`, `"level":"critical"`},
+	} {
+		out, err := Render([]Record{record}, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range want {
+			if !bytes.Contains(out, []byte(part)) {
+				t.Errorf("%s has no %s: %s", format, part, out)
+			}
+		}
+	}
+}
+
 func TestEscapersAndSeverity(t *testing.T) {
 	if got := cefHeader(`a|b\c`); got != `a\|b\\c` {
 		t.Fatal(got)

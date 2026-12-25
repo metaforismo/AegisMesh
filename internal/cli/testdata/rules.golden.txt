@@ -62,26 +62,26 @@ TRV-001   detection    finding low     request carried repeated parent-directory
 DRP-001   detection    finding medium  request text contained a download-and-execute shape (fetch piped to a shell, or chmod +x then run); nothing was fetched or executed
           relates to mitre-attack T1105 Ingress Tool Transfer
           relates to mitre-attack T1059 Command and Scripting Interpreter
-COR-001   correlation  signal  -       repeated injection findings from one source
+COR-001   correlation  signal  high    repeated injection findings from one source
           relates to mitre-atlas AML.T0051 LLM Prompt Injection
           relates to owasp-llm-2025 LLM01 Prompt Injection
-COR-002   correlation  signal  -       one source probing multiple decoy protocols
+COR-002   correlation  signal  low     one source probing multiple decoy protocols
           relates to mitre-attack T1046 Network Service Discovery
-COR-003   correlation  signal  -       one source invoking many distinct canary tools
+COR-003   correlation  signal  medium  one source invoking many distinct canary tools
           relates to mitre-attack T1046 Network Service Discovery
           relates to mitre-atlas AML.T0053 LLM Plugin Compromise
           relates to owasp-llm-2025 LLM06 Excessive Agency
-COR-004   correlation  signal  -       sustained interaction across several sensors
+COR-004   correlation  signal  low     sustained interaction across several sensors
           relates to mitre-attack T1595 Active Scanning
           relates to mitre-atlas AML.T0006 Active Scanning
-COR-005   correlation  signal  -       short regular interaction gaps; consistent with scripted or agent-driven activity
+COR-005   correlation  signal  low     short regular interaction gaps; consistent with scripted or agent-driven activity
           relates to mitre-attack T1595 Active Scanning
-COR-006   correlation  signal  -       one source touched multiple AI API families
+COR-006   correlation  signal  low     one source touched multiple AI API families
           relates to mitre-attack T1595 Active Scanning
           relates to mitre-atlas AML.T0006 Active Scanning
-COR-007   correlation  signal  -       one source presented many distinct credential attempts; consistent with credential stuffing
+COR-007   correlation  signal  medium  one source presented many distinct credential attempts; consistent with credential stuffing
           relates to mitre-attack T1110 Brute Force
-COR-008   correlation  signal  -       a decoy-only credential was presented after the same source interacted with a different sensor
+COR-008   correlation  signal  critical a decoy-only credential was presented after the same source interacted with a different sensor
           relates to mitre-attack T1078 Valid Accounts
           relates to mitre-atlas AML.T0012 Valid Accounts
           relates to owasp-llm-2025 LLM02 Sensitive Information Disclosure

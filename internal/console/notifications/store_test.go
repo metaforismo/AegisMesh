@@ -11,6 +11,7 @@ import (
 
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
+	"github.com/metaforismo/aegismesh/internal/rulecatalog"
 )
 
 var base = time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
@@ -61,6 +62,16 @@ func TestObservationKindsAndTemplates(t *testing.T) {
 				t.Fatalf("kinds = %v; want %v", got, test.kinds)
 			}
 		})
+	}
+}
+
+// TestNoticeSeverityIsTheRules: the inbox has no scale of its own.
+func TestNoticeSeverityIsTheRules(t *testing.T) {
+	for _, rule := range rulecatalog.All() {
+		found := Observation(summary(1, base, "203.0.113.7", rule.ID))
+		if loud := Rank(rule.Severity) >= Rank(SeverityHigh); loud != (len(found) == 1) || loud && found[0].Severity != rule.Severity {
+			t.Errorf("%s is %s in the catalog: %+v", rule.ID, rule.Severity, found)
+		}
 	}
 }
 

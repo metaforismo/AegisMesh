@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/console/stateio"
+	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
 	"github.com/metaforismo/aegismesh/internal/peeraddr"
 	"github.com/metaforismo/aegismesh/internal/rulecatalog"
@@ -500,6 +501,7 @@ func decodeShard(body []byte, part int) ([]*source, error) {
 			return nil, errDamaged
 		}
 		seen[s.Key] = true
+		s.rate()
 	}
 	return data.Sources, nil
 }
@@ -560,6 +562,33 @@ func (s *source) valid() bool {
 		}
 	}
 	return true
+}
+
+// rate raises stored severities to what the catalog says of the stored rules.
+// Memories written before correlation signals had one say none for them.
+func (s *source) rate() {
+	ranks := make([]int, len(s.Rules))
+	for i, id := range s.Rules {
+		if rule, ok := rulecatalog.Lookup(id); ok {
+			ranks[i] = evidenceindex.Rank(rule.Severity)
+			s.Severity = max(s.Severity, ranks[i])
+		}
+	}
+	raise := func(rank *int, rules uint64) {
+		for i, of := range ranks {
+			if rules&(1<<i) != 0 {
+				*rank = max(*rank, of)
+			}
+		}
+	}
+	for i := range s.Visits {
+		raise(&s.Visits[i].Severity, s.Visits[i].Rules)
+	}
+	if s.Older != nil {
+		for i := range s.Older.Folds {
+			raise(&s.Older.Folds[i].Severity, s.Older.Folds[i].Rules)
+		}
+	}
 }
 
 func fits(mask uint64, n int) bool { return n >= maxRules || mask>>n == 0 }

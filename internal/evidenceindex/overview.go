@@ -113,6 +113,9 @@ type Overview struct {
 	BySensor []SensorCount `json:"by_sensor"`
 	// BySeverity counts current-window observations by severity.
 	BySeverity map[string]int `json:"by_severity"`
+	// SignalsBySeverity is the part of BySeverity that AegisMesh concluded
+	// itself; what is left is what visitors did.
+	SignalsBySeverity map[string]int `json:"signals_by_severity"`
 	// TopRules ranks associated rules by count with stable id tie-breaking.
 	TopRules []RuleCount `json:"top_rules"`
 	// TopSources contains at most ten sources ranked by activity.
@@ -268,22 +271,16 @@ func (index *Index) Overview(window string, now time.Time) (Overview, error) {
 	current, previous := newTotalCounts(), newTotalCounts()
 	sources := sourceCounts{}
 	overview := Overview{
-		Index:       index.Stats(),
-		Window:      window,
-		GeneratedAt: now.UTC().Format(time.RFC3339Nano),
-		Buckets:     make([]Bucket, bucketCount),
-		BySensor:    []SensorCount{},
-		BySeverity: map[string]int{
-			"critical": 0,
-			"high":     0,
-			"medium":   0,
-			"low":      0,
-			"info":     0,
-			"none":     0,
-		},
-		TopRules:      []RuleCount{},
-		TopSources:    []SourceSummary{},
-		RecentSignals: []Summary{},
+		Index:             index.Stats(),
+		Window:            window,
+		GeneratedAt:       now.UTC().Format(time.RFC3339Nano),
+		Buckets:           make([]Bucket, bucketCount),
+		BySensor:          []SensorCount{},
+		BySeverity:        noSeverities(),
+		SignalsBySeverity: noSeverities(),
+		TopRules:          []RuleCount{},
+		TopSources:        []SourceSummary{},
+		RecentSignals:     []Summary{},
 	}
 
 	step := duration / time.Duration(bucketCount)
@@ -318,6 +315,9 @@ func (index *Index) Overview(window string, now time.Time) (Overview, error) {
 			severity = "none"
 		}
 		overview.BySeverity[severity]++
+		if summary.Classification == "correlation_signal" {
+			overview.SignalsBySeverity[severity]++
+		}
 		sensorCount, exists := sensors[summary.Sensor.ID]
 		if exists || len(sensors) < 64 {
 			if !exists {
@@ -447,4 +447,8 @@ func (index *Index) Source(value string, from, to time.Time) *SourceSummary {
 		return source
 	}
 	return nil
+}
+
+func noSeverities() map[string]int {
+	return map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0, "none": 0}
 }
