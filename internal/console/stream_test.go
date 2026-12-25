@@ -22,12 +22,13 @@ func TestSSECapacityAndShutdown(t *testing.T) {
 			stream.Body.Close()
 		}
 	}()
-	for range 16 {
+	for i := range 16 {
 		req, err := http.NewRequest("GET", harness.base+"/api/v1/events/stream", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Header.Set("Authorization", "Bearer synthetic-admin")
+		// Eight for one principal.
+		req.Header.Set("Authorization", "Bearer synthetic-"+[]string{"admin", "analyst"}[i/8])
 		stream, err := harness.client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -41,8 +42,8 @@ func TestSSECapacityAndShutdown(t *testing.T) {
 	requireStatus(t, harness.request(t, apiRequest{
 		method: "GET",
 		path:   "/api/v1/events/stream",
-		token:  "synthetic-admin",
-	}), 503)
+		token:  "synthetic-viewer",
+	}), 429)
 	if !strings.Contains(meter.WritePrometheus(), "aegismesh_console_sse_clients 16") {
 		t.Fatal("SSE gauge missing")
 	}

@@ -77,7 +77,8 @@ type Options struct {
 	Meter observe.Meter
 	// UI supplies build-owned assets; nil serves the API notice at the root.
 	UI fs.FS
-	// Now supplies a trusted clock for session expiry and login throttling; nil uses time.Now.
+	// Now supplies a trusted clock for session expiry, login throttling and the
+	// windows of every answer; nil uses time.Now.
 	Now func() time.Time
 	// EvidenceEncrypted reports that evidence is encrypted at rest. The console
 	// then never stores copies of attached events, which would be plaintext.
@@ -88,6 +89,9 @@ type Options struct {
 	// EvidenceStored confirms that a local event is still in the stored segments,
 	// looking near its own time; false means it could not be confirmed.
 	EvidenceStored investigations.Stored
+	// EvidenceFind looks for several local events in all stored segments and says
+	// whether it could search them all. Nil means the search is not possible.
+	EvidenceFind investigations.Find
 	// EvidenceRoom reports whether n more bytes fit above the free-disk
 	// watermark of the file system holding StateDir; nil means always.
 	EvidenceRoom func(n int64) bool
@@ -132,7 +136,7 @@ type Server struct {
 	cases           *investigations.Store
 	inbox           *notifications.Store
 	derive          *deriver
-	inboxStreams    chan struct{}
+	inboxStreams    *shares
 	accounts        *accounts.Store
 	overlay         *settings.Store
 	live            *liveSettings
@@ -152,8 +156,16 @@ type Server struct {
 	requests        observe.LabeledCounter
 	failures        observe.Counter
 	clients         observe.Gauge
-	slots           chan struct{}
-	streams         chan struct{}
+	slots           *shares   // requests being answered
+	open            *shares   // requests from their body to the end of their answer
+	downloads       *shares   // files being sent
+	making          *workshop // files being made
+	planning        *workshop // export plans being computed
+	checking        *workshop // searches for other copies of evidence
+	pace            pace
+	plans           planMemo
+	caseSources     caseSources
+	streams         *shares
 	key             [32]byte
 	memo            analysisMemo
 }
@@ -207,9 +219,16 @@ func New(opts Options) (_ *Server, err error) {
 		now:            now,
 		done:           make(chan struct{}),
 		mux:            http.NewServeMux(),
-		slots:          make(chan struct{}, 8),
-		streams:        make(chan struct{}, 16),
-		inboxStreams:   make(chan struct{}, 16),
+		slots:          newRequestShares(opts.Config.Tenants),
+		open:           newOpenRequests(opts.Config.Tenants),
+		downloads:      newDownloads(),
+		making:         newWorkshop("downloads", downloadsMaking),
+		planning:       newWorkshop("export plans", plansMaking),
+		checking:       newWorkshop("deletion checks", 1),
+		pace:           downloadPace,
+		plans:          planMemo{now: now},
+		streams:        newStreamShares("event streams", opts.Config.Tenants),
+		inboxStreams:   newStreamShares("notification streams", opts.Config.Tenants),
 		requests: opts.Meter.CounterVec(
 			"aegismesh_console_requests_total", "Console requests by fixed endpoint group", 40,
 		),
@@ -311,7 +330,7 @@ func New(opts Options) (_ *Server, err error) {
 		Handler:           server,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		WriteTimeout:      answerTime,
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
@@ -341,11 +360,12 @@ func (s *Server) openState(dir string, opts Options) error {
 	// Only the local tenant has stored local evidence to search.
 	var scan investigations.Scan
 	var stored investigations.Stored
+	var find investigations.Find
 	if s.tenantID == tenant.Local(s.cfg.LocalTenant) {
-		scan, stored = opts.EvidenceScan, opts.EvidenceStored
+		scan, stored, find = opts.EvidenceScan, opts.EvidenceStored, opts.EvidenceFind
 	}
 	s.cases, err = investigations.Open(dir, investigations.Options{
-		Index: s.index, RequireIndexed: len(s.cfg.Tenants) > 1, Keep: s.keepPolicy(opts), Stored: stored,
+		Index: s.index, RequireIndexed: len(s.cfg.Tenants) > 1, Keep: s.keepPolicy(opts), Stored: stored, Find: find,
 	})
 	if err != nil {
 		return fmt.Errorf("console investigations: %w", err)

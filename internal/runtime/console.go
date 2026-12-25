@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -130,6 +131,7 @@ func (s *System) buildConsole() error {
 		EvidenceEncrypted: s.evidenceEncrypted(),
 		EvidenceScan:      s.scanEvidence,
 		EvidenceStored:    s.storedEvidence,
+		EvidenceFind:      s.findEvidence,
 		EvidenceRoom:      s.evidenceRoom,
 	})
 	if err != nil {
@@ -209,6 +211,13 @@ func (s *System) storedEvidence(id string, at time.Time) (event.Envelope, bool) 
 		return event.Envelope{}, false
 	}
 	return s.store.Reader().FindPlain(id, at)
+}
+
+// findEvidence is storedEvidence for many events in one pass over the segments.
+func (s *System) findEvidence(ctx context.Context, wanted map[string]time.Time) (map[string]event.Envelope, bool) {
+	flushed := s.store.Flush() == nil
+	found, complete := s.store.Reader().FindAllPlain(ctx, wanted)
+	return found, complete && (flushed || len(found) == len(wanted))
 }
 
 // evidenceRoom reports whether the console may write n more bytes of evidence

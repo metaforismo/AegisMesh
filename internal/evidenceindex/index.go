@@ -17,6 +17,10 @@ import (
 // MaxBytes bounds retained envelope bytes plus a conservative projection allowance.
 const MaxBytes = 64 << 20
 
+// entryBytes is the projection allowance of one retained event. With MaxBytes
+// it bounds how many events any index can hold, whatever its capacity.
+const entryBytes = 4096
+
 // MaxStreams bounds concurrent live observation subscriptions.
 const MaxStreams = 16
 
@@ -106,6 +110,7 @@ func clone(envelope event.Envelope) event.Envelope {
 func copySummary(summary Summary) Summary {
 	summary.RuleIDs = append([]string{}, summary.RuleIDs...)
 	summary.TokenIDs = append([]string{}, summary.TokenIDs...)
+	summary.InstructionIDs = append([]string{}, summary.InstructionIDs...)
 	if summary.Node != nil {
 		node := *summary.Node
 		summary.Node = &node
@@ -198,7 +203,7 @@ func (index *Index) add(envelope event.Envelope, node string) (Summary, bool) {
 		envelope: clone(envelope),
 		findings: findings,
 		related:  related,
-		bytes:    len(body) + 4096,
+		bytes:    len(body) + entryBytes,
 	}
 
 	index.mu.Lock()

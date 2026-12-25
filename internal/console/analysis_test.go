@@ -66,7 +66,7 @@ func TestAnalysisRoutesAndAttachments(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			response := h.request(t, apiRequest{method: "GET", path: path, token: "synthetic-analyst"})
 			requireStatus(t, response, 200)
-			if !strings.HasPrefix(response.header.Get("Content-Disposition"), "attachment;") || response.header.Get("X-AegisMesh-Scan-Limit") != "8192" || len(response.body) == 0 {
+			if !strings.HasPrefix(response.header.Get("Content-Disposition"), "attachment;") || response.header.Get("X-AegisMesh-Scan-Limit") != "16384" || len(response.body) == 0 {
 				t.Fatal(response.header)
 			}
 			if strings.Contains(path, "/report") {

@@ -1,5 +1,7 @@
 # PROPOSED blocklist for operator review; never applied by AegisMesh.
 # Decoy contact is an observation, not an incident. Confidence: 15/100 (low).
+# Scope: the evidence directory that was read. Complete.
+# Source keys in the scope: 1; addresses in this file: 1.
 # Skipped non-IP source keys: 0; events: 0.
 # Left out, not globally reachable: 0 address(es), 0 event(s) (none).
 # Included from ranges reserved for documentation: 1 address(es). They are synthetic; no real peer has them.

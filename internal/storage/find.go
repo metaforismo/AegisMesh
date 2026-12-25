@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -69,4 +70,81 @@ func (r *Reader) FindPlain(id string, at time.Time) (event.Envelope, bool) {
 		}
 	}
 	return event.Envelope{}, false
+}
+
+// FindAllPlain looks for several plaintext events, given with their own times,
+// in one pass over the segments. It returns the verified events that are in a
+// segment that still exists. complete is true when every segment was read, or
+// everything was found: only then does a missing event mean that the store has
+// no copy of it. An encrypted or unreadable segment and the end of ctx make the
+// search incomplete.
+func (r *Reader) FindAllPlain(ctx context.Context, wanted map[string]time.Time) (found map[string]event.Envelope, complete bool) {
+	found = map[string]event.Envelope{}
+	if len(wanted) == 0 {
+		return found, true
+	}
+	segments, err := r.segments()
+	if err != nil {
+		return found, false
+	}
+	oldest := time.Time{}
+	for _, at := range wanted {
+		if oldest.IsZero() || at.Before(oldest) {
+			oldest = at
+		}
+	}
+	// Begin where the oldest event was written, and end with what lies before.
+	from := 0
+	for i, segment := range segments {
+		if start, ok := parseSegmentStart(segment.Name); ok && !start.After(oldest) {
+			from = i
+		}
+	}
+	complete = true
+	where := map[string]string{}
+	for i := range segments {
+		segment := segments[(from+i)%len(segments)]
+		if len(found) == len(wanted) {
+			break
+		}
+		if ctx.Err() != nil {
+			complete = false
+			break
+		}
+		if segment.Encrypted {
+			complete = false
+			continue
+		}
+		lines := 0
+		err := forEachLine(segment.Path, func(line string) error {
+			if lines++; lines%1024 == 0 && ctx.Err() != nil {
+				return ctx.Err()
+			}
+			// A record is written with its own id before anything a visitor sent.
+			_, rest, ok := strings.Cut(line, `"id":"`)
+			if !ok {
+				return nil
+			}
+			id, _, _ := strings.Cut(rest, `"`)
+			if _, ok := wanted[id]; !ok {
+				return nil
+			}
+			var envelope event.Envelope
+			if json.Unmarshal([]byte(line), &envelope) == nil && envelope.ID == id && envelope.Validate() == nil && envelope.VerifyIntegrity() == nil {
+				found[strings.Clone(id)], where[id] = envelope, segment.Path
+			}
+			return nil
+		})
+		// Retention can remove a segment between the listing and here.
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			complete = false
+		}
+	}
+	for id, path := range where {
+		if _, err := os.Lstat(path); err != nil {
+			delete(found, id)
+			complete = complete && errors.Is(err, os.ErrNotExist)
+		}
+	}
+	return found, complete || len(found) == len(wanted)
 }

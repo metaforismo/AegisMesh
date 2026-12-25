@@ -185,7 +185,7 @@ func TestLastAdminAcrossCustomRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := mustCreate(t, store, "Owner", custom.ID)
-	if _, _, err := store.CreateKey(owner.ID, "k", 30, "cfg:alice"); err != nil {
+	if _, _, err := store.CreateKey(owner.ID, "k", 30, Maker{ID: "cfg:alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if store.UsableAdmins() != 1 {
@@ -202,7 +202,7 @@ func TestLastAdminAcrossCustomRoles(t *testing.T) {
 	}
 	// A second administrator under the built-in admin role makes the edit safe.
 	second := mustCreate(t, store, "Second", "admin")
-	if _, _, err := store.CreateKey(second.ID, "k", 30, "cfg:alice"); err != nil {
+	if _, _, err := store.CreateKey(second.ID, "k", 30, Maker{ID: "cfg:alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := store.UpdateRole(custom.ID, RolePatch{Permissions: &reduced}, "acc_x", 0); err != nil {

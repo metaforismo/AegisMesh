@@ -422,17 +422,19 @@ func TestForwardedEventsNobodyCounted(t *testing.T) {
 	if err := m.Close(hour(2)); err != nil {
 		t.Fatal(err)
 	}
-	for name, test := range map[string]struct {
+	// In this order: the memory writes down a gap once it has found one.
+	for _, test := range []struct {
+		name      string
 		forwarded time.Time
 		gap       bool
 	}{
-		"all saved":                           {hour(1), false},
-		"stored after the save, then a crash": {hour(3), true},
+		{"all saved", hour(1), false},
+		{"stored after the save, then a crash", hour(3), true},
 	} {
 		m = open(hour(4), test.forwarded)
 		status := m.Status(hour(4))
 		if moved := status.CompleteSince == format(hour(4).UnixNano()); moved != test.gap || status.Sources != 1 {
-			t.Errorf("%s: %+v", name, status)
+			t.Errorf("%s: %+v", test.name, status)
 		}
 	}
 

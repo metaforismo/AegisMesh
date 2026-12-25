@@ -1,6 +1,7 @@
 package evidenceindex
 
 import (
+	"github.com/metaforismo/aegismesh/internal/peeraddr"
 	"github.com/metaforismo/aegismesh/internal/rulecatalog"
 	"sort"
 	"time"
@@ -10,6 +11,8 @@ import (
 type SourceSummary struct {
 	// Source is the stored source value.
 	Source string `json:"source"`
+	// Locality says where the address is; see peeraddr.Locality.
+	Locality string `json:"locality"`
 	// Events counts matching observations within the window.
 	Events int `json:"events"`
 	// FirstSeen is the earliest matching timestamp.
@@ -162,6 +165,7 @@ func (counts sourceCounts) add(summary Summary) {
 	if source == nil {
 		source = &SourceSummary{
 			Source:    summary.Source,
+			Locality:  peeraddr.Locality(summary.Source),
 			FirstSeen: summary.Time,
 			LastSeen:  summary.Time,
 			Sensors:   []string{},

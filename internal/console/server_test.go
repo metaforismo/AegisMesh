@@ -42,6 +42,7 @@ func TestEveryRouteAuthorization(t *testing.T) {
 		"GET /api/v1/campaigns/{id}":             {role: "viewer", status: 404},
 		"GET /api/v1/posture":                    {role: "viewer", status: 200},
 		"GET /api/v1/export/indicators":          {role: "analyst", status: 200},
+		"GET /api/v1/export/plan":                {role: "analyst", status: 200},
 		"GET /api/v1/sessions/{id}/report":       {role: "analyst", status: 200},
 		"GET /api/v1/investigations/{id}/report": {role: "analyst", status: 200},
 		"GET /api/v1/auth/oidc/login":            {status: 302},
@@ -199,7 +200,8 @@ func TestEveryRouteAuthorization(t *testing.T) {
 		"POST /api/v1/investigations/{id}/archive": {role: "analyst", status: 200},
 		"POST /api/v1/investigations/{id}/restore": {role: "analyst", status: 200},
 		// Not archived at this point of the table.
-		"DELETE /api/v1/investigations/{id}": {role: "admin", status: 409},
+		"DELETE /api/v1/investigations/{id}":       {role: "admin", status: 409},
+		"GET /api/v1/investigations/{id}/deletion": {role: "admin", status: 200},
 		"POST /api/v1/investigations/{id}/notes": {
 			role:   "analyst",
 			body:   `{"text":"Synthetic note"}`,
@@ -260,6 +262,9 @@ func TestEveryRouteAuthorization(t *testing.T) {
 			path = strings.ReplaceAll(path, "{id}", investigation.ID)
 		}
 		path = strings.ReplaceAll(path, "{source}", "127.0.0.1")
+		if path == "/api/v1/export/plan" {
+			path += "?window=24h"
+		}
 		if path == "/api/v1/export/events" {
 			path += "?window=24h&format=cef"
 		}

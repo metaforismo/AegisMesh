@@ -213,6 +213,7 @@ type Store struct {
 	requireIndexed bool
 	keep           KeepPolicy
 	stored         Stored
+	find           Find
 
 	// write serializes changes and every file write.
 	write sync.Mutex

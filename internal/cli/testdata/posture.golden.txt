@@ -72,7 +72,7 @@ POS-016  info       evidence   Sensors without retained observations
          see docs/ai-threat-detection.md#posture-review
 
 POS-017  ok         evidence   Reach of visits, campaigns and first sightings
-         11 retained event(s) fit within the 8192-event analysis sample.
+         11 retained event(s) fit within the 16384-event analysis sample.
          see docs/architecture/console-api.md#visitor-memory-adr-0031
 
 POS-018  info       evidence   Evidence encryption at rest

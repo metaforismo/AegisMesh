@@ -28,6 +28,7 @@ type routeSpec struct {
 
 func (s *Server) routeTable() []routeSpec {
 	return append(s.fleetRoutes(), []routeSpec{
+		{pattern: "GET /api/v1/export/plan", perm: permission.EvidenceExport, group: "export-plan", handle: (*Server).exportPlan},
 		{pattern: "GET /api/v1/export/events", perm: permission.EvidenceExport, group: "event-export", handle: (*Server).exportEvents},
 		{pattern: "GET /api/v1/digest", perm: permission.AnalysisRead, group: "digest", handle: (*Server).digest},
 		{pattern: "GET /api/v1/decoys", perm: permission.EvidenceRead, group: "decoys", handle: (*Server).decoys},
@@ -101,6 +102,7 @@ func (s *Server) routeTable() []routeSpec {
 		{pattern: "GET /api/v1/investigations/assignees", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).assignees},
 		{pattern: "GET /api/v1/investigations/{id}", perm: permission.InvestigationsRead, group: "investigations", handle: (*Server).getCase},
 		{pattern: "PATCH /api/v1/investigations/{id}", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).patchCase},
+		{pattern: "GET /api/v1/investigations/{id}/deletion", perm: permission.InvestigationsDelete, group: "investigations", handle: (*Server).caseDeletion},
 		{pattern: "DELETE /api/v1/investigations/{id}", perm: permission.InvestigationsDelete, group: "investigations", handle: (*Server).deleteCase},
 		{pattern: "POST /api/v1/investigations/{id}/archive", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).archiveCase},
 		{pattern: "POST /api/v1/investigations/{id}/restore", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).archiveCase},

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
+	"github.com/metaforismo/aegismesh/internal/rulecatalog"
 )
 
 func exportEvent(i int, source string, rules ...string) evidenceindex.Summary {
@@ -27,7 +28,7 @@ func TestCollectCanonicalIPsAndSkippedKeys(t *testing.T) {
 	}
 	for _, format := range []string{"stix", "csv", "txt"} {
 		t.Run(format, func(t *testing.T) {
-			body, _, err := Render(events, format, "test")
+			body, _, err := Render(Input{Events: events}, format, "test")
 			if err != nil || bytes.Contains(body, []byte("bad.test")) || bytes.Contains(body, []byte("%en0")) {
 				t.Fatal("untrusted non-IP leaked or render failed", err)
 			}
@@ -46,12 +47,12 @@ func TestCollectCanonicalIPsAndSkippedKeys(t *testing.T) {
 
 func TestSTIXRequiredPropertiesAndReferences(t *testing.T) {
 	events := []evidenceindex.Summary{exportEvent(1, "192.0.2.1", "HT-001", "AGT-001"), exportEvent(2, "2001:db8::1", "COR-006")}
-	body, _, err := Render(events, "stix", "synthetic-instance")
+	body, _, err := Render(Input{Events: events}, "stix", "synthetic-instance")
 	if err != nil {
 		t.Fatal(err)
 	}
 	events[0], events[1] = events[1], events[0]
-	again, _, err := Render(events, "stix", "synthetic-instance")
+	again, _, err := Render(Input{Events: events}, "stix", "synthetic-instance")
 	if err != nil || !bytes.Equal(body, again) {
 		t.Fatal("non-deterministic export")
 	}
@@ -155,15 +156,21 @@ func TestExportBounds(t *testing.T) {
 	if _, err := Collect(make([]evidenceindex.Summary, MaxEvents+1)); !errors.Is(err, ErrLimit) {
 		t.Fatal(err)
 	}
-	events := []evidenceindex.Summary{}
-	for i := 0; i < MaxEvents; i++ {
-		events = append(events, exportEvent(i, fmt.Sprintf("2001:db8::%x", i+1), "HT-001", "AGT-001", "COR-006"))
+	if _, err := collect(Input{Remembered: make([]Remembered, MaxEvents+1)}); !errors.Is(err, ErrLimit) {
+		t.Fatal(err)
 	}
-	body, _, err := Render(events, "stix", "test")
+	events, rules := []evidenceindex.Summary{}, []string{}
+	for _, rule := range rulecatalog.All() {
+		rules = append(rules, rule.ID)
+	}
+	for i := 0; i < MaxEvents; i++ {
+		events = append(events, exportEvent(i, fmt.Sprintf("2001:db8::%x", i+1), rules...))
+	}
+	body, _, err := Render(Input{Events: events}, "stix", "test")
 	if !errors.Is(err, ErrLimit) || body != nil {
 		t.Fatal("partial/oversized output", err)
 	}
-	if _, _, err := Render(nil, "invalid", "test"); err == nil {
+	if _, _, err := Render(Input{}, "invalid", "test"); err == nil {
 		t.Fatal("invalid format")
 	}
 }
@@ -188,7 +195,7 @@ func TestNonGlobalAddressesAreLeftOutAndCounted(t *testing.T) {
 		t.Fatalf("%v %+v", got, result)
 	}
 	for _, format := range []string{"stix", "csv", "txt"} {
-		body, _, err := Render(events, format, "test")
+		body, _, err := Render(Input{Events: events}, format, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -203,8 +210,51 @@ func TestNonGlobalAddressesAreLeftOutAndCounted(t *testing.T) {
 			}
 		}
 	}
-	body, _, err := Render(events[:3], "txt", "test")
+	body, _, err := Render(Input{Events: events[:3]}, "txt", "test")
 	if err != nil || !bytes.Contains(body, []byte("# Left out, not globally reachable: 2 address(es), 3 event(s) (loopback 2).")) {
 		t.Fatalf("a list of local addresses only must be empty and say so: %v\n%s", err, body)
+	}
+}
+
+// TestRememberedAddressesAndScope: a file holds the addresses whose events are
+// gone, once each and with the remembered figures, and says what it covers.
+func TestRememberedAddressesAndScope(t *testing.T) {
+	in := Input{
+		Events: []evidenceindex.Summary{exportEvent(1, "192.0.2.1", "HT-001"), exportEvent(2, "192.0.2.2"), exportEvent(3, "127.0.0.1"), exportEvent(4, "not-an-ip"), exportEvent(5, "::ffff:192.0.2.2")},
+		Remembered: []Remembered{
+			{Source: "192.0.2.1", FirstSeen: "2026-01-01T00:00:00Z", LastSeen: "2026-01-03T00:00:00Z", Events: 7, RuleIDs: []string{"AGT-001"}},
+			{Source: "192.0.2.3", FirstSeen: "2026-01-01T00:00:00Z", LastSeen: "2026-01-02T00:00:00Z", Events: 2},
+			{Source: "127.0.0.1", FirstSeen: "2026-01-01T00:00:00Z", LastSeen: "2026-01-02T00:00:00Z", Events: 9},
+			{Source: "::1", FirstSeen: "2026-01-01T00:00:00Z", LastSeen: "2026-01-02T00:00:00Z", Events: 3},
+		},
+		Scope: Scope{Title: "addresses seen in the last 7d", Since: "2026-01-01T00:00:00Z", Missing: "Synthetic reason."},
+	}
+	for _, format := range []string{"txt", "csv", "stix"} {
+		body, result, err := Render(in, format, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Sources != 7 || len(result.Indicators) != 3 || result.SkippedSource != 1 || result.ExcludedSource != 2 || result.ExcludedEvents != 12 || result.MergedSources != 1 || result.FromMemory != 2 {
+			t.Fatalf("%+v", result)
+		}
+		if first := result.Indicators[0]; first.IP != "192.0.2.1" || first.Events != 7 || len(first.EventRefs) != 1 || first.LastSeen != "2026-01-03T00:00:00.000000000Z" || fmt.Sprint(first.RuleIDs) != "[AGT-001 HT-001]" {
+			t.Fatalf("%+v", first)
+		}
+		for _, want := range map[string][]string{
+			"txt":  {"NOT COMPLETE. Synthetic reason.", "Source keys in the scope: 7; addresses in this file: 3.", "can no longer be opened in the console: 2.", "\n192.0.2.3\n"},
+			"csv":  {"visitor_memory,addresses seen in the last 7d,7,false,2026-01-01T00:00:00Z", "192.0.2.2,ipv4-addr"},
+			"stix": {"NOT COMPLETE. Synthetic reason.", "Source keys in the scope: 7; addresses in this file: 3; 2 of them", "No event of this address can be opened any more.", "counted 7 event(s)"},
+		}[format] {
+			if !bytes.Contains(body, []byte(want)) {
+				t.Errorf("%s lacks %q:\n%s", format, want, body)
+			}
+		}
+		if format == "stix" && !json.Valid(body) {
+			t.Error("invalid JSON")
+		}
+	}
+	in.Scope.Complete = true
+	if body, _, err := Render(in, "txt", "test"); err != nil || !bytes.Contains(body, []byte("last 7d. Complete.")) || bytes.Contains(body, []byte("NOT")) {
+		t.Fatalf("%v\n%s", err, body)
 	}
 }

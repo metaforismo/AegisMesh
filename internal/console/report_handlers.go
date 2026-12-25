@@ -1,6 +1,7 @@
 package console
 
 import (
+	"bytes"
 	"net/http"
 
 	"github.com/metaforismo/aegismesh/internal/console/settings"
@@ -53,6 +54,11 @@ func (s *Server) investigationReport(w http.ResponseWriter, r *http.Request, cre
 
 func (s *Server) writeReport(w http.ResponseWriter, r *http.Request, credentials caller, input evidencereport.Input,
 	envelopesOf func(ids []string) ([]event.Envelope, int, error), action, id string) {
+	file, ok := s.startDownload(w, r, credentials)
+	if !ok {
+		return
+	}
+	defer file.close()
 	input.Organization = s.live.value(settings.OrganizationName)
 	ids := []string{}
 	for _, e := range evidenceview.Chronological(input.Events) {
@@ -88,10 +94,14 @@ func (s *Server) writeReport(w http.ResponseWriter, r *http.Request, credentials
 		fail(w, 503, "unavailable", "report exceeds 2 MiB; narrow scope")
 		return
 	}
+	if err := file.make(bytes.NewReader(body).WriteTo); err != nil {
+		exportFailed(w, err, "events", evidencereport.MaxBytes)
+		return
+	}
 	if s.record(r, credentials.session.Principal, action, id, "ok") != nil {
 		fail(w, 503, "unavailable", "audit trail is unavailable")
 		return
 	}
 	setBoundsHeaders(w, input.Bounds)
-	attachment(w, body, "text/markdown; charset=utf-8", "aegismesh-observation-report.md")
+	file.send("text/markdown; charset=utf-8", "aegismesh-observation-report.md")
 }

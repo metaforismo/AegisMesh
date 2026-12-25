@@ -16,6 +16,38 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-12-25 — console race tests split over CI jobs
+
+| Check | Result |
+|---|---|
+| Hosted CI for #126 and #127, `go test -race ./...` | **FAIL**: `internal/console` reached Go's limit of 10 minutes per package; no test had failed |
+| The package without the race detector | **PASS**, 149 tests, 72 s in total |
+| `scripts/test-shard.sh ./internal/console N 3`, names of the three parts together | equal to the package's 149 tests, each once |
+
+CI runs the three parts as separate jobs. `make test` runs the package whole, with a
+limit of 30 minutes. No test is skipped and none lost the race detector.
+
+## 2026-12-25 — answers a second operator can act on (local branch `feat/operator-second-pass`)
+
+ADR-0032. macOS (Apple M3, 8 cores, Go 1.27.5) on a host shared with other agents;
+golangci-lint is not installed. Failures are listed with their causes.
+
+| Check | Result |
+|---|---|
+| `make lint`, `make secrets-scan`, `go vet -tags perf ./internal/console`, `go vet -tags stress ./internal/console` | **PASS**; golangci-lint **BLOCKED**, vet+fmt fallback ran |
+| `make test`, first run | **FAIL**: `TestWindowsSayWhoIsNew`. The seed had grown older than its 7-day window while the package ran for 14 minutes; the answers were right |
+| `make test`, second run | **FAIL**: `TestOneQuestionOneAnswer`. Events left the 24-hour window between two of its requests. Reproduced without the detector by a clock that moves 15 s at each reading. Windows now use the server's clock, which these tests stop, and compare exactly |
+| Race suite on the final code, in independent groups: `internal/console` as three processes over its 149 listed tests, every other package beside them, then `visitormemory` without the detector | **PASS**: 149 of 149, none skipped; 58 other packages, unchanged ones from the cache; no data race; 647 s in all |
+| The 12 tests of slow readers and shares, 12 processes twice, race detector on | **FAIL** at first: a data race in a log line of the test, which read a counter without its lock. **PASS** after the fix: 288 of 288, no data race |
+| Download tests that failed under the detector before | The tests timed out by the clock. They now have an injected pace and wait for events; no limit was raised. The search found a defect in the product: the 15 seconds to read an answer counted from the arrival of the request |
+| `TestPlanSaysWhenItWasTrue` against the code before | **FAIL**, as intended |
+| `make ui-test` | **PASS**, 534; no console file changed |
+| `make perf` (large seed) | **FAIL** at first: one person opened 16 live streams and may have 8. **PASS** with two people. Recorded in [performance/2026-12-25](performance/2026-12-25/README.md) |
+| Every endpoint asked the same questions for 1 h, 24 h and 7 days, with and without the visitor memory | **PASS**, no tolerance |
+| New surfaces as roles with exactly one permission | **PASS** |
+| The console on this API, in a browser | **NOT RUN**: the console is a separate change |
+| An address or event file loaded into a firewall or a SIEM | **NOT RUN**: none available |
+
 ## 2026-12-25 — visitor memory (local branch `feat/visitor-memory`)
 
 ADR-0031. macOS (Apple M3, 8 cores, Go 1.27.5) on a host shared with other agents

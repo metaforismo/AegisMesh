@@ -14,7 +14,7 @@ import (
 
 // visitGroups groups the window's visits by what they did, over the whole
 // analysis sample.
-func (s *Server) visitGroups(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) visitGroups(w http.ResponseWriter, r *http.Request, credentials caller) {
 	values, ok := query(w, r, "window")
 	if !ok {
 		return
@@ -29,19 +29,31 @@ func (s *Server) visitGroups(w http.ResponseWriter, r *http.Request, _ caller) {
 		window = "24h"
 	}
 	analysis := s.analysis()
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	from := now.Add(-duration)
+	groups := evidenceview.GroupVisitsSeen(analysis.Sessions(), from, now, s.beyond(analysis, from, now))
+	examples := []string{}
+	for _, group := range groups.Groups {
+		for _, visit := range group.Examples {
+			examples = append(examples, visit.Source)
+		}
+	}
 	boundedJSON(w, struct {
 		Window string `json:"window"`
 		AsOf   string `json:"as_of"`
 		evidenceview.VisitGroups
+		// WindowVisitors is the same answer as visitors in the overview.
+		WindowVisitors evidenceview.WindowVisitors `json:"window_visitors"`
 		WindowCoverage evidenceview.WindowCoverage `json:"window_coverage"`
 		Bounds         evidenceindex.Snapshot      `json:"bounds"`
 		VisitorMemory  visitormemory.Status        `json:"visitor_memory"`
+		// Cases are the open cases of the example visitors by address, or null
+		// without investigations.read.
+		Cases *map[string][]VisitCase `json:"cases"`
 	}{
 		window, now.Format(time.RFC3339Nano),
-		evidenceview.GroupVisitsSeen(analysis.Sessions(), from, now, func(sources []string) []string { return s.seenBefore(sources, from) }),
-		evidenceview.SampleCoverage(analysis.snapshot, from, now), analysis.snapshot, s.memory.Status(time.Now()),
+		groups, s.windowVisitors(from, now),
+		evidenceview.SampleCoverage(analysis.snapshot, from, now), analysis.snapshot, s.memory.Status(s.now()), s.sourceCases(examples, credentials),
 	})
 }
 

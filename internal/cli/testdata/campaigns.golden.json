@@ -43,6 +43,46 @@
         "likely_automated": 0,
         "likely_human": 0,
         "possibly_ai_agent": 0
+      },
+      "shared": {
+        "rule_ids": [
+          {
+            "value": "LLM-001",
+            "sessions": 2,
+            "sources": 2
+          },
+          {
+            "value": "LLM-002",
+            "sessions": 2,
+            "sources": 2
+          }
+        ],
+        "stages": [
+          {
+            "value": "ai_service_abuse",
+            "sessions": 2,
+            "sources": 2
+          },
+          {
+            "value": "discovery",
+            "sessions": 2,
+            "sources": 2
+          }
+        ],
+        "sensor_kinds": [
+          {
+            "value": "http",
+            "sessions": 2,
+            "sources": 2
+          }
+        ],
+        "client_families": [
+          {
+            "value": "openai_sdk",
+            "sessions": 2,
+            "sources": 2
+          }
+        ]
       }
     }
   ],
@@ -55,12 +95,12 @@
   "bounds": {
     "index": {
       "events": 11,
-      "capacity": 8192,
+      "capacity": 16384,
       "oldest": "2026-11-01T12:00:00Z",
       "history": "unavailable"
     },
     "scanned_events": 11,
-    "scan_limit": 8192,
+    "scan_limit": 16384,
     "scan_truncated": false
   }
 }

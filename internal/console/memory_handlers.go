@@ -10,6 +10,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
+	"github.com/metaforismo/aegismesh/internal/peeraddr"
 	"github.com/metaforismo/aegismesh/internal/posture"
 )
 
@@ -29,7 +30,7 @@ func validSeen(value string) bool {
 
 // seenBefore says for each address whether it was seen before a time.
 func (s *Server) seenBefore(sources []string, before time.Time) []string {
-	return s.memory.Seen(sources, before, time.Now())
+	return s.memory.Seen(sources, before, s.now())
 }
 
 func (s *Server) countSeen(sources []string, before time.Time) evidenceview.SeenCounts {
@@ -105,7 +106,7 @@ type SourceItem struct {
 // asSummary puts remembered figures into the shape of the source list.
 func asSummary(m visitormemory.Source) evidenceindex.SourceSummary {
 	return evidenceindex.SourceSummary{
-		Source: m.Source, Events: m.Events, FirstSeen: m.FirstSeen, LastSeen: m.LastSeen, Sensors: m.Sensors, Kinds: m.Kinds,
+		Source: m.Source, Locality: peeraddr.Locality(m.Source), Events: m.Events, FirstSeen: m.FirstSeen, LastSeen: m.LastSeen, Sensors: m.Sensors, Kinds: m.Kinds,
 		CanaryInvocations: m.CanaryInvocations, Signals: m.Signals, MaxSeverity: m.MaxSeverity,
 	}
 }
@@ -244,6 +245,7 @@ func (s *Server) rememberedCampaign(remembered visitormemory.Campaign) evidencev
 			SessionCount: remembered.Visits, SessionIDs: []string{}, SessionIDsTruncated: true, EventCount: remembered.Events,
 			FirstSeen: remembered.FirstSeen, LastSeen: remembered.LastSeen, SensorKinds: remembered.SensorKinds, RuleIDs: remembered.RuleIDs,
 			MaxSeverity: remembered.MaxSeverity, Stages: remembered.Stages, ClientFamilies: []string{}, AutomationCounts: remembered.AutomationCount,
+			Shared: evidenceview.NoShared(),
 		},
 		Steps: []evidenceview.CampaignStep{}, StepsTruncated: true, Sessions: []evidenceview.CampaignSession{}, SessionsTruncated: true,
 		Caveats: []string{evidenceview.CampaignCaveats[0], evidenceview.CampaignCaveats[3],

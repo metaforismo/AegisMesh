@@ -558,9 +558,8 @@ reserved addresses are left out of every format, so the list cannot block this
 host or your own network; the output and stderr say how many and why. Console shapes and CSV columns are documented in
 [console-api.md](architecture/console-api.md).
 
-All native input is verified before output; corrupt evidence, more than 8192
-read events (even before `--since`), approximately 2048 STIX objects or output
-above 2 MiB fails closed. Exit 0 means read/render success, possibly incomplete:
+All native input is verified before output; corrupt evidence, more than 16,384
+read events (even before `--since`) or output above 64 MiB fails closed. Exit 0 means read/render success, possibly incomplete:
 open encrypted v3 segments expose their last checkpoint prefix and a stderr
 notice; `--require-sealed` rejects them. Exit 1 means read/output/limit failure;
 2 means invalid arguments. There is no `--out`: operators select any redirection
@@ -592,7 +591,7 @@ are in [siem-export.md](siem-export.md). OTLP is format only; AegisMesh does
 not ship an OTLP exporter. No export command sends data to a collector.
 
 `digest` requires `--since 24h|7d`; defaults are `--data-dir ./data` and
-`--format md` (`json` is the other format). It reads at most 8192 verified
+`--format md` (`json` is the other format). It reads at most 16,384 verified
 local events and fails closed above that input budget. It compares adjacent
 half-open windows at one captured UTC clock time. Open investigations are read
 without writes from the directory containing `investigations.json` (closed and
@@ -623,7 +622,7 @@ aegismesh posture --config mesh.yaml --data-dir ./data --identity ./identity.txt
 ```
 
 `campaigns` requires `--data-dir`; it follows `digest`/`recommend`: at most
-8192 verified local envelopes, failing closed above that, encryption read flags
+16,384 verified local envelopes, failing closed above that, encryption read flags
 as for `export events`. It builds sessions and campaigns with the console's
 rules (see [ai-threat-detection.md](ai-threat-detection.md#campaigns)) and
 prints the console list shape with `--json`. `--id` prints one campaign with
@@ -634,7 +633,7 @@ replaced.
 
 `posture` requires `--config`; evidence defaults to the config's
 `runtime.data_dir`. It evaluates POS-001..POS-022 over a secret-free snapshot
-of the validated config and the newest 8192 verified envelopes (larger
+of the validated config and the newest 16,384 verified envelopes (larger
 directories are sampled, and POS-017 says so; the console's visitor memory is not
 read offline). Missing,
 undecryptable or unverifiable evidence turns POS-010/016/017 into "Not

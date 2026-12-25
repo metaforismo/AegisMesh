@@ -18,7 +18,7 @@ import (
 // analysisMemo lets the requests of one tenant view share derived analysis for
 // one index generation, so N reads between two appends cost one computation.
 //
-// Bounds: each view keeps only its newest generation (one 8,192-summary sample
+// Bounds: each view keeps only its newest generation (one sample of at most evidenceindex.AnalysisLimit summaries
 // and what is derived from it), one recommendation report and one digest
 // recommendation count. An append, eviction or history change advances the
 // index generation and the next request replaces the entry; nothing is merged

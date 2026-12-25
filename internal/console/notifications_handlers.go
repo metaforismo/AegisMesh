@@ -1,6 +1,7 @@
 package console
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/notifications"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
+	"github.com/metaforismo/aegismesh/internal/peeraddr"
 	"github.com/metaforismo/aegismesh/internal/posture"
 )
 
@@ -269,6 +271,7 @@ func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request, crede
 		filter.Cursor = seq
 	}
 	page := s.inbox.List(s.viewer(credentials.session.Principal), filter)
+	s.withEvents(page.Items)
 	for i := range page.Items {
 		page.Items[i] = s.withVisitor(page.Items[i])
 	}
@@ -413,11 +416,67 @@ func (s *Server) withVisitor(view notifications.View) notifications.View {
 	if view.Source == "" || err != nil {
 		return view
 	}
-	now := time.Now()
+	now := s.now()
 	place, status := s.memory.PlaceOf(view.Source, at, now), s.memory.Status(now)
 	first, _ := time.Parse(time.RFC3339Nano, place.FirstSeen)
 	since, _ := time.Parse(time.RFC3339Nano, status.CompleteSince)
 	return view.WithVisitor(place.Seen, first, since)
+}
+
+// withEvents counts what the overflow items among views speak of: the events of
+// their rule in their period. One pass over the events serves all of them.
+func (s *Server) withEvents(views []notifications.View) {
+	type folded struct {
+		view         *notifications.View
+		since, until time.Time
+		count        int
+		sources      map[string]int
+	}
+	byRule := map[string][]*folded{}
+	for i := range views {
+		v := &views[i]
+		since, a := time.Parse(time.RFC3339Nano, v.CreatedAt)
+		until, b := time.Parse(time.RFC3339Nano, v.UpdatedAt)
+		if v.Overflow && v.RuleID != "" && a == nil && b == nil {
+			byRule[v.RuleID] = append(byRule[v.RuleID], &folded{view: v, since: since, until: until, sources: map[string]int{}})
+		}
+	}
+	if len(byRule) == 0 {
+		return
+	}
+	snapshot := s.analysis().snapshot
+	for i := range snapshot.Events {
+		event := &snapshot.Events[i]
+		for r, rule := range event.RuleIDs {
+			items := byRule[rule]
+			if len(items) == 0 || slices.Contains(event.RuleIDs[:r], rule) {
+				continue
+			}
+			at := evidenceview.Time(*event)
+			for _, f := range items {
+				if !at.Before(f.since) && !at.After(f.until) {
+					f.count++
+					f.sources[event.Source]++
+				}
+			}
+		}
+	}
+	for rule, items := range byRule {
+		for _, f := range items {
+			sources := make([]notifications.FoldedSource, 0, len(f.sources))
+			for source, n := range f.sources {
+				sources = append(sources, notifications.FoldedSource{Source: source, Locality: peeraddr.Locality(source), Events: n})
+			}
+			slices.SortFunc(sources, func(a, b notifications.FoldedSource) int {
+				return cmp.Or(b.Events-a.Events, strings.Compare(a.Source, b.Source))
+			})
+			*f.view = f.view.WithEvents(notifications.Folded{
+				Rule: rule, Since: f.view.CreatedAt, Until: f.view.UpdatedAt, Count: f.count, SourceCount: len(sources),
+				Sources: sources[:min(len(sources), notifications.MaxFoldedSources)],
+				Period:  eventPeriod(snapshot.Index, f.since, f.until),
+			})
+		}
+	}
 }
 
 // notificationStream is a sibling of the event stream carrying only inbox
@@ -429,13 +488,12 @@ func (s *Server) notificationStream(w http.ResponseWriter, r *http.Request, cred
 	if _, valid := query(w, r); !valid {
 		return
 	}
-	select {
-	case s.inboxStreams <- struct{}{}:
-		defer func() { <-s.inboxStreams }()
-	default:
-		fail(w, 503, "unavailable", "16 concurrent notification streams maximum")
+	seat, refused := s.inboxStreams.take(s.tenantID, credentials.session.Principal.ID)
+	if refused != nil {
+		refused.send(w)
 		return
 	}
+	defer seat.leave()
 	feed, cancel, ok := s.inbox.Subscribe()
 	if !ok {
 		fail(w, 503, "unavailable", "notification stream capacity reached")
@@ -504,7 +562,9 @@ func (s *Server) notificationStream(w http.ResponseWriter, r *http.Request, cred
 			}
 			switch {
 			case event.Item != nil && s.inbox.Visible(viewer, event.Item):
-				view := s.withVisitor(notifications.Project(*event.Item, false))
+				one := []notifications.View{notifications.Project(*event.Item, false)}
+				s.withEvents(one)
+				view := s.withVisitor(one[0])
 				if !write("notification", notificationFrame{
 					ID: view.ID, Kind: view.Kind, Severity: view.Severity, Title: view.Title, Summary: view.Summary,
 					CreatedAt: view.CreatedAt, Link: view.Link, GroupCount: view.GroupCount, Seen: view.Seen,

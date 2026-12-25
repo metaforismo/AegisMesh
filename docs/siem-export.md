@@ -11,18 +11,22 @@ lower timestamp bound after verification. `--identity FILE` is repeatable;
 to stderr. There is no network transport, retry queue, collector URL or egress.
 
 Every local input is verified before output, including events excluded by
-`--since`. At most 8192 envelopes are read; exceeding that cap fails closed,
-not silently truncates. Output is staged and capped at 2 MiB. Corrupt lines,
+`--since`. At most 16,384 envelopes are read; exceeding that cap fails closed,
+not silently truncates. The output is measured first and capped at 64 MiB. Corrupt lines,
 invalid envelopes and integrity failures suppress the whole output. Output
 filesystem failures can leave an incomplete new file; no atomic-file guarantee
 is made. Sort order is timestamp, authenticated origin, then event ID.
 
 The analyst console route `/api/v1/export/events` uses exactly one of `session`,
 `source`, `investigation`, `campaign`, `window`, plus `format`; scoping matches indicator
-exports. It scans the newest 8192 summaries, resolves origin-qualified native
-envelopes with no related-event traversal, and fails if any selected reference
-was evicted before staging. A conservative 2 MiB native-input budget also
-applies. No URI chooses a disk path. Successful downloads are audited before
+exports; a window also takes the filters of the visit list. It covers every event
+in the index, resolves origin-qualified native envelopes with no related-event
+traversal, and fails if any selected reference was evicted meanwhile. A file has
+at most 16,384 events and 64 MiB. Where the index does not reach the start of a
+window, the file says so: in its headers (`X-AegisMesh-Complete: false`,
+`X-AegisMesh-Covers-Since`) and inside, in a form each format allows.
+`GET /api/v1/export/plan` says beforehand what fits and how large it is.
+No URI chooses a disk path. Successful downloads are audited before
 bytes, use fixed allowlisted filenames and carry no-store/bounds headers.
 
 CEF is newline-delimited CEF:0, mapped to the ArcSight extension dictionary

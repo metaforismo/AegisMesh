@@ -24,6 +24,12 @@ import (
 	"github.com/metaforismo/aegismesh/internal/observe"
 )
 
+// largeAt is when both large histories end, and what time it is for a server
+// that shows them. The histories are made once for the whole package, which
+// takes minutes under the race detector: by the wall clock they would grow old,
+// and events would leave a window between two requests of one test.
+var largeAt = sync.OnceValue(time.Now)
+
 // largeIndex holds the large seeded history, whose campaigns, critical
 // sources and byte budget are what the operator's report is about. It is
 // built once; tests must not add to it.
@@ -51,7 +57,7 @@ var largeIndex = sync.OnceValues(func() (*evidenceindex.Index, error) {
 	// newest 16,384 or more leaves the same index for a fraction of the work.
 	const keep = 16384
 	newest := make([]event.Envelope, 0, 2*keep)
-	if _, err = demoseed.Generate(profile, cfg, time.Now(), func(e event.Envelope) error {
+	if _, err = demoseed.Generate(profile, cfg, largeAt(), func(e event.Envelope) error {
 		if len(newest) == cap(newest) {
 			newest = newest[:copy(newest, newest[keep:])]
 		}
@@ -78,7 +84,7 @@ func largeServer(t *testing.T) *Server {
 	}
 	s, err := New(Options{
 		Config:   config.Console{Enabled: true, Listen: "127.0.0.1:0", SessionTTLSeconds: 3600, IndexMaxEvents: 50000, Operators: operators},
-		StateDir: filepath.Join(t.TempDir(), "console"), Index: index, Runtime: absentRuntime{}, Meter: observe.NewRegistry(),
+		StateDir: filepath.Join(t.TempDir(), "console"), Index: index, Runtime: absentRuntime{}, Meter: observe.NewRegistry(), Now: largeAt,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -188,8 +194,8 @@ func TestVisitGroupsAgreeEverywhere(t *testing.T) {
 					seen[v.Source] = true
 				}
 			}
-			if window == "7d" && (groups.WindowCoverage.Status != evidenceview.WindowPartial || groups.WindowCoverage.LimitedBy != evidenceview.LimitSample) {
-				t.Errorf("a week of history does not fit the sample: %+v", groups.WindowCoverage)
+			if window == "7d" && (groups.WindowCoverage.Status != evidenceview.WindowPartial || groups.WindowCoverage.LimitedBy != evidenceview.LimitIndexBytes) {
+				t.Errorf("a week of history does not fit the index: %+v", groups.WindowCoverage)
 			}
 		})
 	}
@@ -311,16 +317,11 @@ func TestCampaignExportCoversEverySource(t *testing.T) {
 
 	// The window's addresses need no investigation either.
 	window := fetch[sourcePage](t, s, "/api/v1/sources?window=24h")
-	for _, format := range []string{"txt", "csv"} {
+	for _, format := range []string{"txt", "csv", "stix"} {
 		w := call(t, s, "analyst", "GET", "/api/v1/export/indicators?window=24h&format="+format, "", 200)
 		if got := w.Header().Get("X-AegisMesh-Indicators"); got != strconv.Itoa(window.Total) {
 			t.Errorf("%s: %s indicators for %d sources", format, got, window.Total)
 		}
-	}
-	// STIX needs several objects per address and stays bounded: it refuses
-	// rather than returning part of the window, and names the way out.
-	if body := call(t, s, "analyst", "GET", "/api/v1/export/indicators?window=24h&format=stix", "", 503).Body.String(); !strings.Contains(body, "csv or txt") {
-		t.Errorf("%s", body)
 	}
 }
 

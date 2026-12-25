@@ -42,7 +42,7 @@ func sourceHash(source string) string {
 // sources lists addresses from the index (scope=indexed, the default) or from
 // the visitor memory (scope=remembered), which reaches further back. The two are
 // never mixed in one list: figures_from names where its figures come from.
-func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) sources(w http.ResponseWriter, r *http.Request, credentials caller) {
 	values, ok := query(w, r, "window", "scope", "seen", "sort", "limit", "cursor")
 	if !ok {
 		return
@@ -81,7 +81,7 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
 		invalid(w)
 		return
 	}
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	filters := scope + "|" + wanted
 	var after *sourceCursor
 	if value := values.Get("cursor"); value != "" {
@@ -129,14 +129,12 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
 		sources = slices.DeleteFunc(sources, func(i SourceItem) bool { return i.Seen != wanted })
 	}
 	slices.SortFunc(sources, total)
-	bySeverity := map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0, "none": 0}
-	for _, source := range sources {
-		if evidenceindex.Rank(source.MaxSeverity) == 0 {
-			bySeverity["none"]++
-		} else {
-			bySeverity[source.MaxSeverity]++
-		}
+	bySeverity, keys := evidenceview.NewSeverityCounts(), make([]string, len(sources))
+	for i, source := range sources {
+		evidenceview.CountSeverity(bySeverity, source.MaxSeverity)
+		keys[i] = source.Source
 	}
+	local := evidenceview.CountLocal(keys)
 	found := len(sources)
 	if after != nil {
 		last := SourceItem{
@@ -166,30 +164,36 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
 		})
 		next = s.sign(string(body))
 	}
-	figures, coverage := figuresMemory, (*evidenceview.WindowCoverage)(nil)
+	listed := make([]string, len(sources))
+	for i := range sources {
+		listed[i] = sources[i].Source
+	}
+	figures, coverage, visitors := figuresMemory, (*evidenceview.WindowCoverage)(nil), (*evidenceview.WindowVisitors)(nil)
 	if !remembered {
 		indexed := evidenceview.IndexCoverage(s.index.Stats(), from, now)
-		figures, coverage = figuresIndex, &indexed
-		names := make([]string, len(sources))
-		for i := range sources {
-			names[i] = sources[i].Source
-		}
-		for i, about := range s.memory.About(names) {
+		everyone := s.windowVisitors(from, now)
+		figures, coverage, visitors = figuresIndex, &indexed, &everyone
+		for i, about := range s.memory.About(listed) {
 			sources[i].Memory = about
 		}
 	}
 
 	send(w, 200, map[string]any{
-		"sources": sources, "total": found, "by_severity": bySeverity, "by_seen": bySeen, "seen_reference": reference.Format(time.RFC3339Nano),
+		"sources": sources, "total": found, "by_severity": bySeverity, "local": local, "by_seen": bySeen, "seen_reference": reference.Format(time.RFC3339Nano),
 		"scope": scope, "figures_from": figures, "sort": order, "window": window,
 		"as_of": now.Format(time.RFC3339Nano), "next_cursor": next,
 		// Null for the remembered list: visitor_memory says what that covers.
 		"window_coverage": coverage,
-		"visitor_memory":  s.memory.Status(time.Now()),
+		// Everyone who came in the window, also those with no event left to open.
+		// Null for the remembered list, which has them all.
+		"visitors": visitors,
+		// Open cases by address, or null without investigations.read.
+		"cases":          s.sourceCases(listed, credentials),
+		"visitor_memory": s.memory.Status(s.now()),
 	})
 }
 
-func (s *Server) source(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) source(w http.ResponseWriter, r *http.Request, credentials caller) {
 	source := r.PathValue("source")
 	if len(source) == 0 || len(source) > 255 {
 		invalid(w)
@@ -215,7 +219,7 @@ func (s *Server) source(w http.ResponseWriter, r *http.Request, _ caller) {
 		return
 	}
 
-	summary, figures := s.index.Source(source, time.Time{}, time.Now().Add(time.Second)), figuresIndex
+	summary, figures := s.index.Source(source, time.Time{}, s.now().Add(time.Second)), figuresIndex
 	memory := s.sourceMemory(source)
 	if summary == nil {
 		if memory == nil {
@@ -228,7 +232,7 @@ func (s *Server) source(w http.ResponseWriter, r *http.Request, _ caller) {
 	place := visitormemory.Place{Seen: visitormemory.SeenUnknown}
 	if memory != nil {
 		last, _ := time.Parse(time.RFC3339Nano, memory.LastSeen)
-		place = s.memory.PlaceOf(source, last, time.Now())
+		place = s.memory.PlaceOf(source, last, s.now())
 	}
 
 	send(w, 200, map[string]any{
@@ -241,6 +245,7 @@ func (s *Server) source(w http.ResponseWriter, r *http.Request, _ caller) {
 		// Whether the address was seen before its latest visit.
 		"latest_visit":   place,
 		"memory":         memory,
-		"visitor_memory": s.memory.Status(time.Now()),
+		"cases":          s.sourceCases([]string{source}, credentials),
+		"visitor_memory": s.memory.Status(s.now()),
 	})
 }

@@ -108,6 +108,8 @@ type View struct {
 	// first_time, before, unknown, or empty where that is not asked. It is
 	// looked up when the item is read, never stored with it.
 	Seen string `json:"seen,omitempty"`
+	// Events is what an overflow item speaks of, counted when it is read.
+	Events *Folded `json:"events,omitempty"`
 }
 
 // WithVisitor adds what the visitor memory knows of the item's source, in fixed
@@ -444,7 +446,8 @@ func within(a, b time.Time) bool {
 }
 
 // group folds c into an existing item with the same key inside the window;
-// anyWindow skips the window check (overflow keys carry their own bucket).
+// anyWindow skips the window check (overflow keys carry their own bucket) and
+// lets the item reach back, so that its two times are the period it covers.
 func (s *Store) group(key string, at time.Time, anyWindow bool) bool {
 	seq, ok := s.groups[key]
 	if !ok {
@@ -460,6 +463,9 @@ func (s *Store) group(key string, at time.Time, anyWindow bool) bool {
 	}
 	if at.After(item.UpdatedAt) {
 		item.UpdatedAt = at
+	}
+	if anyWindow && at.Before(item.CreatedAt) {
+		item.CreatedAt = at
 	}
 	s.dirty = true
 	return true
@@ -505,11 +511,12 @@ func (s *Store) addLocked(c Candidate, wall time.Time) *Item {
 			bump(s.obs, c.At.Unix()/60, ObservationBudget)
 			bump(s.wall, wall.Unix()/60, WallBudget)
 		} else {
-			// One overflow item per kind per 10 wall-clock minutes, whatever
-			// the observation times claim.
+			// One overflow item per rule per 10 wall-clock minutes, whatever
+			// the observation times claim. One rule each, so that a filter of
+			// the event list finds what the item speaks of.
 			s.dropped++
-			c.GroupKey = c.Kind + "|overflow|" + strconv.FormatInt(wall.Unix()/int64(GroupWindow/time.Second), 10)
-			c.Facts = Facts{Overflow: true}
+			c.GroupKey = c.Kind + "|overflow|" + c.Facts.RuleID + "|" + strconv.FormatInt(wall.Unix()/int64(GroupWindow/time.Second), 10)
+			c.Facts = Facts{Overflow: true, RuleID: c.Facts.RuleID}
 			if s.group(c.GroupKey, c.At, true) {
 				return nil
 			}

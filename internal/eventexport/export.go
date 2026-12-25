@@ -3,11 +3,13 @@ package eventexport
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,109 +23,203 @@ import (
 
 const (
 	// MaxEvents caps a single export.
-	MaxEvents = 8192
-	// MaxBytes caps staged output before any attachment or file write.
-	MaxBytes = 2 << 20
+	MaxEvents = evidenceindex.AnalysisLimit
+	// MaxBytes caps one file. It is measured before the first byte is written.
+	MaxBytes = 64 << 20
 )
+
+// ErrTooLarge marks a file over MaxBytes.
+var ErrTooLarge = fmt.Errorf("event export exceeds %d MiB", MaxBytes>>20)
 
 // Record preserves the authenticated origin separately from native evidence.
 type Record = event.OriginEnvelope
 
-// ValidFormat accepts only the four local file encodings.
-func ValidFormat(format string) bool {
-	switch format {
-	case "cef", "syslog-rfc5424", "otlp-json", "ecs":
-		return true
-	}
-	return false
+// Formats lists the four local file encodings.
+func Formats() []string { return []string{"cef", "syslog-rfc5424", "otlp-json", "ecs"} }
+
+// ValidFormat accepts only Formats.
+func ValidFormat(format string) bool { return slices.Contains(Formats(), format) }
+
+// Notice says inside the file that it does not hold everything it was asked
+// for. All of it is written by this program; nothing is copied from evidence.
+type Notice struct {
+	// Time stamps the notice: the moment the file reaches back to.
+	Time time.Time
+	// Reason is a fixed code and Text a plain sentence.
+	Reason string
+	Text   string
 }
 
-// Render validates all evidence and stages deterministic bytes before disclosure.
-func Render(records []Record, format string) ([]byte, error) {
+// Export is a validated file that has not been written yet. It refers to the
+// records given to Prepare, which must not change.
+type Export struct {
+	records []Record
+	format  string
+	notice  *Notice
+	size    int64
+}
+
+// Prepare is Open that also measures the file. It keeps no output: the memory
+// needed does not grow with the size of the file.
+func Prepare(records []Record, format string, notice *Notice) (*Export, error) {
+	out, err := Open(records, format, notice)
+	if err != nil {
+		return nil, err
+	}
+	out.size, err = out.WriteTo(io.Discard)
+	return out, err
+}
+
+// Open validates every record, so that nothing is disclosed of evidence that
+// fails its integrity check. The file can still turn out to be too large.
+func Open(records []Record, format string, notice *Notice) (*Export, error) {
 	if !ValidFormat(format) {
 		return nil, errors.New("unsupported event format")
 	}
 	if len(records) > MaxEvents {
-		return nil, errors.New("event export exceeds 8192 events")
+		return nil, fmt.Errorf("event export exceeds %d events", MaxEvents)
 	}
 	records = append([]Record{}, records...)
-	sort.Slice(records, func(i, j int) bool {
-		a, b := records[i], records[j]
-		if !a.Envelope.Time.Equal(b.Envelope.Time) {
-			return a.Envelope.Time.Before(b.Envelope.Time)
-		}
-		if a.NodeID != b.NodeID {
-			return a.NodeID < b.NodeID
-		}
-		return a.Envelope.ID < b.Envelope.ID
+	slices.SortFunc(records, func(a, b Record) int {
+		return cmp.Or(a.Envelope.Time.Compare(b.Envelope.Time), strings.Compare(a.NodeID, b.NodeID), strings.Compare(a.Envelope.ID, b.Envelope.ID))
 	})
-	var out bytes.Buffer
-	logs := []any{}
 	for _, record := range records {
 		e := record.Envelope
 		if e.Validate() != nil || e.VerifyIntegrity() != nil || !evidenceindex.ValidID(e.ID) || record.NodeID != "" && record.NodeID != "local" && !evidenceindex.ValidID(record.NodeID) {
 			return nil, errors.New("invalid event export evidence")
 		}
-		summary, _, _ := evidenceindex.Project(e)
-		node := record.NodeID
-		if node == "" {
-			node = "local"
-		}
-		severity, _, syslog, otlp := severity(summary.Severity)
-		switch format {
-		case "cef":
-			out.WriteString(cefRecord(e, summary, node))
-		case "syslog-rfc5424":
-			fmt.Fprintf(&out, "<%d>1 %s - AegisMesh - observation [aegismesh@32473 event_id=\"%s\" node_id=\"%s\" sensor_id=\"%s\" source=\"%s\" severity=\"%s\" rule_ids=\"%s\"] %s\n", 128+syslog, e.Time.UTC().Format("2006-01-02T15:04:05.000000Z07:00"), structured(e.ID), structured(node), structured(e.Sensor.ID), structured(summary.Source), severity, structured(strings.Join(summary.RuleIDs, ",")), line(summary.Summary))
-		case "ecs":
-			body, err := ecsexport.Marshal(e)
-			if err != nil {
-				return nil, err
-			}
-			var doc map[string]json.RawMessage
-			_ = json.Unmarshal(body, &doc)
-			origin, _ := json.Marshal(node)
-			doc["aegismesh.node_id"] = origin
-			body, err = json.Marshal(doc)
-			if err != nil {
-				return nil, err
-			}
-			out.Write(body)
-			out.WriteByte('\n')
-		case "otlp-json":
-			if e.Time.Before(time.Unix(0, 0)) || e.Time.After(time.Unix(0, math.MaxInt64)) {
-				return nil, errors.New("event timestamp outside supported OTLP nanosecond range")
-			}
-			attributes := []any{}
-			for _, kv := range [][2]string{{"event.id", e.ID}, {"aegismesh.node_id", node}, {"sensor.id", e.Sensor.ID}, {"source.address", summary.Source}, {"event.action", e.Classification}, {"rule.ids", strings.Join(summary.RuleIDs, ",")}} {
-				attributes = append(attributes, map[string]any{"key": kv[0], "value": map[string]string{"stringValue": kv[1]}})
-			}
-			logs = append(logs, map[string]any{"timeUnixNano": strconv.FormatInt(e.Time.UnixNano(), 10), "severityNumber": otlp, "severityText": severity, "body": map[string]string{"stringValue": summary.Summary}, "attributes": attributes})
-		}
-		if out.Len() > MaxBytes {
-			return nil, errors.New("event export exceeds 2 MiB")
-		}
-		// OTLP is staged as independent bounded records before the final container.
-		if format == "otlp-json" {
-			body, _ := json.Marshal(logs[len(logs)-1])
-			out.Write(body)
-			if out.Len() > MaxBytes {
-				return nil, errors.New("event export exceeds 2 MiB")
-			}
+		if format == "otlp-json" && (e.Time.Before(time.Unix(0, 0)) || e.Time.After(time.Unix(0, math.MaxInt64))) {
+			return nil, errors.New("event timestamp outside supported OTLP nanosecond range")
 		}
 	}
-	if format == "otlp-json" {
-		body, err := json.Marshal(map[string]any{"resourceLogs": []any{map[string]any{"resource": map[string]any{"attributes": []any{map[string]any{"key": "service.name", "value": map[string]string{"stringValue": "aegismesh"}}}}, "scopeLogs": []any{map[string]any{"scope": map[string]string{"name": "aegismesh.eventexport"}, "logRecords": logs}}}}})
+	return &Export{records: records, format: format, notice: notice}, nil
+}
+
+// Size is the exact length of a file from Prepare.
+func (x *Export) Size() int64 { return x.size }
+
+// Render is Prepare and WriteTo into memory.
+func Render(records []Record, format string) ([]byte, error) {
+	export, err := Prepare(records, format, nil)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	out.Grow(int(export.size))
+	if _, err := export.WriteTo(&out); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+const (
+	otlpStart = `{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"aegismesh"}}%s]},"scopeLogs":[{"logRecords":[`
+	otlpEnd   = `],"scope":{"name":"aegismesh.eventexport"}}]}]}` + "\n"
+)
+
+// WriteTo writes the file record by record. The output is the same every time.
+func (x *Export) WriteTo(w io.Writer) (int64, error) {
+	size := int64(0)
+	write := func(body []byte) error {
+		if size += int64(len(body)); size > MaxBytes {
+			return ErrTooLarge
+		}
+		_, err := w.Write(body)
+		return err
+	}
+	start, err := x.head()
+	if err != nil {
+		return size, err
+	}
+	if err := write(start); err != nil {
+		return size, err
+	}
+	for i, record := range x.records {
+		body, err := x.record(record)
+		if err != nil {
+			return size, err
+		}
+		if x.format == "otlp-json" && i > 0 {
+			body = append([]byte{','}, body...)
+		}
+		if err := write(body); err != nil {
+			return size, err
+		}
+	}
+	if x.format == "otlp-json" {
+		return size, write([]byte(otlpEnd))
+	}
+	return size, nil
+}
+
+// head is what comes before the first record: the notice, if there is one, in
+// the form the format has for it.
+func (x *Export) head() ([]byte, error) {
+	n := x.notice
+	if n == nil {
+		if x.format == "otlp-json" {
+			return fmt.Appendf(nil, otlpStart, ""), nil
+		}
+		return nil, nil
+	}
+	at := n.Time.UTC()
+	switch x.format {
+	case "cef":
+		return fmt.Appendf(nil, "CEF:0|AegisMesh|AegisMesh|1|export_incomplete|This file does not cover the whole period|0|rt=%d reason=%s msg=%s\n", at.UnixMilli(), cefValue(n.Reason), cefValue(n.Text)), nil
+	case "syslog-rfc5424":
+		return fmt.Appendf(nil, "<134>1 %s - AegisMesh - export_incomplete [aegismesh@32473 reason=\"%s\"] %s\n", at.Format(syslogTime), structured(n.Reason), line(n.Text)), nil
+	case "ecs":
+		body, err := json.Marshal(map[string]any{
+			"@timestamp": at, "ecs": map[string]string{"version": ecsexport.TargetECSVersion}, "message": n.Text,
+			"event": map[string]string{"kind": "state", "module": "aegismesh", "dataset": "aegismesh.export", "action": "export_incomplete", "reason": n.Reason},
+		})
+		return append(body, '\n'), err
+	default:
+		extra := []byte{}
+		for _, kv := range [][2]string{{"aegismesh.export.incomplete", n.Reason}, {"aegismesh.export.note", n.Text}} {
+			body, err := json.Marshal(map[string]any{"key": kv[0], "value": map[string]string{"stringValue": kv[1]}})
+			if err != nil {
+				return nil, err
+			}
+			extra = append(append(extra, ','), body...)
+		}
+		return fmt.Appendf(nil, otlpStart, extra), nil
+	}
+}
+
+const syslogTime = "2006-01-02T15:04:05.000000Z07:00"
+
+func (x *Export) record(record Record) ([]byte, error) {
+	e := record.Envelope
+	summary, _, _ := evidenceindex.Project(e)
+	node := record.NodeID
+	if node == "" {
+		node = "local"
+	}
+	severity, _, syslog, otlp := severity(summary.Severity)
+	switch x.format {
+	case "cef":
+		return []byte(cefRecord(e, summary, node)), nil
+	case "syslog-rfc5424":
+		return fmt.Appendf(nil, "<%d>1 %s - AegisMesh - observation [aegismesh@32473 event_id=\"%s\" node_id=\"%s\" sensor_id=\"%s\" source=\"%s\" severity=\"%s\" rule_ids=\"%s\"] %s\n", 128+syslog, e.Time.UTC().Format(syslogTime), structured(e.ID), structured(node), structured(e.Sensor.ID), structured(summary.Source), severity, structured(strings.Join(summary.RuleIDs, ",")), line(summary.Summary)), nil
+	case "ecs":
+		body, err := ecsexport.Marshal(e)
 		if err != nil {
 			return nil, err
 		}
-		body = append(body, '\n')
-		if len(body) > MaxBytes {
-			return nil, errors.New("event export exceeds 2 MiB")
+		var doc map[string]json.RawMessage
+		_ = json.Unmarshal(body, &doc)
+		origin, _ := json.Marshal(node)
+		doc["aegismesh.node_id"] = origin
+		body, err = json.Marshal(doc)
+		return append(body, '\n'), err
+	default:
+		attributes := []any{}
+		for _, kv := range [][2]string{{"event.id", e.ID}, {"aegismesh.node_id", node}, {"sensor.id", e.Sensor.ID}, {"source.address", summary.Source}, {"event.action", e.Classification}, {"rule.ids", strings.Join(summary.RuleIDs, ",")}} {
+			attributes = append(attributes, map[string]any{"key": kv[0], "value": map[string]string{"stringValue": kv[1]}})
 		}
-		return body, nil
+		return json.Marshal(map[string]any{"timeUnixNano": strconv.FormatInt(e.Time.UnixNano(), 10), "severityNumber": otlp, "severityText": severity, "body": map[string]string{"stringValue": summary.Summary}, "attributes": attributes})
 	}
-	return out.Bytes(), nil
 }
 
 // cefRecord maps one observation to the CEF dictionary (ArcSight Common Event

@@ -35,7 +35,7 @@ func (c *postureCmd) Help() string {
   posture --config mesh.yaml --json
 
 Runs checks POS-001..POS-022 (exposure, access, deception, detection,
-evidence) over a secret-free snapshot of the config and the newest 8192
+evidence) over a secret-free snapshot of the config and the newest 16384
 verified local envelopes in --data-dir (default: the config's runtime.data_dir).
 When console.settings_editing is console, risks accepted in the console are
 read (never written) from the console state directory and shown as

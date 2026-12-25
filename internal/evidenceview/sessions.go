@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
+	"github.com/metaforismo/aegismesh/internal/peeraddr"
 	"github.com/metaforismo/aegismesh/internal/rulecatalog"
 )
 
@@ -40,21 +42,29 @@ type Automation struct {
 
 // Session is a consecutive retained sequence for one tenant and source key.
 type Session struct {
-	ID                   string                         `json:"id"`
-	Source               string                         `json:"source"`
-	FirstSeen            string                         `json:"first_seen"`
-	LastSeen             string                         `json:"last_seen"`
-	DurationMS           float64                        `json:"duration_ms"`
-	EventCount           int                            `json:"event_count"`
-	Sensors              []string                       `json:"sensors"`
-	SensorKinds          []string                       `json:"sensor_kinds"`
-	SensorsTruncated     bool                           `json:"sensors_truncated"`
-	ClassificationCounts map[string]int                 `json:"classification_counts"`
-	RuleIDs              []string                       `json:"rule_ids"`
-	MaxSeverity          string                         `json:"max_severity"`
-	Frameworks           []rulecatalog.FrameworkMapping `json:"frameworks"`
-	Cadence              Cadence                        `json:"cadence"`
-	Automation           Automation                     `json:"automation"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	// Locality says where the address is; see peeraddr.Locality.
+	Locality             string         `json:"locality"`
+	FirstSeen            string         `json:"first_seen"`
+	LastSeen             string         `json:"last_seen"`
+	DurationMS           float64        `json:"duration_ms"`
+	EventCount           int            `json:"event_count"`
+	Sensors              []string       `json:"sensors"`
+	SensorKinds          []string       `json:"sensor_kinds"`
+	SensorsTruncated     bool           `json:"sensors_truncated"`
+	ClassificationCounts map[string]int `json:"classification_counts"`
+	RuleIDs              []string       `json:"rule_ids"`
+	// PlantedCredentialIDs and PlantedInstructionIDs name the planted values
+	// the visit sent back, by their configured id and never by value.
+	PlantedCredentialIDs  []string `json:"planted_credential_ids"`
+	PlantedInstructionIDs []string `json:"planted_instruction_ids"`
+	// ClientFamilies are the kinds of client its HTTP requests claimed to be.
+	ClientFamilies []string                       `json:"client_families"`
+	MaxSeverity    string                         `json:"max_severity"`
+	Frameworks     []rulecatalog.FrameworkMapping `json:"frameworks"`
+	Cadence        Cadence                        `json:"cadence"`
+	Automation     Automation                     `json:"automation"`
 	// CampaignID references the campaign this session joined, or null.
 	CampaignID *string `json:"campaign_id"`
 	// Actor is a hedged behavioural assessment with every evaluated signal.
@@ -63,6 +73,7 @@ type Session struct {
 
 	steps          []step
 	stepsTruncated bool
+	stages         []string // of every interaction, past MaxShapeSteps too
 	client         string
 }
 
@@ -79,6 +90,9 @@ type TimelineEvent struct {
 	Classification string   `json:"classification"`
 	RuleIDs        []string `json:"rule_ids"`
 	Summary        string   `json:"summary"`
+	// PlantedIDs names the planted credentials or instructions the event sent
+	// back, by configured id. Absent when there are none.
+	PlantedIDs []string `json:"planted_ids,omitempty"`
 }
 
 // Phase is a contiguous run of events in one static stage, not inferred intent.
@@ -198,6 +212,7 @@ func summarize(tenant string, events []evidenceindex.Summary) Session {
 	s := Session{
 		ID:                   hex.EncodeToString(digest[:16]),
 		Source:               first.Source,
+		Locality:             peeraddr.Locality(first.Source),
 		FirstSeen:            first.Time,
 		LastSeen:             last.Time,
 		DurationMS:           float64(Time(last).Sub(Time(first))) / float64(time.Millisecond),
@@ -210,7 +225,15 @@ func summarize(tenant string, events []evidenceindex.Summary) Session {
 		Events:               events,
 	}
 	sensors, kinds, rules := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	credentials, instructions := map[string]bool{}, map[string]bool{}
 	for _, e := range events {
+		for _, id := range e.TokenIDs {
+			if slices.Contains(e.InstructionIDs, id) {
+				instructions[id] = true
+			} else {
+				credentials[id] = true
+			}
+		}
 		sensors[e.Sensor.ID], kinds[e.Sensor.Kind] = true, true
 		s.ClassificationCounts[e.Classification]++
 		for _, id := range e.RuleIDs {
@@ -221,6 +244,7 @@ func summarize(tenant string, events []evidenceindex.Summary) Session {
 		}
 	}
 	s.Sensors, s.SensorKinds, s.RuleIDs = keys(sensors), keys(kinds), keys(rules)
+	s.PlantedCredentialIDs, s.PlantedInstructionIDs = keys(credentials), keys(instructions)
 	s.SensorsTruncated = len(s.Sensors) > SensorLimit || len(s.SensorKinds) > SensorLimit
 	s.Sensors = s.Sensors[:min(len(s.Sensors), SensorLimit)]
 	s.SensorKinds = s.SensorKinds[:min(len(s.SensorKinds), SensorLimit)]
@@ -230,6 +254,14 @@ func summarize(tenant string, events []evidenceindex.Summary) Session {
 	s.Automation = automation(items, rules)
 	s.steps, s.stepsTruncated = collapse(items)
 	s.client = singleClient(items)
+	stages, clients := map[string]bool{}, map[string]bool{}
+	for _, item := range items {
+		stages[item.stage] = true
+		if item.client != "" {
+			clients[item.client] = true
+		}
+	}
+	s.stages, s.ClientFamilies = orderedStages(stages), keys(clients)
 	s.Actor = assessActor(items, rules)
 	return s
 }
@@ -329,7 +361,7 @@ func SessionDetail(s Session) Detail {
 			}
 			previous = at
 		}
-		d.Timeline = append(d.Timeline, TimelineEvent{e.ID, node, e.Time, gap, e.Sensor.ID, e.Sensor.Kind, e.Classification, e.RuleIDs, e.Summary})
+		d.Timeline = append(d.Timeline, TimelineEvent{e.ID, node, e.Time, gap, e.Sensor.ID, e.Sensor.Kind, e.Classification, e.RuleIDs, e.Summary, e.TokenIDs})
 		stage := eventStage(e)
 		if len(d.Phases) == 0 || d.Phases[len(d.Phases)-1].Stage != stage {
 			d.Phases = append(d.Phases, Phase{Stage: stage, FirstSeen: e.Time, EventIDs: []string{}})

@@ -2,8 +2,10 @@ package console
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/metaforismo/aegismesh/internal/console/permission"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
@@ -129,5 +131,76 @@ func TestSinglePermissionRolesSeeOnlyTheirPart(t *testing.T) {
 		if again.ExamplesWithheld || len(again.Groups[0].Examples) == 0 {
 			t.Fatal("a restricted caller's digest reached a caller that may read evidence")
 		}
+	}
+}
+
+// TestWindowFiguresNameNobody asks for the figures of a whole window as every
+// role that can hold a single permission. The visitor memory knows addresses
+// whose events are gone, so none of those may show up either.
+func TestWindowFiguresNameNobody(t *testing.T) {
+	s, _ := rememberingServer(t)
+	roles := []string{}
+	for _, p := range permission.Catalogue() {
+		if permission.Coherent([]string{p.ID}) {
+			roles = append(roles, p.ID)
+		}
+	}
+	keys := singleRoles(t, s, roles...)
+	addresses := s.views["default"].windowAddresses(largeAt().Add(-8*24*time.Hour), largeAt())
+	gone := 0
+	for _, a := range addresses {
+		if !a.indexed {
+			gone++
+		}
+	}
+	if gone == 0 {
+		t.Fatal("no address is known from the visitor memory alone")
+	}
+
+	type figures struct {
+		Visitors evidenceview.WindowVisitors `json:"visitors"`
+	}
+	for path, needs := range map[string]string{
+		"/api/v1/overview?window=7d":                         permission.EvidenceRead,
+		"/api/v1/sources?window=7d&limit=1":                  permission.EvidenceRead,
+		"/api/v1/visit-groups?window=7d":                     permission.EvidenceRead,
+		"/api/v1/digest?window=7d":                           permission.AnalysisRead,
+		"/api/v1/export/plan?window=7d":                      permission.EvidenceExport,
+		"/api/v1/export/plan?window=7d&group=canary_touched": permission.EvidenceExport,
+	} {
+		for _, role := range roles {
+			w := callKey(t, s, keys[role], path)
+			if role != needs {
+				if w.Code != 403 || strings.Contains(w.Body.String(), "visitors") {
+					t.Errorf("%s with only %s: %d %.200s", path, role, w.Code, w.Body)
+				}
+				continue
+			}
+			if w.Code != 200 {
+				t.Errorf("%s with only %s: %d %.200s", path, role, w.Code, w.Body)
+			}
+			if role == permission.EvidenceRead {
+				continue
+			}
+			for _, a := range addresses {
+				if strings.Contains(w.Body.String(), a.source) {
+					t.Errorf("%s names %s to a role with only %s", path, a.source, role)
+					break
+				}
+			}
+		}
+	}
+
+	// The figures themselves are the same for everyone who may have them.
+	var counted, seen figures
+	if err := json.Unmarshal(callKey(t, s, keys[permission.AnalysisRead], "/api/v1/digest?window=7d").Body.Bytes(), &counted); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(callKey(t, s, keys[permission.EvidenceRead], "/api/v1/overview?window=7d").Body.Bytes(), &seen); err != nil {
+		t.Fatal(err)
+	}
+	if counted.Visitors.Total != len(addresses) || counted.Visitors.OnlyRemembered != gone ||
+		counted.Visitors.Total != seen.Visitors.Total || !reflect.DeepEqual(counted.Visitors.BySeverity, seen.Visitors.BySeverity) {
+		t.Errorf("digest %+v, overview %+v", counted.Visitors, seen.Visitors)
 	}
 }

@@ -83,7 +83,7 @@ var catalogue = []Info{
 	{SettingsRead, "Administration", "Read effective settings and their change history", RiskElevated},
 	{SettingsManage, "Administration", "Change console-editable settings and accept posture risks", RiskHigh},
 	{SystemRead, "Administration", "Read component and build status", RiskElevated},
-	{KeysSelf, "Self-service", "Manage one's own API keys (managed accounts only)", RiskLow},
+	{KeysSelf, "Self-service", "Make and revoke one's own API keys, never lasting longer than the key in use (managed accounts only)", RiskLow},
 }
 
 var viewerSet = []string{EvidenceRead, AnalysisRead, InvestigationsRead, FleetRead, KeysSelf}

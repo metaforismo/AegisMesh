@@ -1,9 +1,11 @@
 package evidenceview
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,6 +31,8 @@ const (
 	CampaignSourceLimit = 20
 	// CampaignSessionRefLimit caps session IDs and detail sessions per campaign.
 	CampaignSessionRefLimit = 50
+	// CampaignStepLimit caps the steps a comparison lists, most common first.
+	CampaignStepLimit = 64
 )
 
 // Basis codes explain why sessions were grouped.
@@ -68,35 +72,78 @@ type Campaign struct {
 	Stages              []string       `json:"stages"`
 	ClientFamilies      []string       `json:"client_families"`
 	AutomationCounts    map[string]int `json:"automation_counts"`
-	members             []Session
+	// Shared counts how many visits and addresses have each listed value: the
+	// lists above are unions, and one visit is enough to put a value in them.
+	Shared  Shared `json:"shared"`
+	members []Session
 }
 
-// CampaignStep is one position of the campaign's representative sequence.
+// ItemCount says how many visits, and how many addresses, have one value.
+type ItemCount struct {
+	Value    string `json:"value"`
+	Sessions int    `json:"sessions"`
+	Sources  int    `json:"sources"`
+}
+
+// Shared holds the counts behind the lists of a campaign, each most common
+// first. A visit counts once per value; compare with session_count and
+// source_count.
+type Shared struct {
+	RuleIDs        []ItemCount `json:"rule_ids"`
+	Stages         []ItemCount `json:"stages"`
+	SensorKinds    []ItemCount `json:"sensor_kinds"`
+	ClientFamilies []ItemCount `json:"client_families"`
+}
+
+// NoShared is Shared where nothing was counted: empty lists, never null.
+func NoShared() Shared {
+	return Shared{[]ItemCount{}, []ItemCount{}, []ItemCount{}, []ItemCount{}}
+}
+
+// CampaignStep is one thing the visits did, wherever in the visit it came. The
+// same request made again later in a visit is a step of its own (Occurrence 2,
+// 3 and so on).
 type CampaignStep struct {
 	Index      int    `json:"index"`
 	SensorKind string `json:"sensor_kind"`
 	Shape      string `json:"shape"`
-	Stage      string `json:"stage"`
-	Sessions   int    `json:"sessions"`
+	Occurrence int    `json:"occurrence"`
+	// Stage is the most common stage of the step; Rules counts what the
+	// catalog rules saw in it, so one step can differ between visits.
+	Stage    string      `json:"stage"`
+	Sessions int         `json:"sessions"`
+	Rules    []ItemCount `json:"rules"`
+	// SessionsUnknown counts the visits that do not show the step but went on
+	// after MaxShapeSteps steps: they may have done it later.
+	SessionsUnknown int `json:"sessions_unknown"`
 }
 
-// StepMark places one representative step on a member session's timeline.
+// StepMark places one listed step on a member session's timeline.
 type StepMark struct {
 	Index    int     `json:"index"`
 	OffsetMS float64 `json:"offset_ms"`
+	Stage    string  `json:"stage"`
 }
 
-// CampaignSession is a session summary plus the representative steps it performed.
+// CampaignSession is a session summary plus the listed steps it performed.
 type CampaignSession struct {
 	Session
 	StepMarks []StepMark `json:"step_marks"`
+	// StepsComplete is false when the visit went on after MaxShapeSteps steps.
+	// A step without a mark is then unknown, not absent.
+	StepsComplete bool `json:"steps_complete"`
+	// OtherSteps counts what the visit did that Steps does not list.
+	OtherSteps int `json:"other_steps"`
 }
 
-// CampaignDetail adds the representative steps and member session summaries.
+// CampaignDetail adds the steps of the visits and member session summaries.
 type CampaignDetail struct {
 	Campaign
-	Steps             []CampaignStep    `json:"steps"`
+	Steps []CampaignStep `json:"steps"`
+	// StepsTruncated: a visit has more steps than MaxShapeSteps, or StepsOmitted
+	// of the rarest steps are over CampaignStepLimit.
 	StepsTruncated    bool              `json:"steps_truncated"`
+	StepsOmitted      int               `json:"steps_omitted"`
 	Sessions          []CampaignSession `json:"sessions"`
 	SessionsTruncated bool              `json:"sessions_truncated"`
 	Caveats           []string          `json:"caveats"`
@@ -177,7 +224,7 @@ func buildCampaign(tenant, key string, members []Session, sources []string) Camp
 		AutomationCounts: map[string]int{AssessmentAgent: 0, AssessmentAutomated: 0, AssessmentHuman: 0, AssessmentInconclusive: 0},
 		members:          members,
 	}
-	kinds, rules, stages, clients := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	kinds, rules, stages, clients := tally{}, tally{}, tally{}, tally{}
 	sameSequence, sameClient := true, true
 	for i, member := range members {
 		if i < CampaignSessionRefLimit {
@@ -190,17 +237,12 @@ func buildCampaign(tenant, key string, members []Session, sources []string) Camp
 		if member.LastSeen > c.LastSeen {
 			c.LastSeen = member.LastSeen
 		}
-		for _, kind := range member.SensorKinds {
-			kinds[kind] = true
-		}
-		for _, id := range member.RuleIDs {
-			rules[id] = true
-		}
+		kinds.add(member.Source, member.SensorKinds)
+		rules.add(member.Source, member.RuleIDs)
+		stages.add(member.Source, member.stages)
+		clients.add(member.Source, member.ClientFamilies)
 		if evidenceindex.Rank(member.MaxSeverity) > evidenceindex.Rank(c.MaxSeverity) {
 			c.MaxSeverity = member.MaxSeverity
-		}
-		for _, s := range member.steps {
-			stages[s.stage] = true
 		}
 		c.AutomationCounts[member.Actor.Assessment]++
 		if !sameSteps(member.steps, members[0].steps) {
@@ -209,13 +251,15 @@ func buildCampaign(tenant, key string, members []Session, sources []string) Camp
 		if member.client == "" || member.client != members[0].client {
 			sameClient = false
 		}
-		if member.client != "" {
-			clients[member.client] = true
-		}
 	}
 	c.SessionIDsTruncated = len(members) > CampaignSessionRefLimit
-	c.SensorKinds, c.RuleIDs, c.ClientFamilies = keys(kinds), keys(rules), keys(clients)
-	c.Stages = orderedStages(stages)
+	c.Shared = Shared{RuleIDs: rules.counts(), Stages: stages.counts(), SensorKinds: kinds.counts(), ClientFamilies: clients.counts()}
+	c.SensorKinds, c.RuleIDs, c.ClientFamilies = kinds.values(), rules.values(), clients.values()
+	present := map[string]bool{}
+	for stage := range stages {
+		present[stage] = true
+	}
+	c.Stages = orderedStages(present)
 	c.Basis = []string{BasisSamePrefix}
 	if sameSequence {
 		c.Basis = []string{BasisSameSequence}
@@ -264,44 +308,144 @@ func campaignLabel(steps []step) string {
 	return evidenceindex.Bound(label, 200)
 }
 
-// Detail derives the representative step sequence: for each index, the most
-// common kind/shape among members long enough to have it (ties: lexical order).
+// tally counts, per value, the visits that have it and their addresses.
+type tally map[string]*struct {
+	sessions int
+	sources  map[string]bool
+}
+
+// add counts one visit. values must not repeat.
+func (t tally) add(source string, values []string) {
+	for _, value := range values {
+		item := t[value]
+		if item == nil {
+			item = &struct {
+				sessions int
+				sources  map[string]bool
+			}{sources: map[string]bool{}}
+			t[value] = item
+		}
+		item.sessions++
+		item.sources[source] = true
+	}
+}
+
+func (t tally) values() []string {
+	out := make([]string, 0, len(t))
+	for value := range t {
+		out = append(out, value)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (t tally) counts() []ItemCount {
+	out := make([]ItemCount, 0, len(t))
+	for value, item := range t {
+		out = append(out, ItemCount{Value: value, Sessions: item.sessions, Sources: len(item.sources)})
+	}
+	slices.SortFunc(out, func(a, b ItemCount) int {
+		return cmp.Or(cmp.Compare(b.Sessions, a.Sessions), strings.Compare(a.Value, b.Value))
+	})
+	return out
+}
+
+// stepKey names a step by what was done, not by its place: the nth time a
+// visit made one request shape on one kind of sensor.
+type stepKey struct {
+	kind, shape string
+	nth         int
+}
+
+type stepTally struct {
+	key       stepKey
+	sessions  int
+	truncated int // of sessions, those with more steps than are kept
+	places    int // sum of the indexes it had
+	place     float64
+	stages    tally
+	rules     tally
+}
+
+func stepKeys(steps []step) []stepKey {
+	seen := map[stepKey]int{}
+	out := make([]stepKey, len(steps))
+	for i, s := range steps {
+		key := stepKey{kind: s.kind, shape: s.shape}
+		seen[key]++
+		out[i] = stepKey{s.kind, s.shape, seen[key]}
+	}
+	return out
+}
+
+// Detail lists what the visits did and which visit did what. Steps are matched
+// by what was done and not by position: a visit that skipped or added a step
+// still did the ones after it. The list is in the average order of the visits
+// that did them, so a visit's marks need not be in time order.
 func (c Campaign) Detail() CampaignDetail {
 	d := CampaignDetail{Campaign: c, Steps: []CampaignStep{}, Sessions: []CampaignSession{}, Caveats: append([]string{}, CampaignCaveats...)}
-	longest := 0
+	found := map[stepKey]*stepTally{}
+	truncated := 0
 	for _, member := range c.members {
-		longest = max(longest, len(member.steps))
-		d.StepsTruncated = d.StepsTruncated || member.stepsTruncated
+		if member.stepsTruncated {
+			truncated++
+		}
+		for i, key := range stepKeys(member.steps) {
+			t := found[key]
+			if t == nil {
+				t = &stepTally{key: key, stages: tally{}, rules: tally{}}
+				found[key] = t
+			}
+			t.sessions++
+			if member.stepsTruncated {
+				t.truncated++
+			}
+			t.places += i
+			t.stages.add(member.Source, []string{member.steps[i].reached})
+			t.rules.add(member.Source, member.steps[i].rules)
+		}
 	}
-	for i := 0; i < longest; i++ {
-		counts := map[[2]string]int{}
-		stage := map[[2]string]string{}
-		for _, member := range c.members {
-			if i >= len(member.steps) {
+	all := make([]*stepTally, 0, len(found))
+	for _, t := range found {
+		t.place = float64(t.places) / float64(t.sessions)
+		all = append(all, t)
+	}
+	order := func(a, b *stepTally) int {
+		return cmp.Or(cmp.Compare(a.place, b.place), strings.Compare(a.key.kind, b.key.kind), strings.Compare(a.key.shape, b.key.shape), cmp.Compare(a.key.nth, b.key.nth))
+	}
+	// Every visit with an nth occurrence has the one before it, so the earlier
+	// one is at least as common and the cut never keeps a repeat without it.
+	slices.SortFunc(all, func(a, b *stepTally) int { return cmp.Or(cmp.Compare(b.sessions, a.sessions), order(a, b)) })
+	d.StepsOmitted = max(0, len(all)-CampaignStepLimit)
+	all = all[:len(all)-d.StepsOmitted]
+	// Averages over different visits could put a repeat before its first time.
+	for _, t := range all {
+		for nth := 1; nth < t.key.nth; nth++ {
+			t.place = max(t.place, found[stepKey{t.key.kind, t.key.shape, nth}].place)
+		}
+	}
+	slices.SortFunc(all, order)
+	index := make(map[stepKey]int, len(all))
+	for i, t := range all {
+		index[t.key] = i
+		d.Steps = append(d.Steps, CampaignStep{
+			Index: i, SensorKind: t.key.kind, Shape: t.key.shape, Occurrence: t.key.nth, Stage: t.stages.counts()[0].Value,
+			Sessions: t.sessions, Rules: t.rules.counts(), SessionsUnknown: truncated - t.truncated,
+		})
+	}
+	d.StepsTruncated = truncated > 0 || d.StepsOmitted > 0
+	for _, member := range c.members[:min(len(c.members), CampaignSessionRefLimit)] {
+		item := CampaignSession{Session: member, StepMarks: []StepMark{}, StepsComplete: !member.stepsTruncated}
+		for i, key := range stepKeys(member.steps) {
+			at, listed := index[key]
+			if !listed {
+				item.OtherSteps++
 				continue
 			}
-			pair := [2]string{member.steps[i].kind, member.steps[i].shape}
-			if counts[pair] == 0 {
-				stage[pair] = member.steps[i].stage
-			}
-			counts[pair]++
+			s := member.steps[i]
+			item.StepMarks = append(item.StepMarks, StepMark{Index: at, OffsetMS: float64(s.at.Sub(member.steps[0].at)) / float64(time.Millisecond), Stage: s.reached})
 		}
-		var best [2]string
-		for pair, count := range counts {
-			if count > counts[best] || count == counts[best] && (pair[0]+"\x00"+pair[1]) < (best[0]+"\x00"+best[1]) {
-				best = pair
-			}
-		}
-		d.Steps = append(d.Steps, CampaignStep{Index: i, SensorKind: best[0], Shape: best[1], Stage: stage[best], Sessions: counts[best]})
-	}
-	for _, member := range c.members[:min(len(c.members), CampaignSessionRefLimit)] {
-		item := CampaignSession{Session: member, StepMarks: []StepMark{}}
-		for i, s := range member.steps {
-			if i < len(d.Steps) && s.kind == d.Steps[i].SensorKind && s.shape == d.Steps[i].Shape {
-				offset := float64(s.at.Sub(member.steps[0].at)) / float64(time.Millisecond)
-				item.StepMarks = append(item.StepMarks, StepMark{Index: i, OffsetMS: offset})
-			}
-		}
+		slices.SortFunc(item.StepMarks, func(a, b StepMark) int { return cmp.Compare(a.Index, b.Index) })
 		d.Sessions = append(d.Sessions, item)
 	}
 	d.SessionsTruncated = len(c.members) > CampaignSessionRefLimit

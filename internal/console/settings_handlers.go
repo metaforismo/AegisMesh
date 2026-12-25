@@ -17,6 +17,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/eventexport"
 	"github.com/metaforismo/aegismesh/internal/fleet/protocol"
+	"github.com/metaforismo/aegismesh/internal/indicatorexport"
 )
 
 // SourceRuntime marks observed facts (usage, occupancy, readiness) that are not settings.
@@ -169,7 +170,8 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, _ caller) {
 		{ID: "exports", Title: "Exports", Items: []settingItem{
 			fixed("exports.events", "Event export formats", "cef, syslog-rfc5424, otlp-json, ecs; "+
 				byteSize(eventexport.MaxBytes)+" per download", "text"),
-			fixed("exports.indicators", "Indicator export formats", "stix, csv, txt; proposed for review, never applied", "text"),
+			fixed("exports.indicators", "Indicator export formats", "stix, csv, txt; proposed for review, never applied; "+
+				byteSize(indicatorexport.MaxBytes)+" per download", "text"),
 			fixed("exports.audit", "Audit export formats", fmt.Sprintf("jsonl, csv; %d records per download",
 				audit.MaxExportRecords), "text"),
 		}},
@@ -274,7 +276,7 @@ func memoryStatus(local *Server) visitormemory.Status {
 	if local == nil {
 		return visitormemory.Status{State: visitormemory.StateOff}
 	}
-	return local.memory.Status(time.Now())
+	return local.memory.Status(local.now())
 }
 
 func (s *Server) memoryDays(local *Server) string {

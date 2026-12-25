@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +81,7 @@ func TestCampaignExactSequenceAcrossSources(t *testing.T) {
 		t.Fatal("campaign_id not assigned to exactly the members")
 	}
 	d := c.Detail()
-	if len(d.Steps) != 3 || d.Steps[2] != (CampaignStep{Index: 2, SensorKind: "http", Shape: "POST /v1/chat/completions", Stage: "discovery", Sessions: 2}) ||
+	if len(d.Steps) != 3 || !reflect.DeepEqual(d.Steps[2], CampaignStep{Index: 2, SensorKind: "http", Shape: "POST /v1/chat/completions", Occurrence: 1, Stage: "discovery", Sessions: 2, Rules: []ItemCount{{"LLM-001", 2, 2}}}) ||
 		len(d.Sessions) != 2 || len(d.Caveats) == 0 || d.StepsTruncated {
 		t.Fatalf("%+v", d)
 	}
@@ -107,10 +108,10 @@ func TestCampaignPrefixAndThresholds(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	d := c.Detail()
-	if len(d.Steps) != 10 || d.Steps[8].Sessions != 1 || d.Steps[9].Shape != "GET /z" || d.Steps[0].Sessions != 2 {
+	if len(d.Steps) != 11 || d.Steps[8].Shape != "GET /x" || d.Steps[9].Shape != "GET /y" || d.Steps[10].Shape != "GET /z" || d.Steps[8].Sessions != 1 || d.Steps[0].Sessions != 2 {
 		t.Fatalf("%+v", d.Steps)
 	}
-	// Ties at index 8 resolve lexically to "GET /x"; the /y-/z session marks 0..7 and 9.
+	// Two visits that went on differently share a prefix; each keeps its own steps.
 	for _, s := range d.Sessions {
 		marks := []string{}
 		for _, m := range s.StepMarks {
@@ -118,7 +119,7 @@ func TestCampaignPrefixAndThresholds(t *testing.T) {
 		}
 		want := "0@0,1@1000,2@2000,3@3000,4@4000,5@5000,6@6000,7@7000,8@8000"
 		if s.Source == "192.0.2.2" {
-			want = "0@0,1@1000,2@2000,3@3000,4@4000,5@5000,6@6000,7@7000,9@9000"
+			want = "0@0,1@1000,2@2000,3@3000,4@4000,5@5000,6@6000,7@7000,9@8000,10@9000"
 		}
 		if strings.Join(marks, ",") != want {
 			t.Fatalf("%s: %v", s.Source, marks)
@@ -191,5 +192,92 @@ func TestEventSampleRoundRobinNewestFirst(t *testing.T) {
 	}
 	if got := sampleSessions(nil, 5, nil); len(got) != 0 {
 		t.Fatal("empty")
+	}
+}
+
+// TestCampaignComparisonNeverDeniesAStep: a visit that skips one step still did
+// the ones after it, and one that repeats a request did it twice.
+func TestCampaignComparisonNeverDeniesAStep(t *testing.T) {
+	prefix := []string{"GET /a", "GET /b", "GET /c", "GET /d", "GET /e", "GET /f", "GET /g", "GET /h"}
+	with := func(tail ...string) []string { return append(append([]string{}, prefix...), tail...) }
+	visits := map[string][]string{
+		"192.0.2.1": with("GET /a", "GET /last"),
+		"192.0.2.2": with("GET /a", "GET /last"),
+		"192.0.2.3": with("GET /last"),
+		"192.0.2.4": with("GET /extra", "GET /a", "GET /last", "GET /a"),
+	}
+	events := []evidenceindex.Summary{}
+	for source, paths := range visits {
+		events = append(events, walk(source, 0, "", paths...)...)
+	}
+	// Repeating a request can bring a credential back or follow an instruction.
+	marked := walk("192.0.2.3", 20*time.Second, "", "GET /last")
+	marked[0].RuleIDs, marked[0].TokenIDs, marked[0].InstructionIDs = []string{"AGT-001"}, []string{"synthetic-marker"}, []string{"synthetic-marker"}
+	events = append(events, marked...)
+	set := Campaigns("alpha", Sessions("alpha", events))
+	d := set.Campaigns[0].Detail()
+	byShape := map[string]CampaignStep{}
+	for i, step := range d.Steps {
+		if step.Index != i {
+			t.Fatalf("%+v", step)
+		}
+		byShape[fmt.Sprint(step.Shape, "#", step.Occurrence)] = step
+	}
+	for name, want := range map[string]int{"GET /last#1": 4, "GET /a#1": 4, "GET /a#2": 3, "GET /a#3": 1, "GET /extra#1": 1} {
+		if byShape[name].Sessions != want {
+			t.Errorf("%s: %d visits, want %d", name, byShape[name].Sessions, want)
+		}
+	}
+	if last := byShape["GET /last#1"]; !slices.Contains(last.Rules, ItemCount{"AGT-001", 1, 1}) {
+		t.Errorf("the repeat that followed the instruction is lost: %+v", last)
+	}
+	for _, s := range d.Sessions {
+		if len(s.StepMarks) != len(visits[s.Source]) || s.OtherSteps != 0 || !s.StepsComplete {
+			t.Errorf("%s: %d of %d steps marked", s.Source, len(s.StepMarks), len(visits[s.Source]))
+		}
+	}
+	shared := set.Campaigns[0].Shared
+	if !slices.Contains(shared.RuleIDs, ItemCount{"AGT-001", 1, 1}) || !slices.Contains(shared.RuleIDs, ItemCount{"LLM-001", 4, 4}) ||
+		!slices.Contains(shared.Stages, ItemCount{"ai_service_abuse", 1, 1}) {
+		t.Errorf("%+v", shared)
+	}
+}
+
+// TestCampaignStepsBeyondTheBoundAreUnknown: nothing is said about steps that
+// were not kept, or not listed.
+func TestCampaignStepsBeyondTheBoundAreUnknown(t *testing.T) {
+	prefix := []string{"GET /a", "GET /b", "GET /c", "GET /d", "GET /e", "GET /f", "GET /g", "GET /h"}
+	var long, other []string
+	for i := range MaxShapeSteps {
+		long = append(long, fmt.Sprintf("GET /long-%c%c", 'a'+i/26, 'a'+i%26))
+		other = append(other, fmt.Sprintf("GET /other-%c%c", 'a'+i/26, 'a'+i%26))
+	}
+	d := Campaigns("alpha", Sessions("alpha", joined(
+		walk("192.0.2.1", 0, "", append(append([]string{}, prefix...), "GET /last")...),
+		walk("192.0.2.2", 0, "", append(append(append([]string{}, prefix...), long...), "GET /last")...),
+		walk("192.0.2.3", 0, "", append(append([]string{}, prefix...), other[:24]...)...),
+		walk("192.0.2.4", 0, "", append(append([]string{}, prefix...), "GET /p", "GET /q", "GET /r", "GET /s", "GET /t", "GET /u", "GET /v", "GET /w", "GET /x", "GET /y")...),
+	))).Campaigns[0].Detail()
+	if len(d.Steps) != CampaignStepLimit || !d.StepsTruncated || d.StepsOmitted == 0 {
+		t.Fatalf("%d steps, %d omitted", len(d.Steps), d.StepsOmitted)
+	}
+	other1 := 0
+	for _, s := range d.Sessions {
+		other1 += s.OtherSteps
+		if s.StepsComplete != (s.Source != "192.0.2.2") {
+			t.Errorf("%s: complete %t", s.Source, s.StepsComplete)
+		}
+	}
+	if other1 != d.StepsOmitted { // every omitted step here is of one visit
+		t.Errorf("%d other steps, %d omitted", other1, d.StepsOmitted)
+	}
+	for _, step := range d.Steps {
+		want := 1
+		if strings.HasPrefix(step.Shape, "GET /long-") || step.Index < CampaignPrefixSteps {
+			want = 0
+		}
+		if step.SessionsUnknown != want {
+			t.Errorf("%s: %d unknown, want %d", step.Shape, step.SessionsUnknown, want)
+		}
 	}
 }

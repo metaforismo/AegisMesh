@@ -33,7 +33,7 @@ type roleView struct {
 }
 
 var builtinDescriptions = map[string]string{
-	permission.Viewer:  "Read evidence, analysis, investigations and fleet status.",
+	permission.Viewer:  "Read evidence, analysis, investigations and fleet status. Changes only their own API keys and display settings, never evidence or settings of the console.",
 	permission.Analyst: "Viewer plus exports, reports and investigation writes.",
 	permission.Admin:   "Every permission, including accounts, roles, settings, audit and fleet administration.",
 }

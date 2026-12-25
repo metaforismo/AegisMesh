@@ -12,7 +12,6 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
-	"github.com/metaforismo/aegismesh/internal/indicatorexport"
 )
 
 type sessionCursor struct {
@@ -32,7 +31,7 @@ func analysisDigest(snapshot evidenceindex.Snapshot, source, window string) stri
 	return hex.EncodeToString(digest[:16])
 }
 
-func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, credentials caller) {
 	values, ok := query(w, r, "window", "source", "severity", "reading", "rule", "group", "seen", "limit", "cursor")
 	if !ok {
 		return
@@ -57,7 +56,7 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 		filters += "|seen=" + wanted
 	}
 	digest := analysis.digest(source, strconv.FormatInt(int64(duration), 10)+filters)
-	cursor := sessionCursor{Scope: "attacker_sessions", Digest: digest, AsOf: time.Now().UTC().Format(time.RFC3339Nano)}
+	cursor := sessionCursor{Scope: "attacker_sessions", Digest: digest, AsOf: s.now().UTC().Format(time.RFC3339Nano)}
 	if value := values.Get("cursor"); value != "" {
 		raw, valid := s.unsign(value)
 		if !valid || json.Unmarshal([]byte(raw), &cursor) != nil || cursor.Scope != "attacker_sessions" || cursor.Digest != digest || cursor.Offset < 0 {
@@ -72,7 +71,7 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 	}
 
 	matched := []SessionItem{}
-	now := time.Now()
+	now := s.now()
 	sessions := analysis.Sessions()
 	for i := range sessions {
 		session := &sessions[i]
@@ -94,7 +93,13 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 		body, _ := json.Marshal(nextCursor)
 		next = s.sign(string(body))
 	}
+	listed := []string{}
+	for _, item := range matched[cursor.Offset:end] {
+		listed = append(listed, item.Source)
+	}
 	boundedJSON(w, map[string]any{
+		// Open cases by address, or null without investigations.read.
+		"cases":    s.sourceCases(listed, credentials),
 		"sessions": matched[cursor.Offset:end], "total_matched": len(matched),
 		"next_cursor": next, "as_of": cursor.AsOf, "window": window,
 		"bounds": snapshot, "window_coverage": evidenceview.SampleCoverage(snapshot, asOf.Add(-duration), asOf),
@@ -132,7 +137,7 @@ func (s *Server) attackerSession(w http.ResponseWriter, r *http.Request, credent
 	if !ok {
 		return
 	}
-	now := time.Now()
+	now := s.now()
 	boundedJSON(w, struct {
 		evidenceview.Detail
 		// OtherVisits are those in the sample; Memory has every remembered one.
@@ -156,7 +161,7 @@ func (s *Server) coverage(w http.ResponseWriter, r *http.Request, _ caller) {
 		invalid(w)
 		return
 	}
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	snapshot := s.index.SharedAnalysis()
 	boundedJSON(w, map[string]any{
 		"frameworks": evidenceview.Coverage(snapshot.Events, now.Add(-duration), now),
@@ -166,9 +171,12 @@ func (s *Server) coverage(w http.ResponseWriter, r *http.Request, _ caller) {
 	})
 }
 
+// maxJSONBytes bounds one derived response. Downloads have their own limits.
+const maxJSONBytes = 2 << 20
+
 func boundedJSON(w http.ResponseWriter, value any) {
 	body, err := json.Marshal(value)
-	if err != nil || len(body)+1 > indicatorexport.MaxBytes {
+	if err != nil || len(body)+1 > maxJSONBytes {
 		fail(w, 503, "unavailable", "derived response exceeds 2 MiB; narrow scope or reduce limit")
 		return
 	}

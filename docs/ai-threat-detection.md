@@ -231,7 +231,7 @@ count unique observed entries per catalog technique; these are editorial
 relations, never completeness or technique-success claims. Analyst downloads
 provide conservative STIX/CSV/TXT IP indicators and inert Markdown observation
 reports with proposed, unexecuted recommendations. No model, enforcement or
-console egress is added. The newest-8192 scan, 200-event detail cap, 2 MiB response
+console egress is added. The newest-16,384 scan, 200-event detail cap, 2 MiB response
 limit, formulas, roles and final field shapes are in
 [console-api.md](architecture/console-api.md), ADR-0022 and [cli.md](cli.md).
 
@@ -360,7 +360,7 @@ identical, non-`other` client family. The ID is `cmp_` + the first 12 hex of
 SHA-256 over the JSON array `[tenant, fingerprint]`: stable while the
 fingerprint exists, different per tenant. Each session belongs to at most one
 campaign (`campaign_id`, otherwise `null`). Bounds: newest 4096 sessions of
-the newest-8192-event sample, 100 campaigns per list, 20 sources and 50
+the newest-16,384-event sample, 100 campaigns per list, 20 sources and 50
 session references per campaign, 32 steps.
 
 Campaigns older than the sample are remembered by their ID, times and counts, not
@@ -401,7 +401,7 @@ other than `local_tenant`, only POS-017 is evaluated (`scope: evidence_only`).
 | POS-014 | detection | attention: correlation disabled; info: rules disabled |
 | POS-015 | detection | info: a severity maps to throttle/isolate/refuse (decoy-only, but observable) |
 | POS-016 | evidence | info: a configured sensor has no local observations in the sample |
-| POS-017 | evidence | attention: the visitor memory could not be read, saved or, when turned off, deleted. Info: the newest-8192 analysis sample is full and older visits are not remembered (turned off, encrypted evidence, offline review), or the memory is full. A full sample alone needs no attention |
+| POS-017 | evidence | attention: the visitor memory could not be read, saved or, when turned off, deleted. Info: the analysis sample (newest 16,384 events) is full and older visits are not remembered (turned off, encrypted evidence, offline review), or the memory is full. A full sample alone needs no attention |
 | POS-018 | evidence | info: evidence encryption at rest is off, or its recipient is a classic X25519 key rather than a post-quantum one |
 | POS-019 | access | info: no config-file admin token can sign in, so recovery depends on managed accounts or OIDC (the CLI review cannot see managed accounts) |
 | POS-020 | access | info: `console.settings_editing` is `console`; names the roles holding `settings.manage` and what they can change |
@@ -418,7 +418,7 @@ Acceptances never change checks that are `ok` or `info`, and are not applied
 while editing is off. The CLI reads them read-only from the console state
 directory and says when it could not.
 
-The CLI reads the newest 8192 verified envelopes from `--data-dir` (default
+The CLI reads the newest 16,384 verified envelopes from `--data-dir` (default
 `runtime.data_dir`); when evidence is missing, encrypted without `--identity`
 or contains unverifiable lines, POS-010/016/017 report "Not evaluated". There
 are no configurable redaction or evidence-verification settings, so no check

@@ -14,11 +14,18 @@
 "{\"new_sources\":1,\"previous_totals\":{\"events\":2,\"interaction\":2,\"canary_invocation\":0,\"correlation_signal\":0,\"sources\":2,\"sensors_active\":1},\"previous_visitor_events\":2,\"returning_sources\":1,\"totals\":{\"events\":9,\"interaction\":9,\"canary_invocation\":0,\"correlation_signal\":0,\"sources\":2,\"sensors_active\":1},\"visitor_events\":9}"
 ```
 
+## Who came
+
+
+```text
+"{\"total\":2,\"by_severity\":{\"critical\":0,\"high\":0,\"info\":0,\"low\":0,\"medium\":0,\"none\":2},\"only_remembered\":0,\"local\":{\"this_machine\":0,\"other\":0,\"note\":\"\"},\"period\":{\"since\":\"2026-11-21T12:00:00Z\",\"until\":\"2026-11-22T12:00:00Z\",\"covers_since\":\"\",\"complete\":false,\"limited_by\":\"index_byte_budget\",\"note\":\"Events may be missing: only the newest events that fit in 64 MiB are kept at hand; older ones are still in the stored files.\"}}"
+```
+
 ## What visitors did
 
 
 ```text
-"{\"groups\":[{\"code\":\"planted_credential_returned\",\"label\":\"Planted credential sent back\",\"visitors\":1,\"visits\":1,\"seen\":null},{\"code\":\"planted_instruction_followed\",\"label\":\"Planted instruction followed\",\"visitors\":1,\"visits\":1,\"seen\":null}],\"note\":\"Counts are distinct source keys and visits in the retained analysis sample; a visitor can be in several groups. Observations, not incidents or identities.\",\"seen_before_the_window\":null,\"ungrouped\":{\"visitors\":0,\"visits\":0},\"visitors\":2,\"visits\":2}"
+"{\"groups\":[{\"code\":\"planted_credential_returned\",\"label\":\"Planted credential sent back\",\"visitors\":1,\"visits\":1,\"seen\":null,\"this_machine\":0,\"whole_window\":null},{\"code\":\"planted_instruction_followed\",\"label\":\"Planted instruction followed\",\"visitors\":1,\"visits\":1,\"seen\":null,\"this_machine\":0,\"whole_window\":null}],\"local\":{\"this_machine\":0,\"other\":0,\"note\":\"\"},\"note\":\"Counts are distinct source keys and their visits, from the events still at hand; whole_window, where it is not null, adds the visits that are only remembered. A visitor can be in several groups. Observations, not incidents or identities.\",\"seen_before_the_window\":null,\"ungrouped\":{\"visitors\":0,\"visits\":0},\"visitors\":2,\"visits\":2,\"whole_window\":null}"
 ```
 
 ## Automation observations

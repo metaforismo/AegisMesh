@@ -140,7 +140,7 @@ func TestOTLPTimestampAndStagedByteBounds(t *testing.T) {
 		t.Fatal("negative uint64 timestamp emitted")
 	}
 	e = fixture()
-	e.Envelope.Observation = json.RawMessage(`{"static":"` + strings.Repeat("x", 4096) + `"}`)
+	e.Envelope.Observation = json.RawMessage(`{"static":"` + strings.Repeat("x", 128<<10) + `"}`)
 	e.Envelope.Integrity.PayloadSHA256 = event.SHA256Hex(e.Envelope.Observation)
 	many := make([]Record, 600)
 	for i := range many {
@@ -242,5 +242,55 @@ func TestCEFStaysOneRecordPerEvent(t *testing.T) {
 	unescaped := regexp.MustCompile(`(?:^| )(src|act)=`).FindAllStringSubmatch(header[7], -1)
 	if len(unescaped) != 1 || !strings.Contains(header[7], " src=192.0.2.4 ") {
 		t.Fatalf("forged extension key: %v in %q", unescaped, header[7])
+	}
+}
+
+// TestNoticeSaysTheFileIsIncomplete: a file that lacks part of its period says
+// so in a form its format has, and stays well formed.
+func TestNoticeSaysTheFileIsIncomplete(t *testing.T) {
+	notice := &Notice{Time: time.Date(2026, 11, 22, 11, 0, 0, 0, time.UTC), Reason: "index_byte_budget", Text: "Events before 2026-11-22T11:00:00Z are missing."}
+	for _, format := range []string{"cef", "syslog-rfc5424", "otlp-json", "ecs"} {
+		plain, err := Render([]Record{fixture()}, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		export, err := Prepare([]Record{fixture()}, format, notice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		n, err := export.WriteTo(&out)
+		if err != nil || n != export.Size() || n != int64(out.Len()) {
+			t.Fatalf("%s: wrote %d of %d: %v", format, n, export.Size(), err)
+		}
+		if !strings.Contains(out.String(), notice.Text) || !strings.Contains(out.String(), notice.Reason) || bytes.Contains(plain, []byte("incomplete")) {
+			t.Errorf("%s: %s", format, out.String())
+		}
+		if format == "otlp-json" {
+			if !json.Valid(out.Bytes()) {
+				t.Errorf("invalid JSON: %s", out.String())
+			}
+		} else if first, rest, _ := strings.Cut(out.String(), "\n"); rest != string(plain) || format == "ecs" && !json.Valid([]byte(first)) {
+			t.Errorf("%s: the events changed: %s", format, out.String())
+		}
+	}
+}
+
+type failing struct{ left int }
+
+func (f *failing) Write(p []byte) (int, error) {
+	if f.left -= len(p); f.left < 0 {
+		return 0, os.ErrDeadlineExceeded
+	}
+	return len(p), nil
+}
+
+func TestWriteStopsAtTheFirstError(t *testing.T) {
+	export, err := Prepare([]Record{fixture(), fixture()}, "cef", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := export.WriteTo(&failing{left: 10}); err == nil || n >= export.Size() {
+		t.Fatal(n, err)
 	}
 }

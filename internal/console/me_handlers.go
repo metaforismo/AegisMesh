@@ -190,7 +190,11 @@ func (s *Server) audited(
 }
 
 func accountError(w http.ResponseWriter, err error) {
+	var outlives *accounts.ErrOutlives
 	switch {
+	case errors.As(err, &outlives):
+		fail(w, 409, "key_outlives_yours", "the key you signed in with expires at "+outlives.Latest.UTC().Format(time.RFC3339)+
+			", and a key you make for yourself cannot last longer; choose fewer days, leave the lifetime out to use all the time left, or have another administrator, or somebody with an operator token from the configuration file, make a key with a later date")
 	case errors.Is(err, accounts.ErrInvalid):
 		fail(w, 400, "invalid_argument", "invalid account, key or preference fields")
 	case errors.Is(err, accounts.ErrNotFound):
@@ -277,7 +281,19 @@ func (s *Server) myKeys(w http.ResponseWriter, r *http.Request, credentials call
 	if !ok {
 		return
 	}
-	send(w, 200, map[string]any{"items": keyViews(account, s.now())})
+	out := struct {
+		Items []accounts.KeyView `json:"items"`
+		// LatestExpiry is the last moment a key made now could expire: that of the
+		// key this request or its session was authenticated with.
+		LatestExpiry *time.Time `json:"latest_expiry"`
+		Rule         string     `json:"rule"`
+	}{Items: keyViews(account, s.now()), Rule: ownKeyRule}
+	for _, key := range out.Items {
+		if key.ID == credentials.session.Principal.KeyID {
+			out.LatestExpiry = &key.ExpiresAt
+		}
+	}
+	send(w, 200, out)
 }
 
 func (s *Server) createMyKey(w http.ResponseWriter, r *http.Request, credentials caller) {
@@ -292,19 +308,35 @@ func (s *Server) createMyKey(w http.ResponseWriter, r *http.Request, credentials
 	s.mintKey(w, r, credentials.session.Principal, account.ID, body, false)
 }
 
+// ownKeyRule is shown where people make keys for themselves.
+const ownKeyRule = "A key you make for yourself cannot last longer than the key you signed in with. For a later date, ask another administrator, or use an operator token from the configuration file."
+
+// mintKey makes a key for an account. The store decides whose key it is and how
+// long it may last; no route says so.
 func (s *Server) mintKey(w http.ResponseWriter, r *http.Request, principal auth.Principal, accountID string, body keyRequest, local bool) {
-	view, token, err := s.accounts.CreateKey(accountID, body.Label, body.ExpiresInDays, principal.ID)
+	view, token, err := s.accounts.CreateKey(accountID, body.Label, body.ExpiresInDays, accounts.Maker{ID: principal.ID, KeyID: principal.KeyID})
+	made := ""
+	if accountID == principal.ID {
+		made = " made_with=" + principal.KeyID
+	}
 	days := body.ExpiresInDays
 	if days == 0 {
 		_, days = s.accounts.KeyLimits()
 	}
 	// The detail names the account and lifetime only; the token and its digest never reach the audit trail.
 	if !s.audited(w, r, principal, "key.create", view.ID, err,
-		"account="+accountID+" days="+strconv.Itoa(days), local) {
+		"account="+accountID+" days="+strconv.Itoa(days)+made+expiryDetail(view), local) {
 		return
 	}
 	s.notify(s.accountTenants(accountID), notifications.Account(accountID, notifications.ReasonKeyCreated, accountID != principal.ID, s.now()))
 	send(w, 201, keyCreated{Key: view, Token: token})
+}
+
+func expiryDetail(view accounts.KeyView) string {
+	if view.ID == "" {
+		return ""
+	}
+	return " expires=" + view.ExpiresAt.UTC().Format(time.RFC3339)
 }
 
 func (s *Server) revokeMyKey(w http.ResponseWriter, r *http.Request, credentials caller) {
