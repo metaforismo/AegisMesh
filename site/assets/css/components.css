@@ -240,6 +240,8 @@
 .bar-list { display: flex; flex-direction: column; gap: 0.625rem; list-style: none; }
 .bar-list__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem var(--space-3); align-items: center; font-size: var(--text-sm); }
 .bar-list__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A label with a code beside it gives way in its title, not off the edge. */
+.bar-list__label > a:has(.rule-label) { display: flex; min-width: 0; }
 .bar-list__label a { color: var(--color-ink); text-decoration: none; }
 .bar-list__label .evidence { white-space: nowrap; }
 .bar-list__track { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--color-well); overflow: hidden; }
@@ -290,6 +292,8 @@
 .lrow__sensor, .lrow__src { display: flex; align-items: center; min-width: 0; color: var(--color-ink-2); font-size: var(--text-xs); }
 .lrow__sensor { grid-area: sensor; }
 .lrow__sensor code, .lrow__src .evidence { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lrow__src .srcname > .evidence { flex: none; max-width: 100%; }
+.lrow__src .chip--scope { flex: 0 1 auto; min-width: 0; }
 .lrow__node { flex: none; display: inline-flex; align-items: center; gap: 0.25rem; margin-left: 0.375rem; color: var(--color-ink-3); }
 .lrow__node-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lrow__src { grid-area: src; }

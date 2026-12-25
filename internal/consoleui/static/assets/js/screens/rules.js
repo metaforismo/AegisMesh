@@ -37,9 +37,9 @@ function ruleRow(r, { events, max, since, hasAction }) {
         : h('span', { class: 'note' }, r.enabled ? (events === null ? '' : 'Quiet') : 'Switched off')),
       icon('chevron-down', { size: 'sm', className: 'rrow__go' })),
     h('div', { class: 'rrow__more' },
-      str(r.guidance) ? h('div', null, h('h4', null, 'Check next'), h('p', null, r.guidance)) : null,
-      hasAction ? h('div', null, h('h4', null, 'On a match'), h('p', null, actionChip(ruleActionMeta(r))), h('p', { class: 'note' }, ruleActionMeta(r)?.hint || '')) : null,
-      frameworks ? h('div', null, h('h4', null, 'Relates to'), frameworkChips(frameworks)) : null,
+      str(r.guidance) ? h('div', null, h('h3', null, 'Check next'), h('p', null, r.guidance)) : null,
+      hasAction ? h('div', null, h('h3', null, 'On a match'), h('p', null, actionChip(ruleActionMeta(r))), h('p', { class: 'note' }, ruleActionMeta(r)?.hint || '')) : null,
+      frameworks ? h('div', null, h('h3', null, 'Relates to'), frameworkChips(frameworks)) : null,
       h('p', { class: 'rrow__links' }, h('a', { class: ['btn', 'btn--sm'], href: href('events', fired ? { rule: r.id, since } : { rule: r.id }) }, fired ? 'Show these events' : 'Any older events')))));
 }
 

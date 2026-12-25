@@ -10,7 +10,7 @@ import { href, isOpaqueId, withQuery } from '../lib/route.js';
 import { INVESTIGATION_STATUSES } from '../lib/taxonomy.js';
 import { formatCount, formatRelative, formatDateTime } from '../lib/format.js';
 import { plural } from '../lib/insight.js';
-import { normalizeInvestigationFilters, filterInvestigations, readListDefault, writeListDefault, eventCountOf, orderCases, casesAnswer, STATUS_WORDS } from '../lib/workspace.js';
+import { normalizeInvestigationFilters, filterInvestigations, readListDefault, writeListDefault, eventCountOf, orderCases, casesAnswer, STATUS_WORDS, isArchived } from '../lib/workspace.js';
 import { pageHead, segmented, empty, toast, sevChip } from '../ui/components.js';
 import { createListPane } from '../ui/listpane.js';
 import { caseBrief, caseHref } from '../ui/casebrief.js';
@@ -33,7 +33,11 @@ export default {
     const f = normalizeInvestigationFilters(ctx.route.query, readListDefault(store));
     const archive = ctx.route.query.archived === '1' && Boolean(ctx.api.archivedInvestigations);
     const res = archive ? await ctx.api.archivedInvestigations({ signal: ctx.signal }) : await ctx.api.investigations('', { signal: ctx.signal });
-    const all = Array.isArray(res.investigations) ? res.investigations : [];
+    const listed = Array.isArray(res.investigations) ? res.investigations : [];
+    // An older server ignores the question and sends the cases in use: only
+    // what says it is archived is shown as such.
+    const all = archive ? listed.filter(isArchived) : listed;
+    const noArchive = archive && listed.length > 0 && !listed.some((i) => 'archived_at' in i);
     // Round 8 fields: present on every item from a newer server.
     const assignable = all.some((i) => 'assignee' in i) || (!all.length && Boolean(ctx.me));
     const meId = ctx.me?.id || '';
@@ -111,7 +115,7 @@ export default {
         canArchive ? h('a', { class: ['btn', 'btn--quiet', defaultToggle ? '' : 'filterline__end'], href: href('investigations', { archived: '1' }) }, 'Archived cases') : null) : null,
       cases.length
         ? h('div', { class: 'listdetail' }, h('div', { class: 'listdetail__list' }, list), pane)
-        : h('div', { class: 'area' }, archive ? empty('Nothing has been archived', 'Archive a case when it is finished: it leaves the list, and its evidence and notes stay.', null, { icon: 'inbox' }) : filtered
+        : h('div', { class: 'area' }, archive ? empty(noArchive ? 'This server keeps no archive' : 'Nothing has been archived', noArchive ? 'It is older than the console. Update it to archive cases.' : 'Archive a case when it is finished: it leaves the list, and its evidence and notes stay.', null, { icon: 'inbox' }) : filtered
           ? empty('No case matches', '', h('a', { class: ['btn', 'btn--primary'], href: href('investigations', { assignee: 'anyone' }) }, 'Show every case'))
           : empty('Nothing is being looked into', canWrite ? 'Start a case from a visit, a campaign or an event, and its evidence comes with it.' : '', canWrite ? h('a', { class: 'btn', href: href('sessions') }, 'See the sessions') : null, { art: true })));
     return { cleanup: () => split.cleanup(), update: split.sync, mounted: () => split.sync(ctx.route) };

@@ -272,6 +272,11 @@ test('cases: the archive is a list of its own', async () => {
   assert.equal(h1(root), '1 archived case');
   assert.equal(button(root, 'New case'), undefined);
   res.cleanup();
+  const { archived_at, ...older } = CASE;
+  const old = await show(caseList, ctx({ archivedInvestigations: async () => ({ investigations: [older] }) }, { query: { archived: '1' } }));
+  assert.equal(h1(old.root), 'No archived cases', 'a server that ignores the question does not have its open cases called archived');
+  assert.match(old.root.textContent, /This server keeps no archive/);
+  old.res.cleanup();
 });
 
 test('evidence ledger: all kept is one sentence; an older server says nothing', () => {

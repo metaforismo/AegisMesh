@@ -43,7 +43,7 @@ function tokenRow(t, focus, all) {
   const back = t.hits > 0;
   return h('li', { class: ['troute', back ? 'is-back' : 'is-waiting', focus === t.id ? 'is-focus' : ''], 'data-token': t.id },
     h('div', { class: 'troute__token' },
-      h('h3', null, icon(kind.shape === 'flag' ? 'flag' : 'key', { size: 'sm' }), h('code', null, t.id)),
+      h('h2', null, icon(kind.shape === 'flag' ? 'flag' : 'key', { size: 'sm' }), h('code', null, t.id)),
       h('p', { class: 'note' }, kind.label)),
     h('div', { class: 'troute__from' }, t.sensorIds.length
       ? [h('span', { class: 'note' }, 'Planted in'), t.sensorIds.map((s) => h('a', { href: href('decoys'), title: `Decoy ${s}` }, h('code', null, s)))]
