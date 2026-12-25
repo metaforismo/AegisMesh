@@ -34,14 +34,18 @@ func (e *Engine) evaluate(trigger Event, st *sourceState) []Signal {
 		if !c.fire || e.disabled.disabled(c.id) {
 			continue
 		}
-		if lf, seen := st.fired[c.id]; seen && trigger.Time.Before(lf.Add(e.opts.Window)) {
+		at := trigger.Time
+		if c.id == RuleCredentialReplay { // the replay may have arrived earlier
+			at = c.contrib[len(c.contrib)-1].Time
+		}
+		if lf, seen := st.fired[c.id]; seen && at.Before(lf.Add(e.opts.Window)) {
 			continue // still cooling down
 		}
-		st.fired[c.id] = trigger.Time
+		st.fired[c.id] = at
 		e.firedSignals++
 		out = append(out, Signal{
 			RuleID:         c.id,
-			Time:           trigger.Time,
+			Time:           at,
 			SourceKey:      trigger.SourceKey,
 			SourceEventIDs: eventIDs(c.contrib),
 			Summary:        ruleSummaries[c.id],
@@ -210,20 +214,40 @@ func (e *Engine) checkStuffing(trigger Event, st *sourceState) candidate {
 	return candidate{RuleCredentialStuffing, len(seen) >= e.opts.CredentialThreshold, events}
 }
 
+// checkReplay links a presented decoy credential (HT-001) to an earlier contact
+// with another sensor. Order is decided by event time, not by arrival: sensors
+// stamp and submit events concurrently, so the earlier contact can come second.
 func (e *Engine) checkReplay(trigger Event, st *sourceState) candidate {
-	hit := false
-	for _, id := range trigger.FindingIDs {
-		if id == "HT-001" {
-			hit = true
+	if hasFinding(trigger, "HT-001") {
+		if c := e.replayOf(trigger, st); c.fire {
+			return c
 		}
 	}
-	if !hit {
-		return candidate{id: RuleCredentialReplay}
-	}
-	for _, ev := range e.past(trigger, st) {
-		if ev.ID != trigger.ID && ev.SensorID != "" && ev.SensorID != trigger.SensorID && ev.Time.Before(trigger.Time) {
-			return candidate{RuleCredentialReplay, true, []Event{ev, trigger}}
+	for _, ev := range st.events {
+		if ev.Time.After(trigger.Time) && hasFinding(ev, "HT-001") {
+			if c := e.replayOf(ev, st); c.fire {
+				return c
+			}
 		}
 	}
 	return candidate{id: RuleCredentialReplay}
+}
+
+// replayOf returns the first contact with another sensor before the replay.
+func (e *Engine) replayOf(replay Event, st *sourceState) candidate {
+	for _, ev := range e.past(replay, st) {
+		if ev.ID != replay.ID && ev.SensorID != "" && ev.SensorID != replay.SensorID && ev.Time.Before(replay.Time) {
+			return candidate{RuleCredentialReplay, true, []Event{ev, replay}}
+		}
+	}
+	return candidate{id: RuleCredentialReplay}
+}
+
+func hasFinding(ev Event, id string) bool {
+	for _, found := range ev.FindingIDs {
+		if found == id {
+			return true
+		}
+	}
+	return false
 }

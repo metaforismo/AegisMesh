@@ -46,7 +46,8 @@ const STATIC = path.resolve(HERE, '../static');
 // browser with the same security headers (a development convenience).
 const SITE_DIR = path.resolve(HERE, '../../../site');
 const argPort = process.argv.indexOf('--port');
-const PORT = Number(argPort > 0 ? process.argv[argPort + 1] : process.env.PORT || 9121);
+// Port 0 lets the system pick one; PORT is then set once the server listens.
+let PORT = Number(argPort > 0 ? process.argv[argPort + 1] : process.env.PORT || 9121);
 const HOST = '127.0.0.1';
 // --fleet hub|agent|both|none selects which fleet roles this mock node has
 // (default hub). "none" and "agent" exercise the hub-disabled responses.
@@ -565,7 +566,7 @@ const TOKENS = new Map([
 // Synthetic identities at the fake provider. Subjects are external claims
 // and deliberately awkward (markup, a right-to-left override) to exercise
 // evidence rendering in the audit trail. "nobody" has no operator mapping.
-const OIDC_ISSUER = `http://${HOST}:${PORT}/__mock/idp`;
+const oidcIssuer = () => `http://${HOST}:${PORT}/__mock/idp`;
 const OIDC_DISPLAY_NAME = 'Example IdP (mock)';
 const IDENTITIES = new Map([
   ['ada', { sub: '00u1ada-synthetic-7f3c', name: 'ada@example.test', role: 'admin', tenants: [...ALL].reverse() }],
@@ -1822,7 +1823,7 @@ function oidcRoute(req, res, url, p, m, remote) {
     if (code === 'busy') return loginError(res, 'rate_limited');
     const id = IDENTITIES.get(code);
     if (!id) return loginError(res, 'invalid_request');
-    const claims = { issuer: OIDC_ISSUER, subject: id.sub };
+    const claims = { issuer: oidcIssuer(), subject: id.sub };
     if (!id.role || !id.tenants.length) {
       if (TENANTS.length === 1) record(localTenant, '', '', 'session.oidc_denied', '', 'denied', remote, '', claims);
       return loginError(res, 'invalid_identity');
@@ -1848,7 +1849,7 @@ function idpPage(res, url) {
   const safe = /^[A-Za-z0-9_-]{1,64}$/.test(state) ? state : '';
   const cb = (q) => `/api/v1/auth/oidc/callback?${q}`;
   const rows = [
-    ['Sign in as ada (admin, every tenant)', cb(`state=${safe}&code=ada&iss=${encodeURIComponent(OIDC_ISSUER)}`)],
+    ['Sign in as ada (admin, every tenant)', cb(`state=${safe}&code=ada&iss=${encodeURIComponent(oidcIssuer())}`)],
     ['Sign in as ana (analyst, every tenant)', cb(`state=${safe}&code=ana`)],
     ['Sign in as vera (viewer, local tenant only)', cb(`state=${safe}&code=vera`)],
   ];
@@ -2002,5 +2003,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
+  PORT = server.address().port;
   console.log(`AegisMesh console mock on http://${HOST}:${PORT}/  (tokens: dev-viewer, dev-analyst, dev-admin; fleet: ${FLEET_MODE}; accept evidence: ${localTenant.fleet.accepting ? 'on' : 'off'}; auth: ${AUTH_MODE}; tenants: ${TENANTS.join(',')}; round4: ${ROUND4 ? 'on' : 'off'}; round5: ${ROUND5 ? 'on' : 'off'}; round6: ${ROUND6 ? 'on' : 'off'}; round8: ${ROUND8 ? 'on' : 'off'}; scale: ${SCALE}; worst: ${WORST ? 'on' : 'off'}; settings editing: ${ROUND6 && SETTINGS_EDITING ? 'on' : 'off'})`);
 });

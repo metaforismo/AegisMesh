@@ -449,6 +449,12 @@ Operators requiring stronger resource or namespace isolation must supply it at
 the container/host layer; enabling this setting alone is not a malware
 execution boundary. Protocol changes require a new protocol version and ADR.
 
+The parent stamps an observation's time when it receives it, because a worker is
+the process most exposed to a visitor and its clock is not accepted. The time is
+therefore late by the delivery delay. Under heavy load, contacts with two sensors
+within milliseconds of each other can be recorded in the wrong order, and COR-008
+is then not raised; the observations and HT-001 are still stored.
+
 ## ADR-0016: Evidence encryption is optional native age/X25519 with an irreversible per-directory mode guard
 
 **Status:** Accepted; implemented and merged (#73), with the v3 live-read

@@ -1,22 +1,15 @@
 // Mock contract for round 4 (contract r4): campaigns, actor profiles on
 // sessions and the posture review, and `--round4 off` behaving like an
 // older server (404 on the new routes, no new session fields).
-import { test, before, after } from 'node:test';
+import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { startMock } from './mockproc.mjs';
 import { stepShape, SIGNAL_CODES } from '../devserver/mock-insight.mjs';
 
-const start = (args) => new Promise((resolve, reject) => {
-  const port = 22000 + Math.floor(Math.random() * 1000);
-  const proc = spawn(process.execPath, [fileURLToPath(new URL('../devserver/mock-server.mjs', import.meta.url)), '--port', String(port), ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const t = setTimeout(() => reject(new Error('mock did not start')), 30000);
-  proc.stdout.on('data', (d) => { if (String(d).includes('console mock on')) { clearTimeout(t); resolve({ proc, base: `http://127.0.0.1:${port}` }); } });
-});
+const start = async (args) => ({ base: await startMock(...args) });
 let on;
 let off;
 before(async () => { [on, off] = await Promise.all([start([]), start(['--round4', 'off'])]); });
-after(() => { on?.proc.kill(); off?.proc.kill(); });
 
 async function login(base, token = 'dev-viewer') {
   const res = await fetch(`${base}/api/v1/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
