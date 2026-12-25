@@ -33,14 +33,13 @@ test('title: an empty field says which kind of empty; a missing count is not a z
   assert.equal(V.fieldAnswer({}, '24h').kind, 'unknown');
 });
 
-test('lead: every clause has a number and the page behind it; the source is an evidence segment', () => {
+test('lead: every clause has a number and the page behind it', () => {
   const lead = V.fieldLead(OV, { since: 'S' });
-  assert.deepEqual(lead.map((c) => c.id), ['severity', 'canary', 'source']);
-  assert.equal(joined(lead[0].segments), '40 are critical');
-  assert.deepEqual(lead[0].route, { name: 'events', query: { severity: 'critical', since: 'S' } });
-  assert.deepEqual(lead[2].segments.filter((s) => s.t === 'ev'), [{ t: 'ev', v: '<b>198.51.100.9</b>' }]);
-  assert.ok(!lead.flatMap((c) => c.segments).some((s) => s.t !== 'ev' && s.v.includes('<b>')), 'never as interface text');
-  assert.equal(joined(V.fieldLead({ by_severity: { critical: 0, high: 1 } })[0].segments), '1 is high');
+  assert.deepEqual(lead.map((c) => c.id), ['visitors', 'severity', 'canary']);
+  assert.equal(joined(lead[0].segments), '18 visitors');
+  assert.equal(joined(lead[1].segments), '40 critical events');
+  assert.deepEqual(lead[1].route, { name: 'events', query: { severity: 'critical', since: 'S' } });
+  assert.equal(joined(V.fieldLead({ by_severity: { critical: 0, high: 1 } })[0].segments), '1 high event');
   assert.deepEqual(V.fieldLead({}), []);
 });
 
@@ -49,13 +48,13 @@ const visit = (o) => ({ id: 'a', source: '192.0.2.1', event_count: 24, duration_
 test('facts and readings: hedged, plural-safe, from listed fields only', () => {
   assert.equal(V.visitFacts(visit()), '24 events on HTTP and SSH over 3.2 h');
   assert.equal(V.visitFacts(visit({ event_count: 1, duration_ms: 0, sensor_kinds: ['mcp'] })), '1 event on MCP');
-  assert.equal(V.visitBrief(visit()), '24 events, 2 surfaces, 3.2 h');
+  assert.equal(V.visitBrief(visit()), '24 events, 2 protocols, 3.2 h');
   // The correlation engine is listed as a kind and is not a surface.
   const signalled = visit({ sensor_kinds: ['correlation', 'http', 'ssh'], sensors: ['correlate', 'a', 'b'] });
   assert.equal(V.visitFacts(signalled), V.visitFacts(visit()));
   assert.equal(V.visitBrief(signalled), V.visitBrief(visit()));
   assert.equal(V.surfacesText(['correlation', 'http']), 'HTTP');
-  assert.equal(V.surfacesText(['correlation']), 'no decoy surface');
+  assert.equal(V.surfacesText(['correlation']), 'no decoy');
   for (const a of ['likely_automated', 'possibly_ai_agent', 'likely_human']) assert.match(V.readingOf({ actor: { assessment: a } }).phrase, /^Reads as /);
   assert.equal(V.readingOf({}).phrase, 'No clear reading');
   const label = V.visitLabel(visit({ max_severity: 'critical' }));
@@ -63,45 +62,14 @@ test('facts and readings: hedged, plural-safe, from listed fields only', () => {
   assert.doesNotMatch(label, /attack|incident|bot/i);
 });
 
-test('worth a look: why, most telling first; planted material before anything else', () => {
+test('why it stands out: planted material first, in words; a rule below the event’s severity is no reason', () => {
+  assert.equal(V.tellingClause(['LLM-001', 'LLM-004', 'HT-001'], { severity: 'critical' }), 'Sent a planted credential back');
+  assert.equal(V.tellingClause(['HT-001', 'COR-008', 'AGT-001']), 'Used a planted credential on another decoy');
+  assert.equal(V.tellingClause(['LLM-001', 'PRB-001']), '', 'ordinary rules need no words');
   const titles = { 'CMD-003': { title: 'shell command in tool arguments', severity: 'critical' }, 'PT-002': { title: 'path traversal', severity: 'medium' } };
-  assert.deepEqual(V.visitReasons(visit({ max_severity: 'critical', rule_ids: ['CMD-003', 'PT-002'], classification_counts: { canary_invocation: 1 } }), { titles }), ['Shell command in tool arguments', 'Touched a canary']);
-  assert.deepEqual(V.visitReasons(visit({ max_severity: 'critical', rule_ids: ['HT-001', 'COR-008', 'AGT-001'] })), ['Used a planted credential on another decoy', 'Followed an instruction planted in a decoy'], 'the replay is said once');
-  // A rule below the visit's own severity is not offered as the reason for it.
-  assert.deepEqual(V.visitReasons(visit({ max_severity: 'critical', rule_ids: ['PT-002'] }), { titles }), ['Critical finding']);
-  assert.deepEqual(V.visitReasons(visit()), ['24 events on HTTP and SSH over 3.2 h']);
-});
-
-test('worth a look: visits that share a reason are one group, and groups differ', () => {
-  const rules = (o, n, source = `198.51.100.${n}`) => visit({ id: String(n), source, ...o });
-  const replay = { max_severity: 'critical', rule_ids: ['COR-008', 'HT-001'], classification_counts: { canary_invocation: 1 } };
-  const list = [
-    ...[1, 2, 3, 4, 5, 6].map((n) => rules({ ...replay, sensor_kinds: n === 6 ? ['http', 'mcp', 'correlation'] : ['http'] }, n)),
-    rules(replay, 7, '198.51.100.1'), // the same visitor again
-    rules({ max_severity: 'high', rule_ids: ['AGT-001'] }, 8), rules({ ...replay, rule_ids: ['COR-008', 'AGT-001'] }, 9),
-    rules({ max_severity: 'high', rule_ids: ['CMD-003'] }, 10),
-    rules({ actor: { assessment: 'likely_human' } }, 11),
-    rules({ classification_counts: { canary_invocation: 1 } }, 12),
-    rules({}, 13),
-  ];
-  const got = V.lookGroups(list, { titles: { 'CMD-003': { title: 'shell command in tool arguments', severity: 'high' } } });
-  assert.deepEqual(got.map((g) => g.text), [
-    '7 visitors used a planted credential on another decoy', // six and the one that also followed an instruction
-    '2 visitors followed an instruction planted in a decoy',
-    '1 visitor matched the rule “shell command in tool arguments”',
-    '1 visitor left irregular pauses, which can mean a person',
-    '8 visitors touched a canary',
-  ]);
-  assert.equal(got[0].visits.length, 3);
-  assert.ok(got[0].visits.some((s) => s.id === '6'), 'a different shape is shown before more of the same');
-  assert.equal(got[1].visits[0].id, '8', 'someone the group above did not count comes first');
-  const shown = got.flatMap((g) => g.visits.map((s) => s.source));
-  assert.equal(new Set(shown).size, shown.length, 'a visitor is shown once');
-  // The same six visitors twice over are not two groups.
-  assert.equal(V.lookGroups(list.slice(0, 6)).length, 1);
-  assert.deepEqual(V.lookGroups([visit()]), []);
-  assert.deepEqual(V.lookGroups(null), []);
-  assert.doesNotMatch(got.map((g) => g.text).join(), /attack|incident|\bbot\b/i);
+  assert.equal(V.tellingClause(['PT-002', 'CMD-003'], { severity: 'critical', titles }), 'Shell command in tool arguments');
+  assert.equal(V.tellingClause(['PT-002'], { severity: 'critical', titles }), '');
+  assert.equal(V.tellingClause(null), '');
 });
 
 test('field note: how many of which severity found room, or only the total when not all are listed', () => {
@@ -125,10 +93,10 @@ test('the title compares only with a window the index still holds', () => {
 
 test('what changed: from the digest and campaigns, else from the overview; zeros are left out', () => {
   const rows = V.whatChanged({ ov: OV, window: '24h', since: '2026-12-20T12:00:00Z', digest: { new_sources: 10, returning_sources: 8, honeytoken_hits: 1, agent_canary_hits: 0, new_techniques: [{}, {}] }, campaigns: { items: [{ first_seen: '2026-12-21T02:00:00Z' }, { first_seen: '2026-12-01T02:00:00Z' }] } });
-  assert.deepEqual(rows.map((r) => `${r.n} ${r.text}`), ['1 planted credential came back', '1 campaign started', '10 sources not seen the day before', '2 techniques not seen the day before']);
+  assert.deepEqual(rows.map((r) => `${r.n} ${r.text}`), ['1 event sent a planted credential back', '1 campaign started', '10 sources not seen the day before', '2 techniques not seen the day before']);
   assert.equal(rows[2].note, '8 came back');
   const older = V.whatChanged({ ov: OV, window: '24h' });
-  assert.deepEqual(older.map((r) => [r.n, r.text, r.note]), [[18, 'sources', '9 the day before'], [60, 'canary touches', '29 the day before'], [16, 'correlation signals', '']]);
+  assert.deepEqual(older.map((r) => [r.n, r.text, r.note]), [[18, 'sources', '9 the day before'], [60, 'decoy tool calls', '29 the day before'], [16, 'correlation signals', '']]);
   assert.deepEqual(V.whatChanged({ ov: {}, window: '1h' }), []);
 });
 
@@ -150,5 +118,5 @@ test('whatChanged: nothing is called new when the window before is no longer hel
   const args = { window: '24h', since: '2026-12-20T12:00:00Z', digest, campaigns };
   const cut = { ...OV, index: { history: 'truncated', oldest: '2026-12-20T06:00:00Z' } };
   assert.equal(V.whatChanged({ ov: OV, ...args }).length, 4);
-  assert.deepEqual(V.whatChanged({ ov: cut, ...args }).map((r) => [r.n, r.text]), [[3, 'planted credentials came back']]);
+  assert.deepEqual(V.whatChanged({ ov: cut, ...args }).map((r) => [r.n, r.text]), [[3, 'events sent a planted credential back']]);
 });

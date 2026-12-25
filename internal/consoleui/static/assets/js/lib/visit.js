@@ -1,12 +1,13 @@
-// Words for a visit (an attacker session), shared by the field, the sessions
-// list and the story. Pure. Readings stay readings: "reads as automated",
+// Words for a visit (the API calls it a session), shared by the Field, the
+// list of visits and the story. Pure. Readings stay readings: "reads as automated",
 // never "is a bot". Source keys and other received text are returned as
 // segments of type 'ev' for the UI to render as evidence, never inlined.
 
 import { severityLabel, isSeverity, isDecoyKind, surfacesOf, decoysOf } from './taxonomy.js';
 import { formatCount, formatDurationMs, formatChangeRatio, truncate } from './format.js';
-import { trackTexture, rankVisits } from './track.js';
+import { trackTexture } from './track.js';
 import { plural } from './insight.js';
+import { readCoverage, coveredWhen, isPartial, mayCompare } from './coverage.js';
 
 const READINGS = {
   auto: { short: 'Likely automated', phrase: 'Reads as automated' },
@@ -21,7 +22,7 @@ const SURFACE_NAMES = { http: 'HTTP', mcp: 'MCP', ssh: 'SSH', tcp: 'TCP' };
 export const surfaceName = (k) => SURFACE_NAMES[k] || String(k ?? '').toUpperCase();
 export const surfacesText = (kinds) => {
   const named = (Array.isArray(kinds) ? kinds : []).filter(isDecoyKind).map(surfaceName);
-  return named.length ? named.join(', ') : 'no decoy surface';
+  return named.length ? named.join(', ') : 'no decoy';
 };
 
 const list = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
@@ -38,7 +39,7 @@ export function visitFacts(s) {
 export function visitBrief(s) {
   const kinds = surfacesOf(s);
   const dur = Number(s?.duration_ms) || 0;
-  return [plural(Number(s?.event_count) || 0, 'event'), kinds.length > 1 ? `${kinds.length} surfaces` : kinds.map(surfaceName)[0], dur > 0 ? formatDurationMs(dur) : ''].filter(Boolean).join(', ');
+  return [plural(Number(s?.event_count) || 0, 'event'), kinds.length > 1 ? `${kinds.length} protocols` : kinds.map(surfaceName)[0], dur > 0 ? formatDurationMs(dur) : ''].filter(Boolean).join(', ');
 }
 
 // The whole visit as one sentence, for assistive technology.
@@ -47,91 +48,83 @@ export function visitLabel(s, { from = '', to = '' } = {}) {
   return `Visit from ${String(s?.source ?? '')}: ${visitFacts(s)}, ${sev}. ${readingOf(s).phrase}.${from ? ` ${from}${to && to !== from ? ` to ${to}` : ''}.` : ''}`;
 }
 
-const RULE_REASONS = [
-  ['COR-008', 'Used a planted credential on another decoy'],
-  ['HT-001', 'Sent a planted credential back'],
-  ['AGT-001', 'Followed an instruction planted in a decoy'],
-];
+// What the most telling rules saw, as a past-tense clause. Used wherever a
+// step, an event or a visit has to say why it stands out: the request line
+// alone ("GET /v1/models → 200") looks like any other.
+const RULE_SAYS = Object.freeze({
+  'COR-008': 'used a planted credential on another decoy',
+  'HT-001': 'sent a planted credential back',
+  'AGT-001': 'followed a planted instruction',
+  'PI-001': 'sent text that tries to override an agent’s instructions',
+  'PI-002': 'sent hidden characters',
+  'EXF-001': 'asked for credentials or environment values',
+  'COR-007': 'tried many different credentials',
+  'MCP-001': 'read a planted credential',
+  'MCP-003': 'asked a tool to write or run something',
+  'LLM-003': 'tried to change a model or a key',
+  'DRP-001': 'sent a download-and-run command',
+});
+const upper = (t) => { const s = String(t).trim(); return s ? s[0].toUpperCase() + s.slice(1) : s; };
 
-// Why this visit is worth a look, most telling reason first, at most `max`.
-// Built only from the listed fields; `titles` maps rule ids to the catalog
-// titles the overview already carries.
-export function visitReasons(s, { titles = {}, max = 2 } = {}) {
-  const out = [];
-  const rules = Array.isArray(s?.rule_ids) ? s.rule_ids : [];
-  // A replay across decoys implies the credential came back: say it once.
-  const planted = RULE_REASONS.find(([id]) => rules.includes(id));
-  if (planted) out.push(planted[1]);
-  if (rules.includes('AGT-001') && planted?.[0] !== 'AGT-001') out.push(RULE_REASONS[2][1]);
-  const named = rules.filter((id) => titles[id]?.severity === s?.max_severity && titles[id]?.title);
-  if ((s?.max_severity === 'critical' || s?.max_severity === 'high') && named.length) out.push(sentenceCase(titles[named[0]].title));
-  if (Number(s?.classification_counts?.canary_invocation) > 0) out.push('Touched a canary');
-  if (s?.campaign_id) out.push('Same steps as other sources');
-  if (!out.length && isSeverity(s?.max_severity)) out.push(`${severityLabel(s.max_severity)} finding`);
-  if (!out.length) out.push(visitFacts(s));
-  return [...new Set(out)].slice(0, max);
+// The one clause that says why an event is severe, or ''. The rule whose own
+// severity is the event's wins; `titles` maps ids to the rules catalogue for
+// the ones without words here.
+export function tellingClause(ruleIds, { severity = '', titles = {} } = {}) {
+  const ids = Array.isArray(ruleIds) ? ruleIds : [];
+  const known = Object.keys(RULE_SAYS).filter((id) => ids.includes(id));
+  if (severity) {
+    const top = ids.find((id) => titles[id]?.severity === severity);
+    if (top) return RULE_SAYS[top] ? upper(RULE_SAYS[top]) : upper(titles[top].title || '');
+  }
+  return known.length ? upper(RULE_SAYS[known[0]]) : '';
 }
 
-const sentenceCase = (t) => {
-  const s = String(t).trim();
-  return s ? s[0].toUpperCase() + s.slice(1) : s;
-};
+// ---- What visitors did ------------------------------------------------------------
 
-// What visitors did, as something several of them can share. Past tense
-// reads the same for one visitor and for many.
-const SHARED = [
-  ['planted-reused', (s) => ruled(s, 'COR-008'), 'used a planted credential on another decoy'],
-  ['planted-returned', (s) => ruled(s, 'HT-001'), 'sent a planted credential back'],
-  ['instruction', (s) => ruled(s, 'AGT-001'), 'followed an instruction planted in a decoy'],
-  ['stuffing', (s) => ruled(s, 'COR-007'), 'tried many different credentials'],
-  ['secrets', (s) => ruled(s, 'EXF-001'), 'made requests consistent with collecting credentials'],
-];
-const SHARED_LATER = [
-  ['person', (s) => trackTexture(s) === 'person', 'left irregular pauses, which can mean a person'],
-  ['canary', (s) => Number(s?.classification_counts?.canary_invocation) > 0, 'touched a canary'],
-];
-const ruled = (s, id) => Array.isArray(s?.rule_ids) && s.rule_ids.includes(id);
-const shapeOf = (s) => `${surfacesOf(s).join()}|${trackTexture(s)}`;
+// The server groups the visits of a window by what they did and counts each
+// group over all of them (contract r11, GET /visit-groups and the digest's
+// `visit_groups`). The console only gives the groups words: it never counts
+// a page of visits itself. Past tense reads the same for one and for many.
+const GROUP_SAYS = Object.freeze({
+  planted_credential_reused: 'used a planted credential on another decoy',
+  planted_credential_returned: 'sent a planted credential back',
+  planted_instruction_followed: 'followed a planted instruction',
+  many_credentials_tried: 'tried many different credentials',
+  credential_collection: 'asked for credentials or environment values',
+  reads_as_person: 'left irregular pauses, which can mean a person',
+  canary_touched: 'called a decoy tool',
+});
+const GROUP_CODE = /^([a-z][a-z_]{2,48}|rule:[A-Za-z0-9_.-]{1,64})$/;
+export const isGroupCode = (v) => typeof v === 'string' && GROUP_CODE.test(v);
+export const GROUP_CODES = Object.freeze(Object.keys(GROUP_SAYS));
 
-// What to open first: groups of visitors that did the same thing, most
-// telling first, each with a few visits to start from. Counts are distinct
-// sources among the listed visits, and a visitor can count in two groups,
-// but is shown once. A group nobody new belongs to is left out.
-export function lookGroups(sessions, { titles = {}, groups = 5, first = 3, rest = 2 } = {}) {
-  const ranked = rankVisits(sessions);
-  // Severe rules without words of their own are named by their title.
-  const spoken = new Set(['COR-008', 'HT-001', 'AGT-001', 'EXF-001', 'COR-007']);
-  const byRule = [];
-  for (const s of ranked) {
-    if (s.max_severity !== 'critical' && s.max_severity !== 'high') continue;
-    for (const id of Array.isArray(s.rule_ids) ? s.rule_ids : []) {
-      if (spoken.has(id) || !titles[id]?.title || titles[id].severity !== s.max_severity) continue;
-      spoken.add(id);
-      byRule.push([`rule-${id}`, (v) => ruled(v, id), `matched the rule “${truncate(titles[id].title, 72)}”`]);
-    }
-  }
-  const out = [];
-  const counted = new Set();
-  const shown = new Set();
-  for (const [key, is, did] of [...SHARED, ...byRule, ...SHARED_LATER]) {
-    if (out.length >= groups) break;
-    const mine = ranked.filter(is);
-    const sources = new Set(mine.map((s) => s.source));
-    if (![...sources].some((v) => !counted.has(v))) continue;
-    // One visit per visitor: those no earlier group counted come first, and
-    // different shapes before more of the same.
-    const once = mine.filter((s, i) => !shown.has(s.source) && mine.findIndex((v) => v.source === s.source) === i);
-    const fresh = [...once.filter((s) => !counted.has(s.source)), ...once.filter((s) => counted.has(s.source))];
-    const shapes = new Set();
-    const varied = fresh.filter((s) => !shapes.has(shapeOf(s)) && shapes.add(shapeOf(s)));
-    const visits = [...varied, ...fresh.filter((s) => !varied.includes(s))].slice(0, out.length ? rest : first);
-    if (!visits.length) continue;
-    visits.forEach((s) => shown.add(s.source));
-    sources.forEach((v) => counted.add(v));
-    out.push({ key, n: sources.size, text: `${plural(sources.size, 'visitor')} ${did}`, visits });
-  }
-  return out;
+export function groupClause(code, label = '') {
+  if (Object.hasOwn(GROUP_SAYS, code)) return GROUP_SAYS[code];
+  const rule = /^rule:(.+)$/.exec(code)?.[1] || '';
+  if (RULE_SAYS[rule]) return RULE_SAYS[rule];
+  return rule ? `matched the rule “${truncate(label || rule, 72)}”` : `are in “${truncate(label || code, 72)}”`;
 }
+
+const natural = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+
+// The grouping as the screens use it, or null when the server has none. A
+// group that adds no visitor to the ones before it is kept but marked, so a
+// list can leave it out and a filter can still offer it.
+export function readGroups(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.groups)) return null;
+  const groups = raw.groups.filter((g) => g && isGroupCode(g.code) && natural(g.visitors) !== null).map((g) => ({
+    code: g.code, visitors: g.visitors, visits: natural(g.visits), adds: natural(g.new_visitors) !== 0,
+    clause: groupClause(g.code, typeof g.label === 'string' ? g.label : ''),
+    text: `${plural(g.visitors, 'visitor')} ${groupClause(g.code, typeof g.label === 'string' ? g.label : '')}`,
+    lastSeen: typeof g.last_seen === 'string' ? g.last_seen : '',
+    examples: (Array.isArray(g.examples) ? g.examples : []).filter((s) => s && typeof s.source === 'string'),
+  }));
+  return { groups, visitors: natural(raw.visitors), visits: natural(raw.visits), withheld: raw.examples_withheld === true, coverage: readCoverage(raw.window_coverage) };
+}
+
+// How many visitors a group has, or null when it is not in the answer (which
+// means none: the server leaves empty groups out).
+export const groupCount = (g, code) => g?.groups.find((x) => x.code === code)?.visitors ?? null;
 
 // "All 448 visits drawn." or how many of which severity found room. With
 // only part of the visits listed, the shares by severity are not known.
@@ -170,33 +163,42 @@ export function compareWords(cur, prev, before) {
 // now look busier than it was.
 const SPAN_MS = { '1h': 3600e3, '24h': 86400e3, '7d': 7 * 86400e3 };
 export function comparable(ov, window) {
+  if (ov?.previous_window_coverage) return mayCompare(ov.previous_window_coverage);
   const { history, oldest } = ov?.index || {};
   if (!history || history === 'complete') return true;
   return Date.parse(oldest) <= Date.parse(ov?.generated_at) - 2 * (SPAN_MS[window] || SPAN_MS['24h']);
 }
 
+// What visitors did, without the signals the correlation rules wrote about
+// it. The two are added up only by an older server.
+export const visitorEvents = (ov) => (isCount(ov?.visitor_events) ? ov.visitor_events : ov?.totals?.events);
+export const previousVisitorEvents = (ov) => (isCount(ov?.previous_visitor_events) ? ov.previous_visitor_events : ov?.previous_totals?.events);
+
 // The page's title: the answer, from the overview's own totals. Never a
 // number the server did not send.
 export function fieldAnswer(ov, window) {
   const [when, before] = DAY_WORDS[window] || DAY_WORDS['24h'];
-  const cur = ov?.totals?.events;
+  const cur = visitorEvents(ov);
   if (!isCount(cur)) return { title: 'Event count not reported', kind: 'unknown' };
   if (cur === 0) return { title: ov?.index?.events === 0 ? 'No events recorded yet' : `No events ${when}`, kind: 'empty' };
-  const words = comparable(ov, window) ? compareWords(cur, ov?.previous_totals?.events, before) : '';
-  return { title: `${plural(cur, 'event')} ${when}${words ? `, ${words}` : ''}`, kind: 'busy' };
+  // A window that cannot be read from its start is named by where it does
+  // start: "in the last 7 days" would describe two of them.
+  const c = readCoverage(ov?.window_coverage);
+  const words = !isPartial(c) && comparable(ov, window) ? compareWords(cur, previousVisitorEvents(ov), before) : '';
+  return { title: `${plural(cur, 'event')} ${coveredWhen(c, when)}${words ? `, ${words}` : ''}`, kind: 'busy' };
 }
 
 // The second line, as segments: { t: 'text' | 'num' | 'ev', v } grouped into
 // clauses that each carry the route behind them.
-export function fieldLead(ov, { since = '' } = {}) {
+export function fieldLead(ov, { since = '', window = '' } = {}) {
   const out = [];
+  const who = ov?.totals?.sources;
+  if (isCount(who) && who > 0) out.push({ id: 'visitors', segments: [{ t: 'num', v: formatCount(who) }, { t: 'text', v: who === 1 ? ' visitor' : ' visitors' }], route: { name: 'sources', query: { window } } });
   const by = ov?.by_severity || {};
   const top = ['critical', 'high'].find((s) => isCount(by[s]) && by[s] > 0);
-  if (top) out.push({ id: 'severity', segments: [{ t: 'num', v: formatCount(by[top]) }, { t: 'text', v: ` ${by[top] === 1 ? 'is' : 'are'} ${top}` }], route: { name: 'events', query: { severity: top, since } } });
-  const canary = ov?.totals?.canary_invocation;
-  if (isCount(canary) && canary > 0) out.push({ id: 'canary', segments: [{ t: 'num', v: formatCount(canary) }, { t: 'text', v: ` touched a canary` }], route: { name: 'events', query: { classification: 'canary_invocation', since } } });
-  const src = (Array.isArray(ov?.top_sources) ? ov.top_sources : []).find((s) => typeof s?.source === 'string' && s.source && Number(s.events) > 0);
-  if (src) out.push({ id: 'source', segments: [{ t: 'text', v: 'busiest visitor ' }, { t: 'ev', v: src.source }, { t: 'text', v: ' with ' }, { t: 'num', v: formatCount(src.events) }], route: { name: 'source', params: [src.source] } });
+  if (top) out.push({ id: 'severity', segments: [{ t: 'num', v: formatCount(by[top]) }, { t: 'text', v: ` ${top} ${by[top] === 1 ? 'event' : 'events'}` }], route: { name: 'events', query: { severity: top, since } } });
+  const tools = ov?.totals?.canary_invocation;
+  if (isCount(tools) && tools > 0) out.push({ id: 'canary', segments: [{ t: 'num', v: formatCount(tools) }, { t: 'text', v: ` decoy tool ${tools === 1 ? 'call' : 'calls'}` }], route: { name: 'events', query: { classification: 'canary_invocation', since } } });
   return out;
 }
 
@@ -208,8 +210,8 @@ export function whatChanged({ ov, digest = null, campaigns = null, window, since
   const before = (DAY_WORDS[window] || DAY_WORDS['24h'])[1];
   const add = (n, one, many, route, note = '') => { if (isCount(n) && n > 0) rows.push({ n, text: n === 1 ? one : many, route, note }); };
   const d = digest && typeof digest === 'object' ? digest : {};
-  add(d.honeytoken_hits, 'planted credential came back', 'planted credentials came back', { name: 'honeytokens', query: { window } });
-  add(d.agent_canary_hits, 'planted instruction followed', 'planted instructions followed', { name: 'honeytokens', query: { window } });
+  add(d.honeytoken_hits, 'event sent a planted credential back', 'events sent a planted credential back', { name: 'honeytokens', query: { window } });
+  add(d.agent_canary_hits, 'event followed a planted instruction', 'events followed a planted instruction', { name: 'honeytokens', query: { window } });
   // "Not seen before" needs a window before that is still held in full.
   const whole = comparable(ov, window);
   const started = !whole ? NaN : (Array.isArray(campaigns?.items) ? campaigns.items : []).filter((c) => since && Date.parse(c?.first_seen) >= Date.parse(since)).length;
@@ -221,7 +223,7 @@ export function whatChanged({ ov, digest = null, campaigns = null, window, since
     const prev = (comparable(ov, window) && ov?.previous_totals) || {};
     for (const [key, one, many, route] of [
       ['sources', 'source', 'sources', { name: 'sources', query: { window } }],
-      ['canary_invocation', 'canary touch', 'canary touches', { name: 'events', query: { classification: 'canary_invocation', since } }],
+      ['canary_invocation', 'decoy tool call', 'decoy tool calls', { name: 'events', query: { classification: 'canary_invocation', since } }],
       ['correlation_signal', 'correlation signal', 'correlation signals', { name: 'events', query: { classification: 'correlation_signal', since } }],
     ]) add(cur[key], one, many, route, isCount(prev[key]) ? `${formatCount(prev[key])} ${before}` : '');
   }

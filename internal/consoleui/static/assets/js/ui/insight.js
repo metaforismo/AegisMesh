@@ -7,7 +7,7 @@ import { href } from '../lib/route.js';
 import { formatCount } from '../lib/format.js';
 import { formatDurationMs } from '../lib/story.js';
 import { actorProfile, actorMeta, LEANS, automationMix, campaignScore, plural } from '../lib/insight.js';
-import { evidence, timeEl } from './components.js';
+import { evidence, sourceName, timeEl } from './components.js';
 import { stageTag } from './story.js';
 
 // ---- Actor profile ---------------------------------------------------------------
@@ -37,7 +37,7 @@ function signalRow(s) {
   return h('li', { class: ['signal', s.present ? 'signal--present' : 'signal--absent'] },
     h('p', { class: 'signal__title' },
       h('span', { class: 'visually-hidden' }, s.present ? 'Observed: ' : 'Not observed: '),
-      s.label),
+      s.label, s.decisive ? h('span', { class: 'signal__basis' }, 'The reading rests on this') : null),
     s.detail ? h('p', { class: 'signal__detail' }, s.detail) : null,
     s.present ? h('p', { class: 'signal__side' }, strengthMeter(s.strength), h('span', null, LEANS[s.meta.leans] || LEANS.context)) : null);
 }
@@ -52,7 +52,7 @@ export function actorProfileView(actor, { lead = true } = {}) {
   return h('div', { class: 'profile' },
     lead ? h('p', { class: 'profile__reading' }, actorChip(actor)) : null,
     lead && p.summary ? h('p', { class: 'profile__summary' }, p.summary) : null,
-    h('p', { class: 'profile__tally' }, `${p.tally}. A reading, not a score or an identity.`),
+    lead ? h('p', { class: 'profile__tally' }, `${p.tally}. A reading, not a score or an identity.`) : null,
     p.present.length ? h('ul', { class: 'signals', 'aria-label': 'Signals observed' }, p.present.map(signalRow)) : null,
     p.absent.length ? h('details', { class: 'fold' },
       h('summary', null, `${p.absent.length} looked for and not observed`),
@@ -89,13 +89,13 @@ export function mixView(counts, { compact = false } = {}) {
 
 // Up to `max` source keys as evidence chips that open each source, and how
 // many more exist.
-export function sourceChips(sources, { total, truncated = false, max = 4 } = {}) {
+export function sourceChips(sources, { total, max = 4 } = {}) {
   const list = Array.isArray(sources) ? sources : [];
   const shown = list.slice(0, max);
   const more = Math.max(0, (Number(total) || list.length) - shown.length);
   return h('span', { class: 'chip-row source-chips' },
-    shown.map((s) => h('a', { class: 'source-chip', href: href('sources', s) }, evidence(s, { max: 28 }))),
-    more ? h('span', { class: 'muted' }, `and ${formatCount(more)} more${truncated && list.length < (Number(total) || 0) ? ' (the server lists no more)' : ''}`) : null);
+    shown.map((s) => h('a', { class: 'source-chip', href: href('sources', s) }, sourceName(s, { max: 28 }))),
+    more ? h('span', { class: 'muted' }, `and ${formatCount(more)} more`) : null);
 }
 
 function offsetText(ms) {
@@ -138,7 +138,7 @@ export function campaignScoreView(c, { sessionHref, lanes: laneCap = SCORE_LANES
     const rows = lanes.map((lane) => {
       const s = lane.session;
       const id = typeof s.id === 'string' && /^[0-9a-f]{32}$/.test(s.id) ? s.id : '';
-      const who = id ? h('a', { href: sessionHref(id), class: 'score__src' }, evidence(s.source, { max: 22 })) : evidence(s.source, { max: 22 });
+      const who = id ? h('a', { href: sessionHref(id), class: 'score__src' }, sourceName(s.source, { max: 22 })) : sourceName(s.source, { max: 22 });
       laneLinks.push(id ? who : null);
       return h('tr', { class: 'score__lane' },
         h('th', { scope: 'row', class: 'score__who' },
@@ -147,15 +147,15 @@ export function campaignScoreView(c, { sessionHref, lanes: laneCap = SCORE_LANES
         lane.cells.slice(0, nSteps).map((cell, i) => h('td', { class: ['score__cell', `score__cell--${cell.state}`, score.shared[i] ? 'is-shared' : ''] },
           h('span', { class: 'score__mark', 'aria-hidden': 'true' }),
           h('span', { class: 'score__t', 'aria-hidden': 'true' }, cell.state === 'performed' ? offsetText(cell.offset) : ''),
-          h('span', { class: 'visually-hidden' }, cell.state === 'performed' ? `Performed${cell.offset !== null ? ` at ${offsetText(cell.offset)}` : ''}` : cell.state === 'absent' ? 'Not performed' : 'Not reported per session'))));
+          h('span', { class: 'visually-hidden' }, cell.state === 'performed' ? `Performed${cell.offset !== null ? ` at ${offsetText(cell.offset)}` : ''}` : cell.state === 'absent' ? 'Not performed' : 'Not reported per visit'))));
     });
     mount(wrap, h('table', { class: 'score' },
-      h('caption', { class: 'visually-hidden' }, `Campaign score: one row per session, one column per shared step. ${scoreShownText(lanes.length, score.lanes.length, nSteps, score.steps.length)}`),
+      h('caption', { class: 'visually-hidden' }, `Campaign score: one row per visit, one column per shared step. ${scoreShownText(lanes.length, score.lanes.length, nSteps, score.steps.length)}`),
       h('thead', null, head),
       h('tbody', null, rows)));
     const buttons = [];
     if (!allLanes) {
-      const b = h('button', { class: ['btn', 'btn--sm'], type: 'button' }, `Show all ${formatCount(score.lanes.length)} sessions`);
+      const b = h('button', { class: ['btn', 'btn--sm'], type: 'button' }, `Show all ${formatCount(score.lanes.length)} visits`);
       // Focus moves to the first lane that was hidden, so reading continues.
       b.addEventListener('click', () => { allLanes = true; draw(); laneLinks[laneCap]?.focus?.(); });
       buttons.push(b);
@@ -176,7 +176,7 @@ export function campaignScoreView(c, { sessionHref, lanes: laneCap = SCORE_LANES
 // "Showing 12 of 32 sessions and 12 of 20 steps." (only the folded axes)
 export function scoreShownText(lanes, laneTotal, steps, stepTotal) {
   const parts = [];
-  if (lanes < laneTotal) parts.push(`${formatCount(lanes)} of ${formatCount(laneTotal)} sessions`);
+  if (lanes < laneTotal) parts.push(`${formatCount(lanes)} of ${formatCount(laneTotal)} visits`);
   if (steps < stepTotal) parts.push(`${formatCount(steps)} of ${formatCount(stepTotal)} steps`);
   return parts.length ? `Showing ${parts.join(' and ')}.` : '';
 }

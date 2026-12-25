@@ -22,14 +22,27 @@ export const DOWNLOAD_NAMES = Object.freeze({
 });
 
 const int = (v) => {
+  if (v === null) return null; // a header that was not sent is not a zero
   const n = Number(v);
   return Number.isInteger(n) && n >= 0 ? n : null;
 };
+
+// The server's reasons for leaving addresses out ("loopback 1, private 2"),
+// in words. Anything that is not that shape is dropped.
+const REASONS = { loopback: 'of this machine', private: 'on private networks', link_local: 'on the local link', shared_address_space: 'in shared carrier ranges', multicast: 'for multicast', unspecified: 'unspecified', reserved: 'in reserved ranges' };
+export function exclusionWords(text) {
+  const parts = String(text ?? '').split(',').map((x) => /^\s*([a-z][a-z_]{1,30}) (\d{1,9})\s*$/.exec(x)).filter(Boolean);
+  return parts.map(([, why, n]) => `${n} ${REASONS[why] || `(${why.replace(/_/g, ' ')})`}`).join(', ');
+}
 
 // The bounds and skip counts the server attaches to every download.
 export function downloadFacts(headers) {
   const get = (k) => headers?.get?.(k) ?? null;
   return {
+    indicators: int(get('X-AegisMesh-Indicators')),
+    excludedSources: int(get('X-AegisMesh-Excluded-Addresses')),
+    excludedReasons: get('X-AegisMesh-Excluded-Reasons') || '',
+    caseUnavailable: int(get('X-AegisMesh-Case-Unavailable-Events')),
     skippedSources: int(get('X-AegisMesh-Skipped-Non-IP-Sources')),
     skippedEvents: int(get('X-AegisMesh-Skipped-Non-IP-Events')),
     scanned: int(get('X-AegisMesh-Scanned-Events')),

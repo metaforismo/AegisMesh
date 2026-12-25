@@ -44,8 +44,8 @@ output, the visits must be taken again: the top of the script says how.
 
 | File | Console route | Taken |
 |---|---|---|
-| `session-light.webp`, `session-dark.webp` | that session's story, 1280×800 at 2x | 2026-12-22, demo `--seed small`, `demo-admin` |
-| `session-phone-light.webp`, `session-phone-dark.webp` | the same, 390×800 at 1.87x | 2026-12-22, same run |
+| `session-light.webp`, `session-dark.webp` | that session's story, 1280×800 at 2x | 2026-12-25, demo `--seed small`, `demo-admin` |
+| `session-phone-light.webp`, `session-phone-dark.webp` | the same, 390×800 at 1.87x | 2026-12-25, same run |
 
 ## Not used, and why
 

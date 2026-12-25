@@ -32,11 +32,12 @@ export function assessmentOf(automation) {
 export const EVIDENCE = Object.freeze({
   sub_second_cadence: { title: 'Sub-second pace', text: 'Half or more of the gaps between interactions were under a second. People rarely act that fast; scripts and tool loops often do. Timestamps alone do not show the client reacted to responses.', guide: 'regularity' },
   regular_cadence: { title: 'Regular pace', text: 'The typical gap was between 1 and 30 seconds and at most one gap strayed more than 25% from it: a steady rhythm.', guide: 'regularity' },
-  agent_canary: { title: 'Agent canary followed', text: 'A client acted on an instruction planted in decoy content (AGT-001). A person or scanner could copy it too, so this does not prove an LLM client.', guide: 'agentcanary' },
+  agent_canary: { title: 'Planted instruction followed', text: 'A client acted on an instruction planted in decoy content (AGT-001). A person or scanner could copy it too, so this does not prove an LLM client.', guide: 'agentcanary' },
   correlation_cadence: { title: 'Machine-paced correlation', text: 'The cadence correlation rule (COR-005) fired for this source.', guide: 'regularity' },
   multi_surface_enumeration: { title: 'Several AI services probed', text: 'One source touched two or more AI service families (COR-006). Ordinary clients of two services can match too.', guide: 'llmjacking' },
-  honeytoken_replay: { title: 'Decoy credential presented', text: 'A credential that exists only in decoy material came back inbound (HT-001). Whoever sent it had read the decoy.', guide: 'honeytoken' },
-  cross_sensor_replay: { title: 'Credential replayed across sensors', text: 'The decoy credential arrived on one sensor after earlier contact on another (COR-008). It does not prove the first sensor disclosed it.', guide: 'honeytoken' },
+  honeytoken_replay: { title: 'Planted credential presented', text: 'A credential that exists only in decoy material came back inbound (HT-001). Whoever sent it had read the decoy.', guide: 'honeytoken' },
+  cross_sensor_replay: { title: 'Planted credential used on another decoy', text: 'The planted credential arrived on one decoy after earlier contact on another (COR-008). It does not prove the first sensor disclosed it.', guide: 'honeytoken' },
+  credential_stuffing: { title: 'Many credentials tried', text: 'One source presented many different credentials (COR-007), the way a tool works through a list.', guide: 'automation' },
   insufficient_events: { title: 'Too few events', text: 'At least eight non-signal events are needed before the console assesses pace. The other observations still stand.', guide: 'automation' },
 });
 
@@ -45,8 +46,8 @@ export const evidenceMeta = (code) => EVIDENCE[code] || { title: 'Observation', 
 export const STAGES = Object.freeze({
   discovery: { label: 'Discovery', hint: 'Observations no more specific rule claimed: browsing, listing, probing.' },
   credential_access: { label: 'Credential access', hint: 'Credential attempts, provider-shaped keys, or SSH authentication.' },
-  ai_service_abuse: { label: 'AI service use', hint: 'Completion probes, model or key changes, prompt-injection phrasing, or an agent canary.' },
-  decoy_credential_replay: { label: 'Decoy credential replay', hint: 'A planted credential came back (HT-001 or COR-008).' },
+  ai_service_abuse: { label: 'AI service use', hint: 'Completion probes, model or key changes, prompt-injection phrasing, or a planted instruction followed.' },
+  decoy_credential_replay: { label: 'Planted credential used', hint: 'A planted credential came back (HT-001 or COR-008).' },
 });
 // A stage the console does not know (a newer server's vocabulary) keeps its
 // own name in words rather than collapsing into "Other".
@@ -119,10 +120,10 @@ export function boundsNote(bounds) {
   const b = bounds || {};
   const parts = [];
   if (Number.isFinite(b.scanned_events) && Number.isFinite(b.scan_limit)) {
-    parts.push(`Built from the newest ${formatCount(b.scanned_events)} indexed events${b.scan_truncated ? ` (the ${formatCount(b.scan_limit)}-event scan limit was reached, so older events are not included)` : ''}.`);
+    parts.push(`Built from the newest ${formatCount(b.scanned_events)} events${b.scan_truncated ? ' (the most it reads at once, so older ones are not included)' : ''}.`);
   }
-  if (b.index?.history === 'truncated') parts.push('The index has evicted older evidence; it remains on disk.');
-  if (b.index?.history === 'unavailable') parts.push('The index starts at process start (evidence at rest is encrypted).');
+  if (b.index?.history === 'truncated') parts.push('Older evidence stays on disk.');
+  if (b.index?.history === 'unavailable') parts.push('It starts when the process did: evidence at rest is encrypted.');
   parts.push('A source key is not an actor identity: NAT and proxies can combine clients.');
   return parts.join(' ');
 }

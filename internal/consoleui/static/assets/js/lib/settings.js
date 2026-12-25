@@ -79,19 +79,19 @@ export const ROLE_TEXT = Object.freeze({
   viewer: {
     label: 'Viewer',
     summary: 'Reads everything the decoys observed. Changes nothing.',
-    can: ['Read events, sources, sessions, campaigns, decoys, honeytokens, rules and the digest', 'Follow live events', 'Set your own preferences and sign out your own sessions'],
-    cannot: ['Create or change investigations', 'Download reports, indicators or event exports', 'Read the audit trail or manage accounts'],
+    can: ['Read events, visits, sources, campaigns, decoys, planted bait, rules and the digest', 'Follow live events', 'Set your own preferences and sign out your own sessions'],
+    cannot: ['Open or change cases', 'Download reports, addresses or event files', 'Read the audit trail or manage accounts'],
   },
   analyst: {
     label: 'Analyst',
     summary: 'Everything a viewer can, plus recording judgement and taking evidence out.',
-    can: ['Everything a viewer can', 'Open, update and annotate investigations', 'Download session reports, indicators and SIEM event files', 'Create API keys for your own scripts, where the server allows it'],
+    can: ['Everything a viewer can', 'Open, change, annotate and archive cases', 'Download reports, addresses and SIEM event files', 'Create API keys for your own scripts, where the server allows it'],
     cannot: ['Read the audit trail', 'Manage accounts, other people’s sessions or fleet enrollment'],
   },
   admin: {
     label: 'Admin',
     summary: 'Everything an analyst can, plus access management and the audit trail.',
-    can: ['Everything an analyst can', 'Read, verify and export the audit trail', 'Create and change managed accounts, their keys and sessions', 'Enroll and revoke fleet nodes', 'Read the effective server settings'],
+    can: ['Everything an analyst can', 'Read, verify and export the audit trail', 'Delete archived cases for good', 'Create and change managed accounts, their keys and sessions', 'Enroll and revoke fleet nodes', 'Read the effective server settings'],
     cannot: ['Change configured operators or single sign-on identities (they come from the config file and the identity provider)', 'Change server settings from the console: they are file-driven'],
   },
 });

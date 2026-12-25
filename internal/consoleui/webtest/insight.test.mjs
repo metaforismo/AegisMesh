@@ -130,7 +130,7 @@ test('campaign wording: basis sentence, mix, span', () => {
   assert.equal(I.basisSentence(CAMPAIGN), '3 sources showed the same sequence of steps, with the same client family and mystery basis.');
   assert.match(I.basisSentence({ source_count: 2 }), /did not say on what basis/);
   assert.deepEqual(I.automationMix(CAMPAIGN.automation_counts).map((r) => [r.key, r.count]), [['likely_automated', 2], ['inconclusive', 1]]);
-  assert.equal(I.mixSentence({}), 'No actor profile was reported for these sessions.');
+  assert.equal(I.mixSentence({}), 'No actor profile was reported for these visits.');
   assert.equal(I.spanText('2026-11-22T08:00:00Z', '2026-11-22T11:00:00Z'), 'over 3 hours');
   assert.equal(I.spanText('2026-11-22T08:00:00Z', '2026-11-22T08:20:00Z'), 'within 20 minutes');
   assert.equal(I.spanText('bad', ''), '');

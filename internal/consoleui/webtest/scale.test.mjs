@@ -64,9 +64,9 @@ test('a campaign score folds beyond N lanes and steps, with one "Show all" per a
   const heads = () => view.querySelectorAll((n) => /(^| )score__step( |$)/.test(cls(n)));
   assert.equal(lanes().length, UI.SCORE_LANES);
   assert.equal(heads().length, UI.SCORE_STEPS);
-  assert.match(view.textContent, /Showing 12 of 30 sessions and 12 of 20 steps\./);
+  assert.match(view.textContent, /Showing 12 of 30 visits and 12 of 20 steps\./);
   const buttons = view.querySelectorAll((n) => n.tagName === 'button');
-  assert.deepEqual(buttons.map((b) => b.textContent), ['Show all 30 sessions', 'Show all 20 steps']);
+  assert.deepEqual(buttons.map((b) => b.textContent), ['Show all 30 visits', 'Show all 20 steps']);
   buttons[0].dispatch('click');
   assert.equal(lanes().length, 30);
   assert.equal(heads().length, 12);

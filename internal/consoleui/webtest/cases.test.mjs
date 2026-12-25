@@ -23,7 +23,7 @@ test('cases: work not closed is the answer; order is status, priority, latest', 
   assert.equal(W.casesAnswer(cases, 'cfg:ana'), '3 open cases, 1 assigned to you');
   assert.equal(W.casesAnswer([brief(1, { assignee: 'x' })], 'cfg:ana'), '1 open case, not assigned to you');
   assert.equal(W.casesAnswer(cases.map(({ assignee, ...i }) => i), 'cfg:ana'), '3 open cases', 'an older server knows no assignee');
-  assert.equal(W.casesAnswer([]), 'No investigations yet');
+  assert.equal(W.casesAnswer([]), 'No cases yet');
   const { root, res } = await show(list, ctx({ investigations: async () => ({ investigations: cases }), investigation: async () => full(3), events: async (f) => { assert.equal(f.source, EVIL); assert.ok(Date.parse(f.since) > Date.parse(event(1).time)); return { events: [], total_matched: 93 }; } }, { path: 'investigations' }));
   assert.equal(h1(root), '3 open cases, 1 assigned to you');
   assert.deepEqual(all(root, has('cases__head')).map((n) => n.textContent), ['Open2', 'Monitoring1', 'Closed1']);
@@ -56,7 +56,7 @@ test('case: what is new, what is known, what to do next; a change is undone when
   assert.doesNotMatch(root.textContent, /Not in this case/);
   assertEvidence(root);
   assert.equal(all(root, has('visit__step')).length, 2, 'the attached evidence, drawn');
-  assert.match(root.textContent, /1 event aged out of the index/);
+  assert.match(root.textContent, /1 event can no longer be read here/);
   assert.equal(all(root, (n) => n.tagName === 'button' && n.textContent === 'Detach').length, 3);
   // The next step does its thing in place.
   button(root, 'Assign it to me').dispatch('click');
@@ -81,13 +81,21 @@ test('case: read-only shows words, not controls; an older server shows what it h
 test('coming back: only what others did since is news; the memory is ids and times, bounded', () => {
   const store = new Map();
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
-  assert.equal(W.writeCaseSeen(storage, 'inv_1', iso(NOW)), true);
-  assert.equal(W.writeCaseSeen(storage, '../x y', iso(NOW)), false);
-  assert.deepEqual(W.readCaseSeen(storage), { inv_1: iso(NOW) });
-  for (let i = 0; i < 250; i++) W.writeCaseSeen(storage, `c${i}`, iso(NOW));
-  assert.equal(Object.keys(W.readCaseSeen(storage)).length, 200);
+  assert.equal(W.writeCaseSeen(storage, 'cfg:ana', 'inv_1', iso(NOW)), true);
+  assert.equal(W.writeCaseSeen(storage, 'cfg:ana', '../x y', iso(NOW)), false);
+  assert.equal(W.writeCaseSeen(storage, '', 'inv_1', iso(NOW)), false, 'nobody in particular is not remembered');
+  assert.deepEqual(W.readCaseSeen(storage, 'cfg:ana'), { inv_1: iso(NOW) });
+  assert.deepEqual(W.readCaseSeen(storage, 'acc_7k2m9q4wz1'), {}, 'a colleague signing in on the same browser has never been here');
+  W.writeCaseSeen(storage, 'acc_7k2m9q4wz1', 'inv_2', iso(NOW));
+  assert.deepEqual(W.readCaseSeen(storage, 'cfg:ana'), { inv_1: iso(NOW) }, 'one account does not write over another');
+  for (let i = 0; i < 250; i++) W.writeCaseSeen(storage, 'cfg:ana', `c${i}`, iso(NOW));
+  assert.equal(Object.keys(W.readCaseSeen(storage, 'cfg:ana')).length, 200);
+  for (let i = 0; i < 12; i++) W.writeCaseSeen(storage, `acc_account${i}`, 'inv_1', iso(NOW));
+  assert.equal(Object.keys(JSON.parse(store.get(W.SEEN_KEY))).length, 8, 'and the accounts are bounded');
+  store.set(W.SEEN_KEY, JSON.stringify({ inv_1: iso(NOW) }));
+  assert.deepEqual(W.readCaseSeen(storage, 'cfg:ana'), {}, 'the shape kept before accounts were told apart is dropped');
   store.set(W.SEEN_KEY, '[1,2]');
-  assert.deepEqual(W.readCaseSeen(storage), {});
+  assert.deepEqual(W.readCaseSeen(storage, 'cfg:ana'), {});
   const since = iso(NOW - 3600e3);
   const me = { meId: 'cfg:ana', meName: 'ana' };
   assert.equal(W.isNews({ type: 'note', at: iso(NOW), author: 'ada' }, since, me), true);
@@ -100,6 +108,7 @@ test('next steps: only what the record supports', () => {
   const keys = (inv, o) => W.nextSteps(inv, { canWrite: true, meId: 'cfg:ana', ...o }).map((x) => x.key);
   assert.deepEqual(keys({ status: 'open', assignee: null, notes: [] }), ['take', 'note']);
   assert.deepEqual(keys({ status: 'open', assignee: 'x', notes: [{}] }), ['watch']);
+  assert.deepEqual(keys({ status: 'open', assignee: 'x', notes: [{ text: 'Opened from session abc (source x).' }] }), ['note'], 'the server’s own first note is nobody’s finding');
   assert.deepEqual(keys({ status: 'monitoring', assignee: 'x', notes: [{}] }, { fresh: null }), [], 'unknown is not nothing');
   assert.deepEqual(keys({ status: 'monitoring', assignee: 'x', notes: [{}] }, { fresh: 0 }), ['close']);
   assert.deepEqual(keys({ status: 'closed', notes: [] }, { fresh: 3 }), ['reopen']);

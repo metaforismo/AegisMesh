@@ -7,7 +7,7 @@
 // embed test checks each one resolves.
 
 import { h, mount } from '../lib/dom.js';
-import { normalizeWindow, normalizeEventFilters, normalizeStatus, normalizeSessionFilters, normalizeDigestWindow } from '../lib/route.js';
+import { normalizeWindow, normalizeEventFilters, normalizeSessionFilters, normalizeSourceSort, normalizeDigestWindow } from '../lib/route.js';
 import { pageHead, panel, empty, link } from '../ui/components.js';
 import { missingText } from '../lib/perms.js';
 
@@ -28,7 +28,7 @@ function lazy(title, loader, extra = {}) {
 export const SCREENS = Object.freeze({
   overview: lazy('Field', () => import('./overview.js'), {
     skeleton: 'field',
-    prefetch: (api, r) => { const w = normalizeWindow(r.query.window); api.overview(w); api.node(); api.sessions(w, '', '', 200); },
+    prefetch: (api, r) => { const w = normalizeWindow(r.query.window); api.overview(w); api.node(); api.sessions({ window: w }, '', 200); api.visitGroups(w); },
   }),
   events: lazy('Events', () => import('./events.js'), {
     skeleton: 'list',
@@ -40,19 +40,19 @@ export const SCREENS = Object.freeze({
   event: lazy('Event', () => import('./event.js'), { skeleton: 'story' }),
   sources: lazy('Sources', () => import('./sources.js'), {
     skeleton: 'table',
-    prefetch: (api, r) => { api.sources(normalizeWindow(r.query.window), r.query.limit === '200' ? 200 : 50); },
+    prefetch: (api, r) => { api.sources({ window: normalizeWindow(r.query.window), sort: normalizeSourceSort(r.query.sort) }, '', 50); },
   }),
   source: lazy('Source', () => import('./source.js'), { skeleton: 'story' }),
   sensors: lazy('Sensors', () => import('./sensors.js'), { skeleton: 'cards', prefetch: (api) => { api.sensors(); api.overview('24h'); api.node(); } }),
   rules: lazy('Rules', () => import('./rules.js'), { skeleton: 'table', prefetch: (api) => { api.rules(); } }),
   recommendations: lazy('Recommendations', () => import('./recommendations.js'), { skeleton: 'list', viewIgnore: ['open'] }),
   node: lazy('Node', () => import('./node.js'), { skeleton: 'kv', prefetch: (api) => { api.node(); } }),
-  investigations: lazy('Investigations', () => import('./investigations.js'), {
+  investigations: lazy('Cases', () => import('./investigations.js'), {
     skeleton: 'list',
     viewIgnore: ['open'],
-    prefetch: (api, r) => { api.investigations(normalizeStatus(r.query.status)); },
+    prefetch: (api, r) => { if (!r.query.archived) api.investigations(''); },
   }),
-  investigation: lazy('Investigation', () => import('./investigation.js'), { skeleton: 'story' }),
+  investigation: lazy('Case', () => import('./investigation.js'), { skeleton: 'story' }),
   // No prefetch: reading the audit trail is itself an audited action, so it
   // is only ever requested when the operator actually opens the page.
   audit: lazy('Audit trail', () => import('./audit.js'), { skeleton: 'table' }),
@@ -61,13 +61,13 @@ export const SCREENS = Object.freeze({
   // The guide's `t` (the term in focus) scrolls within the open screen.
   guide: lazy('Guide', () => import('./guide.js'), { skeleton: 'guide', viewIgnore: ['t'] }),
   // The visit in the pane beside the list (`open`) changes in place.
-  sessions: lazy('Sessions', () => import('./sessions.js'), {
+  sessions: lazy('Visits', () => import('./sessions.js'), {
     skeleton: 'list',
     viewIgnore: ['open'],
-    prefetch: (api, r) => { const f = normalizeSessionFilters(r.query); api.sessions(f.window, f.source || '', '', 50); },
+    prefetch: (api, r) => { const f = normalizeSessionFilters(r.query); api.sessions(f, '', 50); api.visitGroups(f.window); },
   }),
   // The story keeps the event side panel's `event` (and `event_node`) in place.
-  attack_session: lazy('Session', () => import('./session.js'), {
+  attack_session: lazy('Visit', () => import('./session.js'), {
     skeleton: 'story', viewIgnore: ['event', 'event_node'],
     prefetch: (api, r) => { api.attackSession(r.params.id); },
   }),
@@ -81,7 +81,7 @@ export const SCREENS = Object.freeze({
     prefetch: (api, r) => { api.decoys(normalizeWindow(r.query.window)); },
   }),
   // The honeytoken in focus (`t`) is marked within the open screen.
-  honeytokens: lazy('Honeytokens', () => import('./honeytokens.js'), {
+  honeytokens: lazy('Planted bait', () => import('./honeytokens.js'), {
     skeleton: 'table',
     viewIgnore: ['t'],
     prefetch: (api, r) => { api.honeytokens(normalizeWindow(r.query.window)); api.decoys(normalizeWindow(r.query.window)); },

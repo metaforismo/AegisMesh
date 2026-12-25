@@ -20,12 +20,25 @@ export const isOpaqueId = (v) => typeof v === 'string' && OPAQUE_ID.test(v);
 // Attacker-session ids: 32 lowercase hex (derived, not persisted).
 export const isSessionId = (v) => typeof v === 'string' && EVENT_ID.test(v);
 
-// Sessions list filters: window and an exact source key.
+// Filters of the list of visits: a window, an exact source key, and (round
+// 11, filtered by the server) a minimum severity, a reading, one rule, and a
+// group of the visit groups ("planted_credential_reused", "rule:PI-001").
+export const READINGS = Object.freeze(['possibly_ai_agent', 'likely_automated', 'likely_human', 'inconclusive']);
+const GROUP = /^([a-z][a-z_]{2,48}|rule:[A-Za-z0-9_.-]{1,64})$/;
+export const SESSION_FILTER_KEYS = Object.freeze(['severity', 'reading', 'rule', 'group']);
 export function normalizeSessionFilters(query) {
   const out = { window: normalizeWindow(query?.window) };
   if (isSourceKey(query?.source)) out.source = query.source;
+  if (SEVERITIES.includes(query?.severity)) out.severity = query.severity;
+  if (READINGS.includes(query?.reading)) out.reading = query.reading;
+  if (typeof query?.rule === 'string' && RULE_ID.test(query.rule)) out.rule = query.rule;
+  if (typeof query?.group === 'string' && GROUP.test(query.group)) out.group = query.group;
   return out;
 }
+
+// Order of the list of sources. The server orders the whole list (round 11).
+export const SOURCE_SORTS = Object.freeze(['severity', 'events', 'last_seen', 'canary_touches']);
+export const normalizeSourceSort = (v) => (SOURCE_SORTS.includes(v) ? v : SOURCE_SORTS[0]);
 
 export const TECHNIQUE_FRAMEWORKS = Object.freeze(['mitre-attack', 'mitre-atlas', 'owasp-llm-2025']);
 export function normalizeFramework(value) {

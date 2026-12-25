@@ -14,37 +14,46 @@ const show = async (screen, c) => { const root = doc.createElement('div'); const
 const src = (n, o = {}) => ({ source: `192.0.2.${n}`, events: 100 - n, canary_invocations: 0, signals: 0, max_severity: 'low', sensors: ['web'], kinds: ['http', 'correlation'], first_seen: iso(NOW - 20 * 3600e3), last_seen: iso(NOW - n * 60e3), ...o });
 
 test('sources: the title counts every source, not the rows the server returned', async () => {
+  const asked = [];
   const rows = Array.from({ length: 50 }, (_, i) => src(i + 1, i ? {} : { source: EVIL }));
-  const c = ctx({ sources: async () => ({ sources: rows }), overview: async () => ({ totals: { sources: 1234 }, generated_at: iso(NOW) }), sessions: async () => ({ sessions: [visit(2, { source: '192.0.2.2' })], total_matched: 900, next_cursor: '' }) });
+  const c = ctx({ sources: async (q, cursor) => { asked.push([q, cursor]); return { sources: rows, sort: q.sort, total: 1234, by_severity: { critical: 76, high: 131 }, next_cursor: 'c2', as_of: iso(NOW) }; }, overview: async () => ({ totals: { sources: 1234 }, generated_at: iso(NOW) }), sessions: async () => ({ sessions: [visit(2, { source: '192.0.2.2' })], total_matched: 900, next_cursor: '' }) });
   const { root } = await show(sources, c);
   assert.equal(h1(root), '1,234 sources in the last 24 hours');
-  assert.match(one(root, has('pager')).textContent, /Top 50 of 1,234/);
+  assert.match(one(root, has('pager')).textContent, /Showing 50 of 1,234/);
   assertEvidence(root);
   assert.equal(all(root, has('vstrip')).length, 50);
   assert.equal(all(root, has('vstrip__mark')).length, 1, 'only a listed visit is drawn');
   assert.equal(all(root, has('vstrip__span')).length, 50, 'the rest show first to last seen');
   assert.match(one(root, has('field__note')).textContent, /Newest 1 of 900 visits drawn/);
   assert.doesNotMatch(one(root, tag('table')).textContent, /correlation/i, 'the engine is not a surface');
-  all(root, (n) => n.tagName === 'button' && n.textContent === 'Show top 200')[0].dispatch('click');
-  assert.deepEqual(c.went, ['#/sources?window=24h&limit=200']);
+  // The order and the counts by severity are the server's, over the whole
+  // window: the page never sorts the rows it happens to hold.
+  assert.deepEqual(asked[0], [{ window: '24h', sort: 'severity' }, '']);
+  assert.match(one(root, has('page-head__lead')).textContent, /^76 reached critical severity and 131 high\./);
+  assert.equal(all(root, has('th-sort')).length, 0);
+  all(root, (n) => n.tagName === 'button' && n.textContent === 'Load more')[0].dispatch('click');
+  await settle();
+  assert.equal(asked[1][1], 'c2', 'the rest is one page away');
+  all(root, (n) => n.tagName === 'button' && n.textContent === 'Last seen')[0].dispatch('click');
+  assert.deepEqual(c.went, ['#/sources?window=24h&sort=last_seen']);
 });
 
 test('sources: without a total it names the busiest instead of guessing one', async () => {
   const { root } = await show(sources, ctx({ sources: async () => ({ sources: [src(1, { source: EVIL })] }), overview: missing, sessions: missing }));
   assert.match(h1(root), / sent the most, 99 events$/);
   assertEvidence(one(root, tag('h1')));
-  assert.equal(sourcesTitle(3, 50, '24h'), null, 'a total smaller than the list is not a total');
-  assert.equal(sourcesTitle(undefined, 0, '7d'), 'No sources in the last 7 days');
+  assert.equal(sourcesTitle(3, 50, 'in the last 24 hours'), null, 'a total smaller than the list is not a total');
+  assert.equal(sourcesTitle(undefined, 0, 'in the last 7 days'), 'No sources in the last 7 days');
   const quiet = await show(sources, ctx({ sources: async () => ({ sources: [] }), overview: async () => ({ totals: { sources: 0 } }) }));
   assert.equal(h1(quiet.root), 'No sources in the last 24 hours');
-  assert.ok(hrefs(quiet.root).includes('#/sources?window=7d'));
+  assert.ok(hrefs(quiet.root).includes('#/sources?window=7d&sort=severity'));
 });
 
 const S = { source: { ...src(1, { source: EVIL }), events: 227 }, events: [event(1, { summary: EVIL }), event(2)], next_cursor: '' };
 
 test('source: its visits over time as the answer and the drawing, then every event', async () => {
   const visits = [visit(1, { source: EVIL, campaign_id: 'cmp_3f9a1c2b7d10', actor: { assessment: 'likely_automated', signals: [] } }), visit(5, { source: EVIL })];
-  const c = ctx({ source: async () => S, sessions: async (w, k) => { assert.deepEqual([w, k], ['7d', EVIL]); return { sessions: visits, total_matched: 12 }; }, campaign: async () => ({ label: EVIL }) }, { params: { source: EVIL } });
+  const c = ctx({ source: async () => S, sessions: async (q) => { assert.deepEqual(q, { window: '7d', source: EVIL }); return { sessions: visits, total_matched: 12 }; }, campaign: async () => ({ label: EVIL }) }, { params: { source: EVIL } });
   const { root } = await show(source, c);
   assert.match(h1(root), / made 12 visits in the last 7 days$/);
   assertEvidence(root);
@@ -62,7 +71,7 @@ test('source: an older server without sessions answers with the events; an unkno
   assert.match(h1(root), / sent 227 events since /);
   assert.equal(all(root, has('ttrack')).length, 0);
   const gone = await show(source, ctx({ source: async () => ({ source: {}, events: [] }), sessions: async () => ({ sessions: [], total_matched: 0 }) }, { params: { source: 'x' } }));
-  assert.match(h1(gone.root), /^No indexed events from x$/);
+  assert.match(h1(gone.root), /^Nothing to read from x$/);
 });
 
 test('presence: lanes are decoys while they can be read, else surfaces; the engine is neither', () => {

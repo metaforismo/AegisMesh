@@ -107,7 +107,7 @@ test('screenFailure: older server, missing object, retryable outage', async () =
   const gone = screenFailure(missing, { name: 'attack_session', title: 'Session' });
   assert.equal(gone.title, 'Not found');
   assert.equal(gone.retry, false);
-  assert.deepEqual(gone.actions, [['#/sessions', 'Go to sessions']]);
+  assert.deepEqual(gone.actions, [['#/sessions', 'Go to visits']]);
   const down = screenFailure(new E(0, 'unavailable', 'offline'), { name: 'events', title: 'Events' });
   assert.equal(down.retry, true);
   assert.equal(down.title, 'Console unavailable');
