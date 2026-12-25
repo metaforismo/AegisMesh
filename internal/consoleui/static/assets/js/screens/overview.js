@@ -18,6 +18,8 @@ import { downloadMenu } from '../ui/download-menu.js';
 import { rankByNode, describeOrigin } from '../lib/origin.js';
 import { comparable, fieldAnswer, fieldLead, whatChanged, readGroups, visitBrief, readingOf } from '../lib/visit.js';
 import { readCoverage, coverageNote, isPartial } from '../lib/coverage.js';
+import { readMemory, visitSeen, firstTimers, unknownNote, memoryNotes } from '../lib/memory.js';
+import { seenNote } from '../ui/memory.js';
 import { postureCounts, plural } from '../lib/insight.js';
 import { eventHref } from './shared.js';
 
@@ -50,17 +52,19 @@ function leadLine(ov, since, window, quals) {
 
 // ---- Worth a look --------------------------------------------------------------------
 
-// One visitor inside a group: the group already says why.
-function visitRow(s) {
+// One visitor inside a group: the group already says why. `known` has the
+// visits read for the drawing, which say whether the visitor came before.
+function visitRow(s, known, mem) {
   return h('li', null, h('a', { class: 'look', href: href('sessions', s.id) },
     trackGlyph(s),
-    h('span', { class: 'look__who' }, sourceName(s.source, { max: 32 }), h('span', null, `${readingOf(s).short}, ${visitBrief(s)}`)),
+    h('span', { class: 'look__who' }, sourceName(s.source, { max: 32 }), h('span', null, `${readingOf(s).short}, ${visitBrief(s)}`), seenNote(visitSeen(s.visitor || known.get(s.id), mem))),
     h('span', { class: 'look__side' }, sevChip(s.max_severity), h('span', { class: 'look__when' }, formatRelative(s.last_seen)))));
 }
 
 // `groups` is the server's own grouping: null when it has none, undefined
 // while it is on its way. Each heading opens the whole group.
-function lookSection(groups, ov) {
+function lookSection(groups, ov, known = new Map()) {
+  const mem = groups?.memory || null;
   const signals = Array.isArray(ov.recent_signals) ? ov.recent_signals : [];
   const shown = (groups?.groups || []).filter((g) => g.adds).slice(0, GROUPS);
   let body;
@@ -68,8 +72,9 @@ function lookSection(groups, ov) {
     body = [
       shown.map((g, i) => h('section', { class: 'look-group' },
         h('h3', null, h('a', { class: 'look-group__all', href: href('sessions', { window: ov.window, group: g.code }), 'aria-label': `${g.text}: see all` }, g.text, h('span', { class: 'look-group__see', 'aria-hidden': 'true' }, 'See all'))),
-        g.examples.length ? h('ul', { class: 'looks' }, g.examples.slice(0, i ? 2 : 3).map(visitRow)) : null)),
-      h('p', { class: 'quiet' }, [shown.length > 1 ? 'Someone who did two of these counts in both.' : '', coverageNote(groups.coverage, 'Visits')].filter(Boolean).join(' '))];
+        firstTimers(g.seen, mem) ? h('p', { class: 'look-group__first' }, firstTimers(g.seen, mem)) : null,
+        g.examples.length ? h('ul', { class: 'looks' }, g.examples.slice(0, i ? 2 : 3).map((s) => visitRow(s, known, mem))) : null)),
+      h('p', { class: 'quiet' }, [shown.length > 1 ? 'Someone who did two of these counts in both.' : '', coverageNote(groups.coverage, 'Visits'), unknownNote(groups.seen, mem)].filter(Boolean).join(' '))];
   } else if (groups === undefined) body = h('div', { class: 'looks looks--wait', 'aria-hidden': 'true' }, Array.from({ length: 4 }, () => h('span', { class: 'skeleton' })));
   else if (!groups && signals.length) {
     // No grouping on this server: the newest links made by rules are the
@@ -158,6 +163,7 @@ export default {
       signals ? ['What the title counts', `What visitors did, which is what the lanes add up to. AegisMesh also wrote ${plural(signals, 'signal')} of its own, linking those events. They are not counted in the title; the strip at the bottom shows them in plum.`] : null,
       ['Where the counts come from', [isPartial(cover) ? `${coverageNote(cover, 'The counts')} ` : 'The console’s copy in memory, which holds the newest events. Older evidence stays on disk. ', h('code', null, 'aegismesh inspect'), ' reads it.']],
       ['Where the visits come from', 'A visit is what one source did until it went quiet for 30 minutes. Visits are rebuilt from the newest 8,192 events. A source is an address as recorded: several people can share one, and one person can use several.'],
+      ...memoryNotes(readMemory(ov.visitor_memory)),
       ['Which visits are drawn', 'All that fit, the most telling first: highest severity, then planted credentials and decoy tools. A visit that would cover another is left out and counted. The pale band behind each lane counts every event, drawn or not.'],
       history === 'unavailable' && node?.storage?.encrypted === true ? ['Evidence is encrypted at rest', 'The runtime holds no key to read it back, so stored history from before this start cannot be shown.'] : null,
       forwarded ? ['Forwarded evidence', 'This hub also counts events its enrolled nodes forwarded. Forwarding is experimental and best effort: losses are counted per node on the Fleet page, history starts at the hub’s last restart, and each node’s own store remains the authoritative record.'] : null,
@@ -196,7 +202,17 @@ export default {
 
     const lookSlot = h('div');
     const changeSlot = h('div');
-    const paintLook = (groups) => mount(lookSlot, lookSection(groups, ov));
+    // Whether a visitor came before is said by the visits read for the drawing.
+    const known = new Map();
+    const learn = (list) => { for (const s of list) if (s?.visitor) known.set(s.id, s.visitor); };
+    learn(sessions);
+    let groupsNow;
+    let lacking = false;
+    const paintLook = (groups) => {
+      groupsNow = groups;
+      lacking = Boolean(groups?.memory) && groups.groups.some((g) => g.examples.some((s) => !known.has(s.id)));
+      mount(lookSlot, lookSection(groups, ov, known));
+    };
     const paintChange = (digest, campaigns, posture) => {
       const pc = posture && Array.isArray(posture.checks) ? postureCounts(posture) : null;
       const open = [
@@ -230,7 +246,7 @@ export default {
 
     // What was not ready arrives in place.
     if (!early) {
-      sessionsP.then((r) => { if (!ctx.signal.aborted) field.add(listOf(r), { total: Number(r?.total_matched) || 0, ...scanOf(r) }); });
+      sessionsP.then((r) => { learn(listOf(r)); if (!ctx.signal.aborted) field.add(listOf(r), { total: Number(r?.total_matched) || 0, ...scanOf(r) }); });
       groupsP.then((g) => { if (!ctx.signal.aborted) paintLook(g); });
       Promise.all([digestP, campaignsP, postureP]).then((r) => { if (!ctx.signal.aborted) paintChange(...r); });
     }
@@ -248,8 +264,10 @@ export default {
         }
         if (ctx.signal.aborted) return;
         field.add(listOf(next));
+        learn(listOf(next));
         cursor = next?.next_cursor || '';
       }
+      if (lacking && known.size && !lookSlot.contains(document.activeElement)) paintLook(groupsNow);
     });
     return { mounted: tour };
   },

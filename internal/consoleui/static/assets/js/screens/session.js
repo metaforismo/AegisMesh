@@ -19,6 +19,9 @@ import { formatDurationMs, regularityText, boundsNote, evidenceMeta } from '../l
 import { pageHead, kv, sevChip, evidence, scopeChip, chip, errorState, copyable } from '../ui/components.js';
 import { frameworkChips } from '../ui/story.js';
 import { sessionTrackView, trackKey, trackGlyph } from '../ui/track.js';
+import { seenNote } from '../ui/memory.js';
+import { historyStrip } from '../ui/history.js';
+import { readMemory, visitSeen, visitPlace, rememberedVisits, memoryNotes } from '../lib/memory.js';
 import { classificationMeta } from '../lib/taxonomy.js';
 import { keyOfEntry, readingLine, observationList, stepList, stageLabel, surfaceChips } from '../ui/visit.js';
 import { downloadActions } from '../ui/downloads.js';
@@ -30,7 +33,7 @@ import { renderEventDetail } from './event.js';
 import { tenantInfo } from '../lib/tenant.js';
 import { actorProfileView, signalNotes } from '../ui/insight.js';
 import { isCampaignId, plural } from '../lib/insight.js';
-import { storyAnswer, surfacesText, visitBrief, readingOf } from '../lib/visit.js';
+import { storyAnswer, surfacesText, visitBrief, readingOf, tellingClause } from '../lib/visit.js';
 
 const side = (title, ...body) => h('section', { class: 'side' }, h('h2', null, title), body);
 
@@ -47,6 +50,28 @@ function campaignLine(ctx, d) {
 
 // The same source's other visits: how many, how severe, and the newest ones.
 const OTHERS = 3;
+const otherRow = (v, d) => {
+  const body = [trackGlyph(v), h('span', null, h('strong', { title: formatDateTime(v.last_seen) }, whenBeside(v, d)), h('span', { class: 'note' }, `${[tellingClause(v.rule_ids), readingOf(v).short, visitBrief(v)].filter(Boolean).join(', ')}`)), sevChip(v.max_severity)];
+  return h('li', { 'data-visit-row': '' }, isSessionId(v.id) ? h('a', { class: 'dgroup__visit', href: href('sessions', v.id) }, body) : h('span', { class: 'dgroup__visit', title: 'Remembered as a summary: its steps can no longer be read here' }, body));
+};
+
+// Where this visit stands among all that are remembered, drawn over the time
+// the memory covers. The memory includes the visits the console still holds.
+function history(d, mem) {
+  const place = visitPlace(d.visitor);
+  if (!mem || !place) return null;
+  const all = rememberedVisits(d.memory, d.source);
+  const isThis = (v) => v.id === d.id || (Date.parse(v.first_seen) <= Date.parse(d.last_seen) && Date.parse(v.last_seen) >= Date.parse(d.first_seen));
+  const others = all.filter((v) => !isThis(v));
+  const n = Number(d.visitor.visits);
+  const more = [others.length > OTHERS ? `The newest ${OTHERS} are listed.` : '', n > all.length ? `Of the first ${plural(n - all.length, 'visit')} only the number is kept.` : ''].filter(Boolean).join(' ');
+  return h('section', { class: 'others', 'aria-labelledby': 'others-title' },
+    h('div', { class: 'area__head' }, h('h2', { id: 'others-title' }, place), h('a', { href: href('sources', d.source) }, 'Everything it did')),
+    historyStrip(all, { start: mem.countingSince || mem.since, first: d.memory?.first_seen, isThis }),
+    h('ul', { class: 'others__list' }, others.slice(0, OTHERS).map((v) => otherRow(v, d))),
+    more ? h('p', { class: 'note' }, more) : null);
+}
+
 function otherVisits(d) {
   const o = d.other_visits;
   const list = (Array.isArray(o?.visits) ? o.visits : []).filter((v) => isSessionId(v?.id));
@@ -54,8 +79,7 @@ function otherVisits(d) {
   if (!n) return null;
   return h('section', { class: 'others', 'aria-labelledby': 'others-title' },
     h('div', { class: 'area__head' }, h('h2', { id: 'others-title' }, n === 1 ? 'It made one other visit' : `It made ${formatCount(n)} other visits`), h('a', { href: href('sources', d.source) }, 'Everything it did')),
-    h('ul', { class: 'others__list' }, list.slice(0, OTHERS).map((v) => h('li', { 'data-visit-row': '' }, h('a', { class: 'dgroup__visit', href: href('sessions', v.id) },
-      trackGlyph(v), h('span', null, h('strong', { title: formatDateTime(v.last_seen) }, whenBeside(v, d)), h('span', { class: 'note' }, `${readingOf(v).short}, ${visitBrief(v)}`)), sevChip(v.max_severity))))),
+    h('ul', { class: 'others__list' }, list.slice(0, OTHERS).map((v) => otherRow(v, d))),
     n > OTHERS ? h('p', { class: 'note' }, `The newest ${OTHERS} are listed.`) : null);
 }
 // "6.4 h earlier" or "2 h later": beside this visit, not beside now.
@@ -196,6 +220,7 @@ export default {
     // ---- Actions ---------------------------------------------------------------
     const total = Number(d.event_count) || timeline.length;
     const answer = storyAnswer(d);
+    const mem = readMemory(d.visitor_memory);
     const observations = observationList(d);
     const profile = actorProfileView(d.actor, { lead: false });
     ctx.setTitle?.(String(d.source ?? ''));
@@ -203,10 +228,11 @@ export default {
       pageHead({
         crumbs: [['Visits', href('sessions')], [evidence(d.source, { max: 28 }), href('sources', d.source)], ['Visit', null]],
         title: timeline.length ? answer.map((s) => (s.t === 'ev' ? evidence(s.v, { max: 80 }) : s.v)) : 'This visit can no longer be read here',
-        lead: [sevChip(d.max_severity), scopeChip(scopeMeta(d.source)), h('span', null, `${plural(total, 'event')} on ${surfacesText(d.sensor_kinds)}. Last seen ${formatRelative(d.last_seen)}.`)],
+        lead: [sevChip(d.max_severity), scopeChip(scopeMeta(d.source)), h('span', null, `${plural(total, 'event')} on ${surfacesText(d.sensor_kinds)}. Last seen ${formatRelative(d.last_seen)}.`), seenNote(visitSeen(d.visitor, mem))],
         about: [
           ['Who this is', 'The source is an address as the decoys recorded it, not a verified identity. NAT and proxies can combine several people in one.'],
           scopeMeta(d.source) ? [scopeMeta(d.source).label, scopeMeta(d.source).title] : null,
+          ...memoryNotes(mem),
           ['How to read the reading', 'It is drawn from pace and from the rules that fired. Rules’ own signals are left out of the pace, because their timestamps are generated. It does not say who or what is behind the visit, or that anything succeeded.'],
           ...signalNotes(d.actor),
           ...(d.actor ? [] : (d.automation?.evidence || []).map((o) => { const m = evidenceMeta(o?.code); return m.text ? [m.title, m.text] : null; })),
@@ -225,7 +251,7 @@ export default {
       h('section', { class: 'reads', 'aria-labelledby': 'reads-title' }, h('h2', { id: 'reads-title', class: 'visually-hidden' }, 'How it reads'), readingLine(d)),
       visitCaseLine(d),
       campaignLine(ctx, d),
-      otherVisits(d),
+      history(d, mem) || (mem ? null : otherVisits(d)),
       h('div', { class: 'story-layout' },
         h('section', { class: 'area', 'aria-labelledby': 'steps-title' },
           h('div', { class: 'area__head' }, h('h2', { id: 'steps-title' }, 'Step by step')),

@@ -14,6 +14,7 @@ import { formatCount } from './format.js';
 import { DIGEST_WINDOWS, normalizeDigestWindow } from './route.js';
 import { readCoverage, coverageNote, coveredWhen, isPartial, mayCompare } from './coverage.js';
 import { readGroups, visitorEvents, previousVisitorEvents } from './visit.js';
+import { sinceDay } from './memory.js';
 
 const isCount = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 const count = (v) => (isCount(v) ? formatCount(v) : '—');
@@ -397,6 +398,8 @@ export function digestMarkdown(d, { asOfText = '', organization = '' } = {}) {
     lines.push(`- New visitors (absent from the window before): ${count(d?.new_sources)}`);
     lines.push(`- Returning visitors: ${count(d?.returning_sources)}`);
   } else lines.push(`- Visitors: ${count(d?.totals?.sources)}`);
+  const who = readGroups(d?.visit_groups, d?.visitor_memory);
+  if (who?.seen?.known) lines.push(`- First visit since ${sinceDay(who.memory.since)}: ${count(who.seen.first)}. Here before: ${count(who.seen.before)}`);
   lines.push(`- Visits that read as automated: ${count(d?.sessions_consistent_with_automation)}`);
   lines.push('', '## Most cited rules', '');
   const rules = arr(d?.top_rules).filter((r) => typeof r?.rule_id === 'string');

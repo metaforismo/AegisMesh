@@ -22,6 +22,8 @@ import { icon } from '../ui/icons.js';
 import { isCampaignId, plural } from '../lib/insight.js';
 import { visitBrief, visitFacts, readingOf, readGroups, groupClause } from '../lib/visit.js';
 import { readCoverage, coveredWhen, coverageNote } from '../lib/coverage.js';
+import { readMemory, visitSeen, sinceDay, memoryNotes } from '../lib/memory.js';
+import { seenNote } from '../ui/memory.js';
 import { visitCaseActions, visitCaseLine } from '../ui/open-investigation.js';
 
 const PAGE = 50;
@@ -31,14 +33,15 @@ const WIDE = '(min-width: 72rem)';
 
 export const sessionHref = (s) => href('sessions', s.id);
 
-function row(s, target) {
+function row(s, target, mem) {
   const reading = readingOf(s);
   return h('li', { class: 'vrow', 'data-visit-row': '', 'data-id': s.id },
     h('a', { class: 'vrow__link', href: target(s), 'data-row-link': '' },
       trackGlyph(s),
       h('span', { class: 'vrow__main' },
         h('span', { class: 'vrow__src' }, sourceName(s.source, { max: 34 })),
-        h('span', { class: 'vrow__facts' }, visitBrief(s))),
+        h('span', { class: 'vrow__facts' }, visitBrief(s)),
+        seenNote(visitSeen(s.visitor, mem))),
       h('span', { class: 'vrow__side' },
         sevChip(s.max_severity),
         h('span', { class: 'vrow__when', title: formatDateTime(s.last_seen) }, formatRelative(s.last_seen))),
@@ -53,7 +56,8 @@ export function visitPane(d, ctx) {
   return h('div', { class: 'pane__in' },
     h('div', { class: 'pane__head' },
       h('div', { class: 'pane__title' }, h('h2', { id: 'pane-title', tabindex: '-1' }, sourceName(d.source, { max: 60 })), sevChip(d.max_severity)),
-      h('p', { class: 'pane__facts' }, `${visitFacts(d)}. Last seen ${formatRelative(d.last_seen)}.`)),
+      h('p', { class: 'pane__facts' }, `${visitFacts(d)}. Last seen ${formatRelative(d.last_seen)}.`),
+      seenNote(visitSeen(d.visitor, readMemory(d.visitor_memory)))),
     track.el,
     d.timeline_truncated ? h('p', { class: 'note' }, `First ${formatCount((d.timeline || []).length)} of ${formatCount(total)} events drawn.`) : null,
     readingLine(d),
@@ -102,6 +106,7 @@ export default {
     const groups = await groupsP;
     const cover = readCoverage(res.window_coverage);
     const canFilter = Boolean(res.window_coverage) && !refused;
+    const mem = readMemory(res.visitor_memory);
     const rows = Array.isArray(res.sessions) ? [...res.sessions] : [];
     let route = ctx.route;
     let cursor = res.next_cursor || '';
@@ -110,7 +115,7 @@ export default {
     const wide = () => Boolean(media?.matches);
     const target = (s) => (wide() ? withQuery(route, { open: s.id }) : sessionHref(s));
 
-    const list = h('ol', { class: 'vrows', 'aria-label': 'Visits, most recent first' }, rows.map((s) => row(s, target)));
+    const list = h('ol', { class: 'vrows', 'aria-label': 'Visits, most recent first' }, rows.map((s) => row(s, target, mem)));
     const pagerSlot = h('div', { class: 'vrows__foot' });
     const pane = h('section', { class: 'pane', 'aria-labelledby': 'pane-title' });
     const paintPager = () => {
@@ -121,7 +126,7 @@ export default {
           const next = await ctx.api.sessions(query, cursor, PAGE, { signal: ctx.signal });
           const more = next.sessions || [];
           rows.push(...more);
-          list.append(...more.map((s) => row(s, target)));
+          list.append(...more.map((s) => row(s, target, mem)));
           cursor = next.next_cursor || '';
           paintPager();
         },
@@ -201,7 +206,8 @@ export default {
       canFilter ? [
         groups ? pick('What the visitor did', f.group || '', groupOptions, (v) => go({ group: v })) : null,
         pick('Severity', f.severity || '', [['', 'Any severity'], ...[...SEVERITIES].reverse().map((v) => [v, v === 'critical' ? 'Critical' : `${severityLabel(v)} or higher`])], (v) => go({ severity: v })),
-        pick('Reading', f.reading || '', [['', 'Any reading'], ...READINGS.map((v) => [v, READING_WORDS[v]])], (v) => go({ reading: v }))] : null,
+        pick('Reading', f.reading || '', [['', 'Any reading'], ...READINGS.map((v) => [v, READING_WORDS[v]])], (v) => go({ reading: v })),
+        mem?.since || f.seen ? pick('Been here before', f.seen || '', [['', 'First visit or not'], ['first_time', `First visit since ${mem?.since ? sinceDay(mem.since) : 'the memory began'}`], ['before', 'Been here before']], (v) => go({ seen: v })) : null] : null,
       h('span', { class: 'input-icon' }, icon('search', { size: 'sm' }), input),
       h('button', { class: 'btn', type: 'submit' }, 'Find source'),
       f.source ? filterChip({ key: 'source', name: 'Source', text: f.source, evidence: true, removeHref: href('sessions', { ...f, source: '' }) }) : null,
@@ -213,7 +219,7 @@ export default {
     });
 
     const when = coveredWhen(cover, WHEN[f.window]);
-    const did = [chosen ? `${plural(chosen.visitors, 'visitor')} ${chosen.clause}` : f.group && canFilter ? groupClause(f.group) : '', f.reading && canFilter ? `visits that ${DID[f.reading]}` : '', f.severity && canFilter ? (f.severity === 'critical' ? 'critical severity' : `${severityLabel(f.severity).toLowerCase()} severity or higher`) : ''].filter(Boolean);
+    const did = [chosen ? `${plural(chosen.visitors, 'visitor')} ${chosen.clause}` : f.group && canFilter ? groupClause(f.group) : '', f.reading && canFilter ? `visits that ${DID[f.reading]}` : '', f.seen && canFilter ? (f.seen === 'before' ? 'visitors who had been here before' : `first visits${mem?.since ? ` since ${sinceDay(mem.since)}` : ''}`) : '', f.severity && canFilter ? (f.severity === 'critical' ? 'critical severity' : `${severityLabel(f.severity).toLowerCase()} severity or higher`) : ''].filter(Boolean);
     ctx.tools?.(segmented({ label: 'Time window', options: WINDOWS, value: f.window, onChange: (w) => go({ window: w }) }));
     mount(root,
       pageHead({
@@ -225,6 +231,7 @@ export default {
         about: [
           ['What a visit is', 'What one source did, until it went quiet for more than 30 minutes. Counts cover the whole visit, even the part before this window.'],
           ['What it is built from', boundsNote(res.bounds)],
+          ...memoryNotes(mem),
           ['How a visit reads', ['The reading comes from pace and from the rules that fired. It is an observation, never a verdict about who is behind it. ', h('a', { href: '#/guide?t=automation' }, 'More in the guide')]],
         ],
       }),

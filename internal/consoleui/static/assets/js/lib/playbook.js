@@ -99,7 +99,9 @@ export function campaignsAnswer(res, now = Date.now()) {
   const items = arr(res?.items);
   const total = Number.isInteger(res?.total_campaigns) ? res.total_campaigns : items.length;
   if (!total) return { total, listed: 0, title: 'No campaigns yet' };
-  const fresh = items.filter((c) => now - Date.parse(c?.first_seen) < 86400e3).length;
+  // The visits that are read reach back a day or so, so by them every campaign
+  // is young. The memory knows when a second address first took the steps.
+  const fresh = items.filter((c) => c?.before_sample !== true && now - Date.parse(c?.memory?.shared_since || c?.first_seen) < 86400e3).length;
   const cut = total > items.length || res?.truncated === true;
   const when = fresh === 0 ? '' : fresh === total ? `, ${total === 1 ? '' : total === 2 ? 'both ' : 'all '}first seen in the last day` : `, ${cut ? 'at least ' : ''}${formatCount(fresh)} first seen in the last day`;
   return { total, listed: items.length, title: `${plural(total, 'campaign')}${when}` };

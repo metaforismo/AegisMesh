@@ -663,6 +663,12 @@ a.visit__step { cursor: pointer; }
 .vstrip { display: block; width: 100%; height: 20px; overflow: hidden; border-radius: 3px; }
 .vstrip__in, .vstrip__mark { overflow: visible; }
 .vstrip__span { stroke: var(--chart-axis); stroke-width: 1; }
+.vstrip__end { stroke: var(--track-medium); stroke-width: 2; }
+/* Seen before, or a first visit: words with one stroke, or one after others. */
+.seen { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: var(--weight-regular); }
+.seen__mark { flex: none; stroke: var(--color-ink-3); stroke-width: 2; }
+.seen--first .seen__mark { stroke: var(--color-accent); }
+.table .seen, .table .cell-note { display: flex; margin-top: 2px; }
 
 /* A campaign's route: solid stops were taken by every visit, rings by some. */
 .rstop { fill: var(--class-interaction); stroke: var(--color-well); stroke-width: 1; }

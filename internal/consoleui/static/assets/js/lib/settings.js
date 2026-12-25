@@ -156,7 +156,7 @@ export const HEALTH = Object.freeze({
   off: { badge: 'neutral', label: 'Off' },
 });
 export const healthMeta = (s) => HEALTH[s] || { badge: 'neutral', label: 'Unknown' };
-export const COMPONENT_LABEL = Object.freeze({ console: 'Console', storage: 'Evidence storage', index: 'Event index', sensors: 'Sensors', fleet: 'Fleet', oidc: 'Single sign-on', settings: 'Console settings' });
+export const COMPONENT_LABEL = Object.freeze({ console: 'Console', storage: 'Evidence storage', index: 'Event index', sensors: 'Sensors', fleet: 'Fleet', oidc: 'Single sign-on', settings: 'Console settings', visitor_memory: 'Memory of visitors' });
 
 // API key lifetimes offered in the create form (the server allows 1..365).
 export const EXPIRY_PRESETS = Object.freeze([30, 90, 180, 365]);

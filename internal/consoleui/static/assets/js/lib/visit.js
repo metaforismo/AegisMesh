@@ -8,6 +8,7 @@ import { formatCount, formatDurationMs, formatChangeRatio, truncate } from './fo
 import { trackTexture } from './track.js';
 import { plural } from './insight.js';
 import { readCoverage, coveredWhen, isPartial, mayCompare } from './coverage.js';
+import { readMemory, seenSplit, sinceDay } from './memory.js';
 
 const READINGS = {
   auto: { short: 'Likely automated', phrase: 'Reads as automated' },
@@ -16,7 +17,13 @@ const READINGS = {
   plain: { short: 'No clear reading', phrase: 'No clear reading' },
 };
 
-export const readingOf = (s) => ({ key: trackTexture(s), ...READINGS[trackTexture(s)] });
+// A remembered visit may not have been read at all, which is not the same as
+// no clear reading, or have been read by an earlier version of the rules.
+export function readingOf(s) {
+  const r = { key: trackTexture(s), ...READINGS[trackTexture(s)] };
+  if (s?.unread) return { ...r, short: 'Not read', phrase: 'Not read' };
+  return s?.oldRules ? { ...r, short: `${r.short}, by earlier rules`, phrase: `${r.phrase}, by earlier rules` } : r;
+}
 
 const SURFACE_NAMES = { http: 'HTTP', mcp: 'MCP', ssh: 'SSH', tcp: 'TCP' };
 export const surfaceName = (k) => SURFACE_NAMES[k] || String(k ?? '').toUpperCase();
@@ -110,16 +117,17 @@ const natural = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 // The grouping as the screens use it, or null when the server has none. A
 // group that adds no visitor to the ones before it is kept but marked, so a
 // list can leave it out and a filter can still offer it.
-export function readGroups(raw) {
+export function readGroups(raw, memory = null) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.groups)) return null;
+  const mem = readMemory(memory || raw.visitor_memory);
   const groups = raw.groups.filter((g) => g && isGroupCode(g.code) && natural(g.visitors) !== null).map((g) => ({
     code: g.code, visitors: g.visitors, visits: natural(g.visits), adds: natural(g.new_visitors) !== 0,
     clause: groupClause(g.code, typeof g.label === 'string' ? g.label : ''),
     text: `${plural(g.visitors, 'visitor')} ${groupClause(g.code, typeof g.label === 'string' ? g.label : '')}`,
-    lastSeen: typeof g.last_seen === 'string' ? g.last_seen : '',
+    lastSeen: typeof g.last_seen === 'string' ? g.last_seen : '', seen: seenSplit(g.seen, mem),
     examples: (Array.isArray(g.examples) ? g.examples : []).filter((s) => s && typeof s.source === 'string'),
   }));
-  return { groups, visitors: natural(raw.visitors), visits: natural(raw.visits), withheld: raw.examples_withheld === true, coverage: readCoverage(raw.window_coverage) };
+  return { groups, visitors: natural(raw.visitors), visits: natural(raw.visits), withheld: raw.examples_withheld === true, coverage: readCoverage(raw.window_coverage), memory: mem, seen: seenSplit(raw.seen, mem) };
 }
 
 // How many visitors a group has, or null when it is not in the answer (which
@@ -214,9 +222,16 @@ export function whatChanged({ ov, digest = null, campaigns = null, window, since
   add(d.agent_canary_hits, 'event followed a planted instruction', 'events followed a planted instruction', { name: 'honeytokens', query: { window } });
   // "Not seen before" needs a window before that is still held in full.
   const whole = comparable(ov, window);
-  const started = !whole ? NaN : (Array.isArray(campaigns?.items) ? campaigns.items : []).filter((c) => since && Date.parse(c?.first_seen) >= Date.parse(since)).length;
+  // A campaign starts when a second address takes the same steps. The memory
+  // knows that moment; the sample alone would call an old one new.
+  const mem = readMemory(ov?.visitor_memory);
+  const reach = mem?.since && Date.parse(mem.since) <= Date.parse(since);
+  const startOf = (c) => (c?.before_sample === true ? NaN : Date.parse(c?.memory?.shared_since || c?.first_seen));
+  const started = !whole && !reach ? NaN : (Array.isArray(campaigns?.items) ? campaigns.items : []).filter((c) => since && startOf(c) >= Date.parse(since)).length;
   add(started, 'campaign started', 'campaigns started', { name: 'campaigns' });
-  if (whole) add(d.new_sources, `source not seen ${before}`, `sources not seen ${before}`, { name: 'sources', query: { window } }, isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
+  const split = seenSplit(ov?.sources_seen, mem);
+  if (split?.known) add(split.first, `visitor came for the first time since ${sinceDay(mem.since)}`, `visitors came for the first time since ${sinceDay(mem.since)}`, { name: 'sources', query: { window, seen: 'first_time' } }, split.before ? `${formatCount(split.before)} had been here before` : '');
+  else if (whole) add(d.new_sources, `source not seen ${before}`, `sources not seen ${before}`, { name: 'sources', query: { window } }, isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
   if (whole) add(Array.isArray(d.new_techniques) ? d.new_techniques.length : NaN, `technique not seen ${before}`, `techniques not seen ${before}`, { name: 'techniques', query: { window } });
   if (!rows.length) {
     const cur = ov?.totals || {};
