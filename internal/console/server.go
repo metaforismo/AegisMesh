@@ -132,7 +132,7 @@ type Server struct {
 	cases           *investigations.Store
 	inbox           *notifications.Store
 	derive          *deriver
-	inboxStreams    chan struct{}
+	inboxStreams    *shares
 	accounts        *accounts.Store
 	overlay         *settings.Store
 	live            *liveSettings
@@ -152,9 +152,13 @@ type Server struct {
 	requests        observe.LabeledCounter
 	failures        observe.Counter
 	clients         observe.Gauge
-	slots           chan struct{}
-	exports         chan struct{} // see maxExports
-	streams         chan struct{}
+	slots           *shares   // requests being answered
+	downloads       *shares   // files being sent
+	making          *workshop // files being made
+	planning        *workshop // export plans being computed
+	pace            pace
+	plans           planMemo
+	streams         *shares
 	key             [32]byte
 	memo            analysisMemo
 }
@@ -208,10 +212,13 @@ func New(opts Options) (_ *Server, err error) {
 		now:            now,
 		done:           make(chan struct{}),
 		mux:            http.NewServeMux(),
-		slots:          make(chan struct{}, 8),
-		exports:        make(chan struct{}, maxExports),
-		streams:        make(chan struct{}, 16),
-		inboxStreams:   make(chan struct{}, 16),
+		slots:          newRequestShares(opts.Config.Tenants),
+		downloads:      newDownloads(),
+		making:         newWorkshop("downloads", downloadsMaking),
+		planning:       newWorkshop("export plans", plansMaking),
+		pace:           downloadPace,
+		streams:        newStreamShares("event streams", opts.Config.Tenants),
+		inboxStreams:   newStreamShares("notification streams", opts.Config.Tenants),
 		requests: opts.Meter.CounterVec(
 			"aegismesh_console_requests_total", "Console requests by fixed endpoint group", 40,
 		),

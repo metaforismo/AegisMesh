@@ -18,11 +18,11 @@ func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request, credential
 		invalid(w)
 		return
 	}
-	release, ok := s.exportSlot(w)
+	file, ok := s.startDownload(w, r, credentials)
 	if !ok {
 		return
 	}
-	defer release()
+	defer file.close()
 	selected, ok := s.exportScope(w, r)
 	if !ok {
 		return
@@ -32,9 +32,12 @@ func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request, credential
 		fail(w, 503, "unavailable", "the events changed while they were collected; try again")
 		return
 	}
-	export, err := eventexport.Prepare(records, format, selected.notice())
+	export, err := eventexport.Open(records, format, selected.notice())
+	if err == nil {
+		err = file.make(export.WriteTo)
+	}
 	if err != nil {
-		tooLarge(w, err, "events", eventexport.MaxBytes)
+		exportFailed(w, err, "events", eventexport.MaxBytes)
 		return
 	}
 	if s.recordDetail(r, credentials.session.Principal, "export.events", exportTarget(values), "ok", selected.detail(format, len(records), selected.eventPeriod)) != nil {
@@ -51,5 +54,5 @@ func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request, credential
 		contentType = "application/json"
 		extension = "json"
 	}
-	sendFile(w, export, contentType, "aegismesh-events-"+format+"."+extension)
+	file.send(contentType, "aegismesh-events-"+format+"."+extension)
 }

@@ -255,10 +255,20 @@ type Export struct {
 	size     int64
 }
 
-// Prepare collects the addresses and measures the file without keeping it.
+// Prepare is Open that also measures the file without keeping it.
+func Prepare(in Input, format, instance string) (*Export, error) {
+	x, err := Open(in, format, instance)
+	if err != nil {
+		return nil, err
+	}
+	x.size, err = x.WriteTo(io.Discard)
+	return x, err
+}
+
+// Open collects the addresses. The file can still turn out to be too large.
 // Instance is a trusted local identity namespace, never an attacker-selected
 // path or a provider name.
-func Prepare(in Input, format, instance string) (*Export, error) {
+func Open(in Input, format, instance string) (*Export, error) {
 	result, err := collect(in)
 	if err != nil {
 		return nil, err
@@ -272,13 +282,10 @@ func Prepare(in Input, format, instance string) (*Export, error) {
 		}
 		x.bundle = objectID("bundle", instance, hex.EncodeToString(content.Sum(nil)))
 	}
-	if x.size, err = x.WriteTo(io.Discard); err != nil {
-		return nil, err
-	}
 	return x, nil
 }
 
-// Size is the exact length of the file.
+// Size is the exact length of a file from Prepare.
 func (x *Export) Size() int64 { return x.size }
 
 // Render is Prepare and WriteTo into memory.

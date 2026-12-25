@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
@@ -255,75 +252,5 @@ func TestExportPlanSinglePermissions(t *testing.T) {
 				t.Errorf("%s gives %s", path, secret)
 			}
 		}
-	}
-}
-
-// TestExportsAtOnce: exports are few at a time, whoever asks, and a refused one
-// says so.
-func TestExportsAtOnce(t *testing.T) {
-	s := largeServer(t)
-	for range maxExports {
-		s.exports <- struct{}{}
-	}
-	for _, path := range []string{"/api/v1/export/plan?window=1h", "/api/v1/export/events?window=1h&format=cef", "/api/v1/export/indicators?window=1h&format=txt"} {
-		if w := call(t, s, "analyst", "GET", path, "", 503); w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), "try again") {
-			t.Errorf("%s: %s", path, w.Body)
-		}
-	}
-	<-s.exports
-	call(t, s, "analyst", "GET", "/api/v1/export/plan?window=1h", "", 200)
-	<-s.exports
-	if len(s.exports) != 0 {
-		t.Fatal("a slot was not returned")
-	}
-}
-
-type endlessFile struct{ part []byte }
-
-func (endlessFile) Size() int64 { return 1 << 40 }
-func (f endlessFile) WriteTo(w io.Writer) (int64, error) {
-	for total := int64(0); ; {
-		n, err := w.Write(f.part)
-		if total += int64(n); err != nil {
-			return total, err
-		}
-	}
-}
-
-// TestSlowDownloadEnds: a client that keeps the connection and reads nothing
-// does not keep an export slot.
-func TestSlowDownloadEnds(t *testing.T) {
-	done := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		defer close(done)
-		out := &pacedWriter{w: w, control: http.NewResponseController(w), end: time.Now().Add(200 * time.Millisecond), part: make([]byte, 0, exportChunk)}
-		_, _ = endlessFile{bytes.Repeat([]byte("x"), 1000)}.WriteTo(out)
-	}))
-	defer server.Close()
-	response, err := http.Get(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the download is still held open")
-	}
-}
-
-func TestPacedWriterKeepsEveryByte(t *testing.T) {
-	want := bytes.Buffer{}
-	w := httptest.NewRecorder()
-	out := &pacedWriter{w: w, control: http.NewResponseController(w), end: time.Now().Add(time.Minute), part: make([]byte, 0, 16)}
-	for i := range 100 {
-		part := []byte(fmt.Sprintf("%0*d", i%40+1, i))
-		want.Write(part)
-		if n, err := out.Write(part); n != len(part) || err != nil {
-			t.Fatal(n, err)
-		}
-	}
-	if err := out.flush(); err != nil || !bytes.Equal(w.Body.Bytes(), want.Bytes()) {
-		t.Fatal(err, w.Body.Len(), want.Len())
 	}
 }

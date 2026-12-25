@@ -3,7 +3,6 @@ package console
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -21,17 +20,6 @@ import (
 	"github.com/metaforismo/aegismesh/internal/indicatorexport"
 )
 
-const (
-	// maxExports bounds the downloads and export plans in progress. Each holds a
-	// request slot and references to the events it writes.
-	maxExports = 2
-	// exportStall is how long a client may take to accept the next part of a
-	// file, exportTime how long the whole file may take.
-	exportStall = 15 * time.Second
-	exportTime  = 5 * time.Minute
-	exportChunk = 64 << 10
-)
-
 var (
 	exportScopes  = []string{"session", "source", "investigation", "campaign", "window"}
 	exportFilters = []string{"severity", "reading", "rule", "group"}
@@ -39,81 +27,21 @@ var (
 	exportParameters = slices.Concat(exportScopes, exportFilters, []string{"format"})
 )
 
-// exportSlot admits one export, or answers that too many are running.
-func (s *Server) exportSlot(w http.ResponseWriter) (func(), bool) {
-	select {
-	case s.exports <- struct{}{}:
-		return func() { <-s.exports }, true
-	default:
-		w.Header().Set("Retry-After", "5")
-		fail(w, 503, "unavailable", fmt.Sprintf("%d downloads are already being made; try again when one has finished", maxExports))
-		return nil, false
-	}
-}
-
 func isTooLarge(err error) bool {
 	return errors.Is(err, eventexport.ErrTooLarge) || errors.Is(err, indicatorexport.ErrLimit)
 }
 
-func tooLarge(w http.ResponseWriter, err error, what string, limit int) {
-	if isTooLarge(err) {
+// exportFailed answers for a file that could not be made. Nothing was sent yet.
+func exportFailed(w http.ResponseWriter, err error, what string, limit int) {
+	var refused *refusal
+	switch {
+	case errors.As(err, &refused):
+		refused.send(w)
+	case isTooLarge(err):
 		fail(w, 413, "export_too_large", fmt.Sprintf("these %s would make a file over %d MiB, so nothing was sent; choose a shorter period or a smaller format", what, limit>>20))
-		return
+	default:
+		fail(w, 503, "unavailable", "an event did not pass its integrity check, so nothing was sent; see the verification of stored evidence")
 	}
-	fail(w, 503, "unavailable", "an event did not pass its integrity check, so nothing was sent; see the verification of stored evidence")
-}
-
-type sizedFile interface {
-	Size() int64
-	WriteTo(io.Writer) (int64, error)
-}
-
-// sendFile writes a prepared file in parts. A client that stops reading loses
-// the connection and does not keep the export slot.
-func sendFile(w http.ResponseWriter, file sizedFile, contentType, name string) {
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	w.Header().Set("Content-Length", strconv.FormatInt(file.Size(), 10))
-	out := &pacedWriter{w: w, control: http.NewResponseController(w), end: time.Now().Add(exportTime), part: make([]byte, 0, exportChunk)}
-	w.WriteHeader(200)
-	if _, err := file.WriteTo(out); err == nil {
-		_ = out.flush()
-	}
-}
-
-type pacedWriter struct {
-	w       io.Writer
-	control *http.ResponseController
-	end     time.Time
-	part    []byte
-}
-
-func (p *pacedWriter) Write(b []byte) (int, error) {
-	written := len(b)
-	for len(b) > 0 {
-		n := copy(p.part[len(p.part):cap(p.part)], b)
-		p.part, b = p.part[:len(p.part)+n], b[n:]
-		if len(p.part) == cap(p.part) {
-			if err := p.flush(); err != nil {
-				return 0, err
-			}
-		}
-	}
-	return written, nil
-}
-
-func (p *pacedWriter) flush() error {
-	deadline := time.Now().Add(exportStall)
-	if deadline.After(p.end) {
-		deadline = p.end
-	}
-	// Writers without deadlines, as in tests, have nothing that can stall.
-	if err := p.control.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return err
-	}
-	_, err := p.w.Write(p.part)
-	p.part = p.part[:0]
-	return err
 }
 
 // selection is the evidence one export covers.

@@ -3,6 +3,7 @@ package console
 import (
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/event"
@@ -67,13 +68,14 @@ type ExportPlan struct {
 type ExportLimits struct {
 	EventsPerFile int   `json:"events_per_file"`
 	BytesPerFile  int64 `json:"bytes_per_file"`
-	AtOnce        int   `json:"at_once"`
+	// AtOnce is how many downloads one person can have in progress.
+	AtOnce int `json:"at_once"`
 }
 
 // exportPlan answers, before a download is asked for, what it would hold, what
 // it would leave out, and how large it would be. It takes the parameters of
 // the export routes without a format, and discloses no address or event.
-func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, credentials caller) {
 	values, ok := query(w, r, slices.Concat(exportScopes, exportFilters)...)
 	if !ok {
 		return
@@ -82,11 +84,21 @@ func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, _ caller) {
 		invalid(w)
 		return
 	}
-	release, ok := s.exportSlot(w)
-	if !ok {
+	key := values.Encode()
+	if plan := s.plans.get(key); plan != nil {
+		send(w, 200, plan)
 		return
 	}
-	defer release()
+	leave, refused := s.planning.enter(r.Context(), s.tenantID, credentials.session.Principal.ID)
+	if refused != nil {
+		refused.send(w)
+		return
+	}
+	defer leave()
+	if plan := s.plans.get(key); plan != nil { // somebody else just asked the same
+		send(w, 200, plan)
+		return
+	}
 	selected, ok := s.exportScope(w, r)
 	if !ok {
 		return
@@ -95,7 +107,7 @@ func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, _ caller) {
 		Scope: selected.title, AsOf: evidenceview.Stamp(time.Now()),
 		Events:    PlannedEvents{Total: len(selected.events), Period: selected.eventPeriod, Files: []PlannedFile{}},
 		Addresses: PlannedAddresses{NotGlobalReasons: map[string]int{}, Undecided: selected.undecided, Period: selected.addressPeriod, Files: []PlannedFile{}},
-		Limits:    ExportLimits{EventsPerFile: eventexport.MaxEvents, BytesPerFile: eventexport.MaxBytes, AtOnce: maxExports},
+		Limits:    ExportLimits{EventsPerFile: eventexport.MaxEvents, BytesPerFile: eventexport.MaxBytes, AtOnce: downloadsPrincipal},
 	}
 	for _, e := range selected.events {
 		if e.Classification == event.ClassificationCorrelationSignal {
@@ -127,10 +139,11 @@ func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, _ caller) {
 			a.NotGlobalReasons[reason] = n
 		}
 	}
-	send(w, 200, plan)
+	s.plans.put(key, &plan)
+	send(w, 200, &plan)
 }
 
-func planned(format string, file sizedFile, err error) PlannedFile {
+func planned(format string, file interface{ Size() int64 }, err error) PlannedFile {
 	switch {
 	case err == nil:
 		return PlannedFile{Format: format, Fits: true, Bytes: file.Size()}
@@ -138,4 +151,37 @@ func planned(format string, file sizedFile, err error) PlannedFile {
 		return PlannedFile{Format: format, Reason: "too_large"}
 	}
 	return PlannedFile{Format: format, Reason: "unavailable"}
+}
+
+// A plan is asked for by opening a menu, so plans have a workshop of their own,
+// never keep a download waiting, and are remembered for a moment. A plan holds
+// counts only, and is computed for one tenant; whoever may ask for it may see it.
+const (
+	plansMaking = 2
+	planAge     = 5 * time.Second
+	plansKept   = 32
+)
+
+type planMemo struct {
+	mu    sync.Mutex
+	plans map[string]*ExportPlan
+	made  map[string]time.Time
+}
+
+func (m *planMemo) get(key string) *ExportPlan {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if time.Since(m.made[key]) > planAge {
+		return nil
+	}
+	return m.plans[key]
+}
+
+func (m *planMemo) put(key string, plan *ExportPlan) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.plans == nil || len(m.plans) >= plansKept {
+		m.plans, m.made = map[string]*ExportPlan{}, map[string]time.Time{}
+	}
+	m.plans[key], m.made[key] = plan, time.Now()
 }

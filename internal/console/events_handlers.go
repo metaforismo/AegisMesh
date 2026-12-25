@@ -195,15 +195,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, credentials call
 		return
 	}
 
-	select {
-	case s.streams <- struct{}{}:
-		defer func() {
-			<-s.streams
-		}()
-	default:
-		fail(w, 503, "unavailable", "16 concurrent streams maximum")
+	seat, refused := s.streams.take(s.tenantID, credentials.session.Principal.ID)
+	if refused != nil {
+		refused.send(w)
 		return
 	}
+	defer seat.leave()
 
 	observations, cancel, ok := s.index.SubscribeEncoded()
 	if !ok {

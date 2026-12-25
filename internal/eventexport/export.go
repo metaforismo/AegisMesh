@@ -59,10 +59,20 @@ type Export struct {
 	size    int64
 }
 
-// Prepare validates every record and measures the file, so that nothing is
-// disclosed of an export that cannot be completed. It keeps no output: the
-// memory needed does not grow with the size of the file.
+// Prepare is Open that also measures the file. It keeps no output: the memory
+// needed does not grow with the size of the file.
 func Prepare(records []Record, format string, notice *Notice) (*Export, error) {
+	out, err := Open(records, format, notice)
+	if err != nil {
+		return nil, err
+	}
+	out.size, err = out.WriteTo(io.Discard)
+	return out, err
+}
+
+// Open validates every record, so that nothing is disclosed of evidence that
+// fails its integrity check. The file can still turn out to be too large.
+func Open(records []Record, format string, notice *Notice) (*Export, error) {
 	if !ValidFormat(format) {
 		return nil, errors.New("unsupported event format")
 	}
@@ -82,16 +92,10 @@ func Prepare(records []Record, format string, notice *Notice) (*Export, error) {
 			return nil, errors.New("event timestamp outside supported OTLP nanosecond range")
 		}
 	}
-	out := &Export{records: records, format: format, notice: notice}
-	size, err := out.WriteTo(io.Discard)
-	if err != nil {
-		return nil, err
-	}
-	out.size = size
-	return out, nil
+	return &Export{records: records, format: format, notice: notice}, nil
 }
 
-// Size is the exact length of the file.
+// Size is the exact length of a file from Prepare.
 func (x *Export) Size() int64 { return x.size }
 
 // Render is Prepare and WriteTo into memory.

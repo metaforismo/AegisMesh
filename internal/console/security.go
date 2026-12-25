@@ -172,6 +172,9 @@ type caller struct {
 	cookie  bool
 	// expires is the managed key's absolute expiry for bearer callers (zero for config tokens).
 	expires time.Time
+	// release gives back the request slot before the end of the handler, for
+	// answers that are sent at the pace of the client.
+	release func()
 }
 
 func (s *Server) caller(r *http.Request) (caller, bool) {
@@ -290,15 +293,13 @@ func (s *Server) route(spec routeSpec) {
 		}
 		// Long-lived streams have their own 16-slot caps instead of request slots.
 		if group != "stream" && group != "notification-stream" {
-			select {
-			case s.slots <- struct{}{}:
-				defer func() {
-					<-s.slots
-				}()
-			default:
-				fail(w, 503, "unavailable", "console request capacity reached")
+			slot, refused := s.slots.take(credentials.session.Principal.Tenant, credentials.session.Principal.ID)
+			if refused != nil {
+				refused.send(w)
 				return
 			}
+			defer slot.leave()
+			credentials.release = slot.leave
 		}
 		// Routes beyond what a built-in viewer holds write audit records, so
 		// they need a ready audit trail before running.

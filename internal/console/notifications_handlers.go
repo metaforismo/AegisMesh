@@ -429,13 +429,12 @@ func (s *Server) notificationStream(w http.ResponseWriter, r *http.Request, cred
 	if _, valid := query(w, r); !valid {
 		return
 	}
-	select {
-	case s.inboxStreams <- struct{}{}:
-		defer func() { <-s.inboxStreams }()
-	default:
-		fail(w, 503, "unavailable", "16 concurrent notification streams maximum")
+	seat, refused := s.inboxStreams.take(s.tenantID, credentials.session.Principal.ID)
+	if refused != nil {
+		refused.send(w)
 		return
 	}
+	defer seat.leave()
 	feed, cancel, ok := s.inbox.Subscribe()
 	if !ok {
 		fail(w, 503, "unavailable", "notification stream capacity reached")

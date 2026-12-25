@@ -8,9 +8,9 @@ import (
 	"github.com/metaforismo/aegismesh/internal/indicatorexport"
 )
 
-// exportIndicators writes the addresses of one scope as a file. Everything is
-// rendered once to measure it before the first byte is sent, so a refusal is
-// an answer and never half a file.
+// exportIndicators writes the addresses of one scope as a file. It is finished
+// before the first byte is sent, so a refusal is an answer and never half a
+// file.
 func (s *Server) exportIndicators(w http.ResponseWriter, r *http.Request, credentials caller) {
 	values, ok := query(w, r, exportParameters...)
 	if !ok {
@@ -21,18 +21,21 @@ func (s *Server) exportIndicators(w http.ResponseWriter, r *http.Request, creden
 		invalid(w)
 		return
 	}
-	release, ok := s.exportSlot(w)
+	file, ok := s.startDownload(w, r, credentials)
 	if !ok {
 		return
 	}
-	defer release()
+	defer file.close()
 	selected, ok := s.exportScope(w, r)
 	if !ok {
 		return
 	}
-	export, err := indicatorexport.Prepare(selected.addresses(), format, s.instanceID+":"+s.tenantID)
+	export, err := indicatorexport.Open(selected.addresses(), format, s.instanceID+":"+s.tenantID)
+	if err == nil {
+		err = file.make(export.WriteTo)
+	}
 	if err != nil {
-		tooLarge(w, err, "addresses", indicatorexport.MaxBytes)
+		exportFailed(w, err, "addresses", indicatorexport.MaxBytes)
 		return
 	}
 	if s.recordDetail(r, credentials.session.Principal, "export.indicators", exportTarget(values), "ok", selected.detail(format, len(export.Indicators), selected.addressPeriod)) != nil {
@@ -54,7 +57,7 @@ func (s *Server) exportIndicators(w http.ResponseWriter, r *http.Request, creden
 	if format == "stix" {
 		ext = "json"
 	}
-	sendFile(w, export, contentType, "aegismesh-indicators."+ext)
+	file.send(contentType, "aegismesh-indicators."+ext)
 }
 
 func setBoundsHeaders(w http.ResponseWriter, snapshot evidenceindex.Snapshot) {
@@ -63,12 +66,4 @@ func setBoundsHeaders(w http.ResponseWriter, snapshot evidenceindex.Snapshot) {
 	w.Header().Set("X-AegisMesh-Scanned-Events", strconv.Itoa(snapshot.Scanned))
 	w.Header().Set("X-AegisMesh-Scan-Limit", strconv.Itoa(snapshot.Limit))
 	w.Header().Set("X-AegisMesh-Scan-Truncated", strconv.FormatBool(snapshot.Truncated))
-}
-
-func attachment(w http.ResponseWriter, body []byte, contentType, name string) {
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-	w.WriteHeader(200)
-	_, _ = w.Write(body)
 }

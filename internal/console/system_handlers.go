@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -212,6 +213,11 @@ func (s *Server) exportAudit(w http.ResponseWriter, r *http.Request, credentials
 		invalid(w)
 		return
 	}
+	file, ok := s.startDownload(w, r, credentials)
+	if !ok {
+		return
+	}
+	defer file.close()
 	// The disclosure is appended to the exported chain before any byte is sent.
 	if s.recordDetail(r, credentials.session.Principal, "audit.export", "", "ok", "format="+format) != nil {
 		fail(w, 503, "unavailable", "audit trail is unavailable")
@@ -226,27 +232,32 @@ func (s *Server) exportAudit(w http.ResponseWriter, r *http.Request, credentials
 	if format == "csv" {
 		contentType, extension = "text/csv; charset=utf-8", "csv"
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", `attachment; filename="aegismesh-audit-`+s.tenantID+"."+extension+`"`)
+	if err := file.make(func(out io.Writer) (int64, error) { return 0, writeAudit(out, format, records) }); err != nil {
+		exportFailed(w, err, "records", audit.MaxExportRecords)
+		return
+	}
 	w.Header().Set("X-AegisMesh-Export-Records", strconv.Itoa(len(records)))
 	w.Header().Set("X-AegisMesh-Export-Truncated", strconv.FormatBool(more))
-	w.WriteHeader(200)
+	file.send(contentType, "aegismesh-audit-"+s.tenantID+"."+extension)
+}
+
+func writeAudit(w io.Writer, format string, records []audit.Record) error {
 	if format == "jsonl" {
 		// Records are re-encoded canonically, so the exported chain verifies like the stored one.
 		for _, record := range records {
 			line, err := json.Marshal(record)
 			if err != nil {
-				return
+				return err
 			}
 			if _, err = w.Write(append(line, '\n')); err != nil {
-				return
+				return err
 			}
 		}
-		return
+		return nil
 	}
 	writer := csv.NewWriter(w)
 	_ = writer.Write(auditCSVHeader)
-	for i, record := range records {
+	for _, record := range records {
 		row := []string{
 			strconv.FormatUint(record.Seq, 10), record.Time, record.Actor, record.ActorID, record.Role,
 			record.Action, record.Target, record.Outcome, record.Remote, record.Detail, record.Issuer,
@@ -255,12 +266,10 @@ func (s *Server) exportAudit(w http.ResponseWriter, r *http.Request, credentials
 		for j := range row {
 			row[j] = csvCell(row[j])
 		}
-		if writer.Write(row) != nil {
-			return
-		}
-		if i%256 == 255 {
-			writer.Flush()
+		if err := writer.Write(row); err != nil {
+			return err
 		}
 	}
 	writer.Flush()
+	return writer.Error()
 }
