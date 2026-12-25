@@ -14,7 +14,7 @@ import { formatCount, formatDateTime, formatMoment } from '../lib/format.js';
 import { normalizeDigestWindow, digestFigures, groupTechniques, digestLimits, digestMarkdown, digestCoverage } from '../lib/catalogs.js';
 import { capitalize } from '../lib/taxonomy.js';
 import { plural } from '../lib/insight.js';
-import { compareWords, readGroups, groupFacts, visitBrief, visitorEvents, previousVisitorEvents } from '../lib/visit.js';
+import { compareWords, digestGroups, groupFacts, visitBrief, visitorEvents, previousVisitorEvents } from '../lib/visit.js';
 import { coveredWhen, coverageNote, readVisitors, isPartial } from '../lib/coverage.js';
 import { sinceDay, reachesPast, unknownNote, memoryNotes } from '../lib/memory.js';
 import { digestSummary } from '../lib/summary.js';
@@ -130,7 +130,7 @@ export default {
     const rules = Array.isArray(d?.top_rules) ? d.top_rules.filter((r) => typeof r?.rule_id === 'string' && r.rule_id).slice(0, 6) : [];
     const techs = cover.comparable ? groupTechniques(d?.new_techniques) : [];
     const quiet = visitorEvents(d) === 0;
-    const groups = readGroups(d?.visit_groups, d?.visitor_memory);
+    const groups = digestGroups(d);
     const reads = ctx.can?.('evidence.read') ?? true;
     const max = Math.max(1, ...rules.map((r) => Number(r.events) || 0));
 

@@ -8,7 +8,7 @@
 
 import { formatCount, formatMoment } from './format.js';
 import { plural, listJoin } from './insight.js';
-import { groupClause, readGroups, tellingClause, visitorEvents } from './visit.js';
+import { groupClause, digestGroups, tellingClause, visitorEvents } from './visit.js';
 import { readCoverage, coveredWhen, isPartial, readVisitors, localWords, sinceText } from './coverage.js';
 import { severityLabel, isSeverity } from './taxonomy.js';
 import { eventCountOf, summaryOf, isOpeningNote } from './workspace.js';
@@ -41,7 +41,7 @@ export function digestSummary(d, { conclusion = '', cases = [] } = {}) {
   else if (n === 0) out.push(`${head} nobody touched our decoys.`);
   else out.push(`${head} our decoys recorded ${plural(n, 'event')}${isCount(who) && !apart ? ` from ${plural(who, 'address', 'addresses')}${mine ? `, ${mine}` : ''}` : ''}.`);
   if (apart && who) out.push(`${plural(who, 'address', 'addresses')} came ${sinceText(all.period?.from)}${mine ? `, ${mine}` : ''}.`);
-  const groups = (readGroups(d?.visit_groups)?.groups || []).filter((g) => g.adds).slice(0, 3);
+  const groups = (digestGroups(d)?.groups || []).filter((g) => g.adds).slice(0, 3);
   for (const g of groups) out.push(`- ${formatCount(g.whole?.visitors ?? g.visitors)} ${line(groupClause(g.code), 120)}${apart ? ` ${g.whole ? sinceText(all.period?.from) : from}` : ''}.`);
   const open = (Array.isArray(cases) ? cases : []).filter((i) => i?.status === 'open' || i?.status === 'monitoring');
   if (open.length) out.push(`Being looked into: ${open.slice(0, 3).map((i) => `“${line(i.title, 90)}”`).join(', ')}${open.length > 3 ? ` and ${formatCount(open.length - 3)} more` : ''}.`);

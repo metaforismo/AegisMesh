@@ -13,7 +13,7 @@ import { isSeverity, severityLabel } from './taxonomy.js';
 import { formatCount } from './format.js';
 import { DIGEST_WINDOWS, normalizeDigestWindow } from './route.js';
 import { readCoverage, coverageNote, coveredWhen, isPartial, mayCompare, readVisitors, localWords, sinceText } from './coverage.js';
-import { readGroups, visitorEvents, previousVisitorEvents } from './visit.js';
+import { digestGroups, visitorEvents, previousVisitorEvents } from './visit.js';
 import { reachesPast, sinceDay } from './memory.js';
 
 const isCount = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
@@ -304,7 +304,7 @@ export function digestLead(d) {
     else s.push(t('.'));
     out.push(s);
   }
-  const groups = (readGroups(d?.visit_groups)?.groups || []).filter((g) => g.adds && !(isPartial(cover) && all && !g.whole)).slice(0, 3);
+  const groups = (digestGroups(d)?.groups || []).filter((g) => g.adds && !(isPartial(cover) && all && !g.whole)).slice(0, 3);
   if (groups.length) out.push(groups.flatMap((g, i) => [t(i ? (i === groups.length - 1 ? ' and ' : ', ') : 'Of them, '), num(g.whole?.visitors ?? g.visitors), t(` ${g.code.startsWith('rule:') ? `matched ${g.code.slice(5)}` : g.clause}`)]).concat(t('.')));
   const auto = d?.sessions_consistent_with_automation;
   if (isCount(auto) && auto > 0) out.push([num(auto), t(` ${plural(auto, 'visit reads', 'visits read')} as automated (a reading, not a verdict).`)]);
@@ -403,7 +403,7 @@ export function digestMarkdown(d, { asOfText = '', organization = '' } = {}) {
     lines.push(`- New visitors (absent from the window before): ${count(d?.new_sources)}`);
     lines.push(`- Returning visitors: ${count(d?.returning_sources)}`);
   } else lines.push(`- ${digestFigures(d).find((f) => f.key === 'sources')?.label || 'Visitors'}: ${count(readVisitors(d?.visitors)?.total ?? d?.totals?.sources)}`);
-  const who = readGroups(d?.visit_groups, d?.visitor_memory);
+  const who = digestGroups(d);
   if (who?.seen?.known && reachesPast(who.memory, who.period?.since)) lines.push(`- First visit since ${sinceDay(who.memory.since)}: ${count(who.seen.first)}. Here before: ${count(who.seen.before)}`);
   lines.push(`- Visits that read as automated: ${count(d?.sessions_consistent_with_automation)}`);
   lines.push('', '## Most cited rules', '');

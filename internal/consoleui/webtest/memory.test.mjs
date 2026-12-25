@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { doc, ctx, all, one, has, tag, h1, hrefs, settle, assertEvidence, visit, iso, missing, NOW, EVIL } from './screendom.mjs';
 import * as M from '../static/assets/js/lib/memory.js';
 import * as R from '../static/assets/js/lib/route.js';
-import { readGroups, whatChanged } from '../static/assets/js/lib/visit.js';
+import { readGroups, digestGroups, groupFacts, whatChanged } from '../static/assets/js/lib/visit.js';
 
 const { default: sources } = await import('../static/assets/js/screens/sources.js');
 const { default: source } = await import('../static/assets/js/screens/source.js');
@@ -66,6 +66,17 @@ test('groups: the overall split, and what changed counts first visits, not absen
   assert.equal(g.groups[0].seen.before, 1);
   const list = whatChanged({ window: '24h', since: at(1), ov: { sources_seen: { first_time: 54, before: 306, unknown: 0 }, visitor_memory: STATUS }, digest: { new_sources: 200 } });
   assert.match(JSON.stringify(list), /for the first time since/);
+});
+
+test('digest: where the memory begins with the window, nobody is counted as a first visit', () => {
+  const seen = { first_time: 520, before: 11, unknown: 0 };
+  const from = (hours) => new Date(Date.parse(STATUS.complete_since) + hours * 3600e3).toISOString();
+  const digest = (since) => ({ visitor_memory: STATUS, visitors: { total: 1076, period: { since, covers_since: since, complete: true } }, window_coverage: { status: 'partial', since, oldest_readable: at(20) },
+    visit_groups: { visitors: 531, visits: 746, seen, groups: [{ code: 'many_credentials_tried', visitors: 108, visits: 116, new_visitors: 5, examples: [], seen: { first_time: 104, before: 4, unknown: 0 } }] } });
+  const facts = (since) => { const g = digestGroups(digest(since)); return groupFacts(g.groups[0], g); };
+  assert.doesNotMatch(facts(from(1)), /first time/);
+  assert.match(facts(from(48)), /104 for the first time since/);
+  assert.equal(digestGroups({}), null, 'an older server has no groups');
 });
 
 test('window: the one chosen goes along, where the next screen has it', () => {

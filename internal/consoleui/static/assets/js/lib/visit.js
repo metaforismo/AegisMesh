@@ -161,6 +161,10 @@ export function readGroups(raw, memory = null) {
     cases: raw.cases ?? null, whole: readWhole(raw.whole_window), local: readLocal(raw.local), period: readPeriod(raw.window_visitors?.period) };
 }
 
+// The digest keeps what its groups cover beside them, not in them. Without it
+// a first visit would be counted where the memory begins with the window.
+export const digestGroups = (d) => readGroups(d?.visit_groups && { window_visitors: d.visitors, window_coverage: d.window_coverage, ...d.visit_groups }, d?.visitor_memory);
+
 // What stands under a group's count: from when it counts, how many of them
 // can still be opened, and who they were as far as that is known.
 export function groupFacts(g, all, now = Date.now()) {
