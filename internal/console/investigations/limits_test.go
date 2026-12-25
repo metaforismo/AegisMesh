@@ -9,8 +9,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/metaforismo/aegismesh/internal/console/stateio"
 )
 
 func openStore(t *testing.T) (*Store, string) {
@@ -382,85 +380,62 @@ func TestInvestigationCountLimit(t *testing.T) {
 }
 
 func TestEncodedStateByteLimit(t *testing.T) {
-	store, dir := openStore(t)
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	items := map[string]Investigation{
-		"inv_target": {
-			ID:       "inv_target",
-			Title:    "Target",
-			Status:   "open",
-			Priority: "medium",
-		},
-	}
-	for index := range 84 {
-		id := fmt.Sprintf("inv_%d", index)
-		investigation := Investigation{
-			ID:       id,
-			Title:    "Synthetic",
-			Status:   "open",
-			Priority: "medium",
-		}
-		for range MaxNotes {
-			investigation.Notes = append(investigation.Notes, Note{Text: strings.Repeat("a", 4000)})
-		}
-		items[id] = investigation
-	}
-	encoded, err := json.Marshal(items)
+	store, _ := openStore(t)
+	target, err := store.Create(Create{Title: "Target"}, "alice")
 	if err != nil {
 		t.Fatal(err)
 	}
-	excess := len(encoded) - (stateio.MaxStateBytes - 1024)
-	if excess <= 0 {
-		t.Fatal("byte quota fixture too small")
-	}
-	for id, investigation := range items {
-		for index := range investigation.Notes {
-			reduction := min(excess, len(investigation.Notes[index].Text)-1)
-			investigation.Notes[index].Text = investigation.Notes[index].Text[:4000-reduction]
-			excess -= reduction
-			if excess == 0 {
-				break
-			}
-		}
-		items[id] = investigation
-		if excess == 0 {
-			break
-		}
-	}
-	original := writeSnapshot(t, dir, items)
-	if len(original) != stateio.MaxStateBytes-1024 {
-		t.Fatalf("snapshot size = %d", len(original))
-	}
-	store, err = New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if _, err := store.AddNote("inv_target", strings.Repeat("a", 4000), "alice"); !errors.Is(err, ErrLimit) {
+	store.mu.Lock()
+	store.recordBytes = MaxTotalRecordBytes - 1000 // as if other cases used it
+	store.mu.Unlock()
+	if _, err := store.AddNote(target.ID, strings.Repeat("a", 4000), "alice"); !errors.Is(err, ErrLimit) {
 		t.Fatalf("encoded state byte limit: %v", err)
 	}
-	after, err := os.ReadFile(filepath.Join(dir, "investigations.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(after) != string(original) {
-		t.Fatal("over-quota write changed persisted state")
-	}
-	target, err := store.Get("inv_target")
-	if err != nil || len(target.Notes) != 0 {
+	if got, err := store.Get(target.ID); err != nil || len(got.Notes) != 0 {
 		t.Fatal("over-quota write changed in-memory state")
+	}
+	if _, err := store.AddNote(target.ID, "short", "alice"); err != nil {
+		t.Fatalf("a note inside the limit: %v", err)
 	}
 }
 
-func TestFailedAtomicWritePreservesSnapshot(t *testing.T) {
+func TestRecordTotalsFollowChanges(t *testing.T) {
+	store, dir := openStore(t)
+	for i := range 5 {
+		created, err := store.Create(Create{Title: fmt.Sprint("case ", i), EventIDs: eventIDs(i)}, "alice")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.AddNote(created.ID, strings.Repeat("n", 100*i+1), "alice"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	victim := store.List("")[0].ID
+	if _, err := store.Archive(victim, Actor{Name: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Delete(victim, nil); err != nil {
+		t.Fatal(err)
+	}
+	tracked := store.recordBytes
+	store.Close()
+	reopened, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if reopened.recordBytes != tracked || tracked == 0 {
+		t.Fatalf("tracked %d bytes; on disk %d", tracked, reopened.recordBytes)
+	}
+}
+
+func TestFailedAtomicWritePreservesCase(t *testing.T) {
 	store, dir := openStore(t)
 	original, err := store.Create(Create{Title: "Before failure"}, "alice")
 	if err != nil {
 		t.Fatal(err)
 	}
-	temporary := filepath.Join(dir, "investigations.json.tmp")
+	temporary := filepath.Join(dir, casesDir, recordFile(original.ID)+".tmp")
 	if err := os.WriteFile(temporary, []byte("synthetic interrupted write"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +453,7 @@ func TestFailedAtomicWritePreservesSnapshot(t *testing.T) {
 	if reopened, err := New(dir); err == nil {
 		reopened.Close()
 		t.Fatal("stale temporary file did not fail closed")
-	} else if !strings.Contains(err.Error(), "inspect stale temporary state") {
+	} else if !strings.Contains(err.Error(), "inspect stale temporary state") || !strings.Contains(err.Error(), filepath.Base(temporary)) {
 		t.Fatalf("unactionable error: %v", err)
 	}
 	// Simulate operator inspection and recovery of this test-owned temporary file.
@@ -492,7 +467,7 @@ func TestFailedAtomicWritePreservesSnapshot(t *testing.T) {
 	defer reopened.Close()
 	restored, err := reopened.Get(original.ID)
 	if err != nil || !reflect.DeepEqual(restored, original) {
-		t.Fatal("restart did not retain last atomic snapshot")
+		t.Fatal("restart did not retain last atomic state")
 	}
 }
 

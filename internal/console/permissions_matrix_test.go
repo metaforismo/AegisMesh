@@ -99,6 +99,10 @@ var builtinRouteAccess = map[string]string{
 	"GET /api/v1/investigations/assignees":      "analyst",
 	"POST /api/v1/campaigns/{id}/investigation": "analyst",
 	"POST /api/v1/sessions/{id}/investigation":  "analyst",
+	// Round 11 routes (case lifecycle). Deleting destroys evidence copies: admin only.
+	"POST /api/v1/investigations/{id}/archive": "analyst",
+	"POST /api/v1/investigations/{id}/restore": "analyst",
+	"DELETE /api/v1/investigations/{id}":       "admin",
 }
 
 var roleRank = map[string]int{"none": 0, "viewer": 1, "analyst": 2, "admin": 3}

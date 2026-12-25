@@ -142,7 +142,9 @@ with a reason (it stays listed, never "fixed"). An inbox behind a bell in the to
 high-severity findings, planted credentials coming back, agent canaries, new campaigns, posture changes,
 your account and assignments (inside the console only: nothing is sent anywhere). An investigation is
 a workspace with a status, priority, assignee, activity and notes, and can be opened from a campaign or a
-session with its events attached. What each operator sees and can do follows their role's
+session with its events attached. It keeps a verified copy of each attached event, so the case holds up
+when retention removes the original, and says for each event whether a copy exists; cases can be archived,
+restored and deleted. What each operator sees and can do follows their role's
 permissions. Settings shows your profile and permissions, preferences (UTC or local time, default
 window, theme), your sessions and API keys; administrators manage console-managed accounts, built-in
 and custom roles (a permission matrix with a diff before saving), sessions and keys, and read the
@@ -156,7 +158,7 @@ evidence rendered as text only.
 
 **Limits:** it cannot control sensors or change policy, configuration or evidence. It is single-node
 unless the experimental features below are enabled. With evidence encryption on, the console shows only
-evidence observed since process start. Investigations and audit are plaintext. The UI has been checked
+evidence observed since process start. Investigations and audit are plaintext, and investigations then keep no copies of events. The UI has been checked
 in Chromium only. See [configuration](docs/configuration.md#operator-console-optional), the
 [API contract](docs/architecture/console-api.md) and the [design system](docs/design-system.md).
 

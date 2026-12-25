@@ -122,7 +122,7 @@ func TestCustomRoleGrantsExactlyItsPermissions(t *testing.T) {
 		Version int               `json:"version"`
 		Items   []permission.Info `json:"items"`
 	}](t, h.request(t, apiRequest{method: "GET", path: "/api/v1/permissions", token: token}))
-	if permissions.Version != 1 || len(permissions.Items) != 18 || permissions.Items[0].ID != "evidence.read" {
+	if permissions.Version != 2 || len(permissions.Items) != 19 || permissions.Items[0].ID != "evidence.read" {
 		t.Fatalf("catalogue = %+v", permissions)
 	}
 }
@@ -166,7 +166,7 @@ func TestRoleRulesBuiltinInUseAndLastAdmin(t *testing.T) {
 		Limits map[string]int `json:"limits"`
 	}](t, h.request(t, apiRequest{method: "GET", path: "/api/v1/admin/roles", token: "synthetic-admin"}))
 	if len(listed.Items) != 3 || !listed.Items[2].Builtin || listed.Items[2].ID != "admin" || listed.Items[2].Assigned.Config != 1 ||
-		len(listed.Items[2].Permissions) != 18 || listed.Limits["max_roles"] != 32 {
+		len(listed.Items[2].Permissions) != 19 || listed.Limits["max_roles"] != 32 {
 		t.Fatalf("roles = %+v", listed)
 	}
 	requireCode(t, h.request(t, apiRequest{method: "PATCH", path: "/api/v1/admin/roles/admin", token: "synthetic-admin",

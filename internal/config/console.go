@@ -36,6 +36,10 @@ type Console struct {
 	SessionIdleSeconds *int `yaml:"session_idle_seconds" json:"session_idle_seconds"`
 	// IndexMaxEvents bounds retained evidence projections to 1000..500000 entries.
 	IndexMaxEvents int `yaml:"index_max_events" json:"index_max_events"`
+	// CaseEvidenceMaxBytes bounds the evidence copies kept with investigations
+	// per tenant (ADR-0029): 0 selects 256 MiB, -1 never stores copies.
+	// Copies outlive storage.retention for as long as their case exists.
+	CaseEvidenceMaxBytes int64 `yaml:"case_evidence_max_bytes" json:"case_evidence_max_bytes"`
 	// TLSCertFile is the trusted PEM certificate path.
 	TLSCertFile string `yaml:"tls_cert_file" json:"tls_cert_file"`
 	// TLSKeyFile is the trusted PEM private key path.
@@ -62,6 +66,13 @@ type Console struct {
 	// 1h, 24h (default) or 7d.
 	DefaultWindow string `yaml:"default_window" json:"default_window"`
 }
+
+// Bounds of console.case_evidence_max_bytes.
+const (
+	DefaultCaseEvidenceBytes int64 = 256 << 20
+	MinCaseEvidenceBytes     int64 = 1 << 20
+	MaxCaseEvidenceBytes     int64 = 1 << 40
+)
 
 // Settings editing modes.
 const (
@@ -154,6 +165,9 @@ func (c *Console) defaults() {
 
 // applyConsoleDefaults fills the round-6 console fields; WithDefaults uses it too.
 func (c *Console) applyConsoleDefaults() {
+	if c.CaseEvidenceMaxBytes == 0 {
+		c.CaseEvidenceMaxBytes = DefaultCaseEvidenceBytes
+	}
 	if c.SettingsEditing == "" {
 		c.SettingsEditing = SettingsEditingOff
 	}
@@ -198,6 +212,12 @@ func (c *Config) ValidateConsole() error {
 
 	if consoleConfig.IndexMaxEvents < 1000 || consoleConfig.IndexMaxEvents > 500000 {
 		return fail("index_max_events must be within 1000..500000")
+	}
+
+	if limit := consoleConfig.CaseEvidenceMaxBytes; limit != 0 && limit != -1 &&
+		(limit < MinCaseEvidenceBytes || limit > MaxCaseEvidenceBytes) {
+		return fail(fmt.Sprintf("case_evidence_max_bytes must be -1 (keep no copies) or within %d..%d",
+			MinCaseEvidenceBytes, MaxCaseEvidenceBytes))
 	}
 
 	if consoleConfig.SettingsEditing != "" && consoleConfig.SettingsEditing != SettingsEditingOff &&

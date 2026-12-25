@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/console/auth"
+	"github.com/metaforismo/aegismesh/internal/console/investigations"
 	"github.com/metaforismo/aegismesh/internal/console/permission"
+	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
 )
@@ -37,6 +39,50 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, _ caller) {
 	send(w, 200, page)
 }
 
+type foundEvent struct {
+	summary  evidenceindex.Summary
+	envelope event.Envelope
+	findings []evidenceindex.Finding
+	related  []evidenceindex.Summary
+	source   string
+}
+
+// findEvent reads an event from the index or, for a local event that left it,
+// from a copy kept with an investigation of this tenant. Like the index lookup,
+// an unscoped id prefers the local event over a forwarded one with the same id.
+func (s *Server) findEvent(id, node string) (foundEvent, string) {
+	fromIndex := func(node string) (foundEvent, bool) {
+		out := foundEvent{source: "index"}
+		var ok bool
+		out.summary, out.envelope, out.findings, out.related, ok = s.index.GetNode(id, node)
+		return out, ok
+	}
+	if node != "" && node != "local" {
+		if out, ok := fromIndex(node); ok {
+			return out, investigations.StateIndexed
+		}
+		return foundEvent{}, investigations.StateGone
+	}
+	if out, ok := fromIndex("local"); ok {
+		return out, investigations.StateIndexed
+	}
+	envelope, held, ok := s.cases.KeptEvent(id)
+	if ok {
+		out := foundEvent{envelope: envelope, source: "investigation"}
+		var relatedIDs []string
+		out.summary, out.findings, relatedIDs = evidenceindex.Project(envelope)
+		out.related, _ = s.index.LocalSummaries(relatedIDs)
+		return out, investigations.StateKept
+	}
+	if held {
+		return foundEvent{}, investigations.StateAltered
+	}
+	if out, ok := fromIndex(node); ok {
+		return out, investigations.StateIndexed
+	}
+	return foundEvent{}, investigations.StateGone
+}
+
 func (s *Server) eventDetail(w http.ResponseWriter, r *http.Request, credentials caller) {
 	id := r.PathValue("id")
 	if !evidenceindex.ValidID(id) {
@@ -53,11 +99,21 @@ func (s *Server) eventDetail(w http.ResponseWriter, r *http.Request, credentials
 		invalid(w)
 		return
 	}
-	summary, envelope, findings, related, ok := s.index.GetNode(id, node)
-	if !ok {
-		fail(w, 404, "not_found", "event is no longer indexed")
+	found, state := s.findEvent(id, node)
+	switch state {
+	case investigations.StateGone:
+		fail(w, 404, "not_found", "event is neither indexed nor kept with an investigation")
+		return
+	case investigations.StateAltered:
+		// Failed reads of tampered copies are worth a trace of their own.
+		if s.record(r, credentials.session.Principal, "event.read", "local:"+id, "error") != nil {
+			fail(w, 503, "unavailable", "audit trail is unavailable")
+			return
+		}
+		fail(w, 409, "evidence_altered", "the copy kept with an investigation is missing or no longer matches the hash recorded with it")
 		return
 	}
+	summary, envelope, findings, related := found.summary, found.envelope, found.findings, found.related
 
 	verified := envelope.VerifyIntegrity() == nil
 	errText := ""
@@ -65,20 +121,10 @@ func (s *Server) eventDetail(w http.ResponseWriter, r *http.Request, credentials
 		errText = "observation payload hash mismatch"
 	}
 
-	cases := []map[string]string{}
+	cases := []investigations.Link{}
 	// Legacy annotations store bare IDs; remote collisions must not inherit local links.
 	if summary.Node == nil {
-		for _, investigation := range s.cases.List("") {
-			for _, eventID := range investigation.EventIDs {
-				if eventID == id {
-					cases = append(cases, map[string]string{
-						"id":     investigation.ID,
-						"title":  investigation.Title,
-						"status": investigation.Status,
-					})
-				}
-			}
-		}
+		cases = s.cases.Linked(id)
 	}
 
 	integrity := map[string]any{"verified": verified, "algorithm": "sha256", "error": errText}
@@ -93,6 +139,8 @@ func (s *Server) eventDetail(w http.ResponseWriter, r *http.Request, credentials
 		"related":        related,
 		"integrity":      integrity,
 		"investigations": cases,
+		// Where the envelope above was read from: index or investigation.
+		"evidence_source": found.source,
 	}
 	detail["session_id"] = s.analysis().sessionOf(evidenceview.EventKey(summary))
 	if summary.Node != nil {

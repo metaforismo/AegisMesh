@@ -22,11 +22,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ caller) {
 		byNode := s.index.ByNode(overview.Window, now)
 		overview.ByNode = &byNode
 	}
-	for _, investigation := range s.cases.List("") {
-		if investigation.Status != "closed" {
-			overview.OpenInvestigations++
-		}
-	}
+	overview.OpenInvestigations = s.cases.OpenCount()
 
 	send(w, 200, overview)
 }

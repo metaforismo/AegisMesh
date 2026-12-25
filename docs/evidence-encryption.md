@@ -235,6 +235,11 @@ lookup.
 - The data directory remains a single-runtime operational resource; encryption
   does not provide filesystem or host isolation against a privileged local
   attacker.
+- The console stores no copies of events attached to investigations while
+  encryption is enabled: they would be plaintext. It records neither the payload
+  hash nor the severity of such events. A case can therefore lose its evidence
+  through retention, and says so for each event (ADR-0029). Copies made before
+  encryption was enabled stay in plaintext, like older segments.
 - Enabling encryption adds no runtime network destination, model call, webhook,
   extension authority, subprocess, or enforcement path.
 
