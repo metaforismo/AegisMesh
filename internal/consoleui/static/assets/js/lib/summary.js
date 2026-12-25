@@ -11,7 +11,7 @@ import { plural, listJoin } from './insight.js';
 import { groupClause, readGroups, tellingClause, visitorEvents } from './visit.js';
 import { readCoverage, coveredWhen } from './coverage.js';
 import { severityLabel, isSeverity } from './taxonomy.js';
-import { eventCountOf, summaryOf } from './workspace.js';
+import { eventCountOf, summaryOf, isOpeningNote } from './workspace.js';
 
 const UNSAFE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
 const line = (v, max) => Array.from(String(v ?? '').replace(UNSAFE, ' ').replace(/\s+/g, ' ').trim()).slice(0, max).join('');
@@ -79,6 +79,6 @@ export function caseSummary(inv, { conclusion = '', title = inv?.title, status =
 // The newest note a person wrote. The first note of a case opened from a
 // visit or a campaign is the console's own record of how it began.
 export function lastConclusion(inv) {
-  const notes = (Array.isArray(inv?.notes) ? inv.notes : []).filter((x) => typeof x?.text === 'string' && !/^Opened from (session|campaign) /.test(x.text));
+  const notes = (Array.isArray(inv?.notes) ? inv.notes : []).filter((x) => typeof x?.text === 'string' && !isOpeningNote(x.text));
   return notes.length ? own(notes.reduce((a, b) => (Date.parse(b.time) >= Date.parse(a.time) ? b : a)).text) : '';
 }

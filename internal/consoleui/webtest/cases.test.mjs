@@ -108,6 +108,7 @@ test('next steps: only what the record supports', () => {
   const keys = (inv, o) => W.nextSteps(inv, { canWrite: true, meId: 'cfg:ana', ...o }).map((x) => x.key);
   assert.deepEqual(keys({ status: 'open', assignee: null, notes: [] }), ['take', 'note']);
   assert.deepEqual(keys({ status: 'open', assignee: 'x', notes: [{}] }), ['watch']);
+  assert.deepEqual(keys({ status: 'open', assignee: 'x', notes: [{ text: 'Opened from session abc (source x).' }] }), ['note'], 'the server’s own first note is nobody’s finding');
   assert.deepEqual(keys({ status: 'monitoring', assignee: 'x', notes: [{}] }, { fresh: null }), [], 'unknown is not nothing');
   assert.deepEqual(keys({ status: 'monitoring', assignee: 'x', notes: [{}] }, { fresh: 0 }), ['close']);
   assert.deepEqual(keys({ status: 'closed', notes: [] }, { fresh: 3 }), ['reopen']);

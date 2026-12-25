@@ -27,7 +27,7 @@ export function savedText(facts, kind) {
   if (facts.excludedSources) parts.push(`Left out: ${exclusionWords(facts.excludedReasons) || plural(facts.excludedSources, 'address', 'addresses')}.`);
   if (facts.skippedSources) parts.push(`${plural(facts.skippedSources, 'source')} without an IP address ${facts.skippedSources === 1 ? 'was' : 'were'} skipped.`);
   if (facts.caseUnavailable) parts.push(`${plural(facts.caseUnavailable, 'attached event')} could not be read and ${facts.caseUnavailable === 1 ? 'is' : 'are'} missing.`);
-  if (facts.truncated) parts.push(`Read from the newest ${formatCount(facts.scanned)} events, so older visitors may be missing.`);
+  if (facts.truncated) parts.push(`It covers the newest ${formatCount(facts.scanned)} events.`);
   return parts.join(' ');
 }
 

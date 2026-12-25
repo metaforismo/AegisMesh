@@ -201,6 +201,10 @@ export function ledgerText(l) {
   return `${parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`}.`;
 }
 
+// The first note of a case opened from a visit or a campaign is the server's
+// record of how it began, signed with the opener's name. Nobody wrote it.
+export const isOpeningNote = (text) => /^Opened from (session|campaign) /.test(String(text ?? ''));
+
 export const isArchived = (inv) => isTime(inv?.archived_at);
 
 // ---- Assignee -----------------------------------------------------------------
@@ -378,7 +382,7 @@ export function newestPerSource(events) {
 // case's sources sent (null while unknown); the page lists them itself.
 export function nextSteps(inv, { status = inv?.status, assignee = inv?.assignee, fresh = null, canWrite = false, meId = '', rules = [] } = {}) {
   const out = [];
-  const notes = Array.isArray(inv?.notes) ? inv.notes.length : 0;
+  const notes = (Array.isArray(inv?.notes) ? inv.notes : []).filter((x) => !isOpeningNote(x?.text)).length;
   if (status !== 'closed') {
     if (canWrite && meId && 'assignee' in (inv || {}) && !assignee) out.push({ key: 'take' });
     if (canWrite && !notes) out.push({ key: 'note' });

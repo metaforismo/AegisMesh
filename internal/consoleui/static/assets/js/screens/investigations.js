@@ -100,7 +100,7 @@ export default {
     mount(root,
       pageHead({
         title: archive ? (all.length ? plural(all.length, 'archived case') : 'No archived cases') : casesAnswer(all, assignable ? meId : ''),
-        lead: archive ? 'Read-only. Open one to restore it, or to delete it for good.' : filtered && all.length ? `${formatCount(cases.length)} of ${formatCount(all.length)} shown.` : null,
+        lead: archive ? all.length && 'Read-only. Open one to restore it, or to delete it for good.' : filtered && all.length ? `${formatCount(cases.length)} of ${formatCount(all.length)} shown.` : null,
         actions: [create],
         about: [
           ['What a case is', 'Evidence, notes and who is working on it, collected by the people here. AegisMesh never opens or closes one by itself. Every change is audited.'],
