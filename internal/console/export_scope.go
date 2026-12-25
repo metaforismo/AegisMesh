@@ -59,6 +59,8 @@ type selection struct {
 	// evidence is set for an investigation: its events come from kept copies
 	// and the whole index, not from the bounded analysis sample.
 	evidence *investigations.Evidence
+	// asOf is when the scope was read; windows end then.
+	asOf time.Time
 }
 
 func (e selection) addresses() indicatorexport.Input {
@@ -143,8 +145,8 @@ func (s *Server) records(e selection) ([]event.OriginEnvelope, error) {
 func (s *Server) exportScope(w http.ResponseWriter, r *http.Request) (selection, bool) {
 	values := r.URL.Query()
 	analysis := s.analysis()
-	now := time.Now().UTC()
-	out := selection{snapshot: analysis.snapshot, events: []evidenceindex.Summary{}}
+	now := s.now().UTC()
+	out := selection{asOf: now, snapshot: analysis.snapshot, events: []evidenceindex.Summary{}}
 	stats := analysis.snapshot.Index
 	// Without a window a scope is everything retained of one thing.
 	out.eventPeriod, out.addressPeriod = eventPeriod(stats, time.Time{}, now), s.addressPeriod(time.Time{}, now)

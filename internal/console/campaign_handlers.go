@@ -53,7 +53,7 @@ func (s *Server) campaigns(w http.ResponseWriter, r *http.Request, _ caller) {
 		return
 	}
 	set, snapshot := s.campaignSet()
-	list := ListCampaigns(set, snapshot, time.Now())
+	list := ListCampaigns(set, snapshot, s.now())
 	known := s.memory.Campaigns()
 	items := make([]CampaignItem, 0, len(list.Items))
 	for _, campaign := range list.Items {
@@ -69,7 +69,7 @@ func (s *Server) campaigns(w http.ResponseWriter, r *http.Request, _ caller) {
 		Remembered      []visitormemory.Campaign `json:"remembered"`
 		TotalRemembered int                      `json:"total_remembered"`
 		VisitorMemory   visitormemory.Status     `json:"visitor_memory"`
-	}{list, items, remembered[:min(len(remembered), evidenceview.CampaignListLimit)], len(remembered), s.memory.Status(time.Now())})
+	}{list, items, remembered[:min(len(remembered), evidenceview.CampaignListLimit)], len(remembered), s.memory.Status(s.now())})
 }
 
 // onlyRemembered lists the campaigns of the visitor memory that the sample's
@@ -104,7 +104,7 @@ type campaignResponse struct {
 }
 
 func (s *Server) sendCampaign(w http.ResponseWriter, response campaignResponse) {
-	now := time.Now()
+	now := s.now()
 	response.RememberedVisits = s.rememberedVisits(response.ID)
 	response.GeneratedAt, response.VisitorMemory = now.UTC().Format(time.RFC3339Nano), s.memory.Status(now)
 	boundedJSON(w, response)

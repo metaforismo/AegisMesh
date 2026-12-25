@@ -61,7 +61,7 @@ func (s *Server) caseDeletion(w http.ResponseWriter, r *http.Request, credential
 		return
 	}
 	send(w, 200, CaseDeletion{
-		ID: id, AsOf: evidenceview.Stamp(time.Now()), Archived: investigation.Archived(), Notes: len(investigation.Notes), Events: len(investigation.EventIDs),
+		ID: id, AsOf: evidenceview.Stamp(s.now()), Archived: investigation.Archived(), Notes: len(investigation.Notes), Events: len(investigation.EventIDs),
 		KeptEvents: copies.Kept, AlsoElsewhere: copies.Elsewhere, OnlyHere: len(copies.OnlyHere), Unconfirmed: len(copies.Unconfirmed),
 		OnlyHereIDs: copies.OnlyHere, UnconfirmedIDs: copies.Unconfirmed, Note: deletionNote(copies),
 	})

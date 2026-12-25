@@ -81,7 +81,7 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, credentials cal
 		invalid(w)
 		return
 	}
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	filters := scope + "|" + wanted
 	var after *sourceCursor
 	if value := values.Get("cursor"); value != "" {
@@ -189,7 +189,7 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, credentials cal
 		"visitors": visitors,
 		// Open cases by address, or null without investigations.read.
 		"cases":          s.sourceCases(listed, credentials),
-		"visitor_memory": s.memory.Status(time.Now()),
+		"visitor_memory": s.memory.Status(s.now()),
 	})
 }
 
@@ -219,7 +219,7 @@ func (s *Server) source(w http.ResponseWriter, r *http.Request, credentials call
 		return
 	}
 
-	summary, figures := s.index.Source(source, time.Time{}, time.Now().Add(time.Second)), figuresIndex
+	summary, figures := s.index.Source(source, time.Time{}, s.now().Add(time.Second)), figuresIndex
 	memory := s.sourceMemory(source)
 	if summary == nil {
 		if memory == nil {
@@ -232,7 +232,7 @@ func (s *Server) source(w http.ResponseWriter, r *http.Request, credentials call
 	place := visitormemory.Place{Seen: visitormemory.SeenUnknown}
 	if memory != nil {
 		last, _ := time.Parse(time.RFC3339Nano, memory.LastSeen)
-		place = s.memory.PlaceOf(source, last, time.Now())
+		place = s.memory.PlaceOf(source, last, s.now())
 	}
 
 	send(w, 200, map[string]any{
@@ -246,6 +246,6 @@ func (s *Server) source(w http.ResponseWriter, r *http.Request, credentials call
 		"latest_visit":   place,
 		"memory":         memory,
 		"cases":          s.sourceCases([]string{source}, credentials),
-		"visitor_memory": s.memory.Status(time.Now()),
+		"visitor_memory": s.memory.Status(s.now()),
 	})
 }

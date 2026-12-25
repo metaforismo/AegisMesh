@@ -35,7 +35,7 @@ func (s *Server) scopedServer(name string, opts Options, dir string) (*Server, e
 		done: s.done, slots: s.slots, open: s.open, downloads: s.downloads, making: s.making, planning: s.planning, checking: s.checking, pace: s.pace, streams: s.streams, inboxStreams: s.inboxStreams, clients: s.clients,
 		requests: s.requests, failures: s.failures, key: s.key,
 		accounts: s.accounts, overlay: s.overlay, live: s.live, log: s.log, security: s.security, settingSources: s.settingSources, startedAt: s.startedAt,
-		certExpiry: s.certExpiry, now: s.now, assets: s.assets,
+		certExpiry: s.certExpiry, now: s.now, plans: planMemo{now: s.now}, assets: s.assets,
 	}
 	if _, err := rand.Read(view.key[:]); err != nil {
 		return nil, err

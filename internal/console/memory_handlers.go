@@ -30,7 +30,7 @@ func validSeen(value string) bool {
 
 // seenBefore says for each address whether it was seen before a time.
 func (s *Server) seenBefore(sources []string, before time.Time) []string {
-	return s.memory.Seen(sources, before, time.Now())
+	return s.memory.Seen(sources, before, s.now())
 }
 
 func (s *Server) countSeen(sources []string, before time.Time) evidenceview.SeenCounts {

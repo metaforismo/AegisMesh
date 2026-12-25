@@ -64,21 +64,14 @@ func (a answers) disagreements() []string {
 			}
 		}
 	}
-	who := func(v evidenceview.WindowVisitors) evidenceview.WindowVisitors {
-		v.Period.Since, v.Period.Until = "", "" // the clock moved between two requests
-		if v.Period.Complete {
-			v.Period.CoversSince = ""
-		}
-		return v
-	}
-	v := who(a.overview.Visitors)
-	visitors := map[string]any{"visit-groups": who(a.groups.WindowVisitors), "sources": who(*a.sources.Visitors)}
+	v := a.overview.Visitors
+	visitors := map[string]any{"visit-groups": a.groups.WindowVisitors, "sources": *a.sources.Visitors}
 	events := map[string]any{"export/plan": a.plan.Events.Total}
 	atHand := map[string]any{"visit-groups": a.groups.Visitors, "sources": a.sources.Total}
 	since := map[string]any{"visit-groups": a.groups.WindowCoverage.OldestReadable, "sources": a.sources.Coverage.OldestReadable, "sessions": a.sessions.WindowCoverage.OldestReadable}
 	local := map[string]any{"visit-groups": a.groups.Local}
 	if a.digest != nil {
-		visitors["digest"] = who(a.digest.Visitors)
+		visitors["digest"] = a.digest.Visitors
 		events["digest"] = a.digest.Totals.Events
 		atHand["digest"], atHand["digest visit_groups"] = a.digest.Totals.Sources, a.digest.VisitGroups.Visitors
 		since["digest"] = a.digest.WindowCoverage.OldestReadable
@@ -111,21 +104,14 @@ func (a answers) disagreements() []string {
 
 // TestOneQuestionOneAnswer asks every endpoint the same questions for the
 // same period. An operator read 11,555 events in one place and 7,118 in another,
-// 122 critical addresses and 78, and trusted neither.
+// 122 critical addresses and 78, and trusted neither. The clock stands still, so
+// that nothing leaves a window between two of the requests.
 func TestOneQuestionOneAnswer(t *testing.T) {
 	remembering, seed := rememberingServer(t)
 	for name, s := range map[string]*Server{"with memory": remembering, "without": largeServer(t)} {
 		for window, length := range map[string]time.Duration{"1h": time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour} {
 			t.Run(name+"/"+window, func(t *testing.T) {
 				a := ask(t, s, window)
-				// An event leaves the window every few seconds, perhaps between two
-				// of the requests; that is not a disagreement.
-				for range 4 {
-					if len(a.disagreements()) == 0 {
-						break
-					}
-					a = ask(t, s, window)
-				}
 				for _, problem := range a.disagreements() {
 					t.Error(problem)
 				}
@@ -137,14 +123,14 @@ func TestOneQuestionOneAnswer(t *testing.T) {
 				} else if v.Period.Complete || v.Period.Note == "" || v.Period.CoversSince == "" {
 					t.Errorf("incomplete without saying so: %+v", v.Period)
 				}
-				truth := evidenceindex.Sources(seed.all, time.Now().Add(-length), time.Now())
+				truth := evidenceindex.Sources(seed.all, largeAt().Add(-length), largeAt())
 				critical := 0
 				for _, source := range truth {
 					if source.MaxSeverity == "critical" {
 						critical++
 					}
 				}
-				if name == "with memory" && (v.Total < len(truth) || v.Total > len(truth)+3 || v.BySeverity["critical"] < critical || v.BySeverity["critical"] > critical+3) {
+				if name == "with memory" && (v.Total != len(truth) || v.BySeverity["critical"] != critical) {
 					t.Errorf("%d addresses, %d critical; the stored history has %d and %d", v.Total, v.BySeverity["critical"], len(truth), critical)
 				}
 				t.Logf("visitors %d (%d critical, %d only remembered, %d local), complete %t; at hand: %d events (%d critical) of %d visitors in %d visits since %s",
@@ -166,7 +152,7 @@ func TestOneQuestionOneAnswer(t *testing.T) {
 					} else if window == "7d" && plan.Addresses.Period.Complete {
 						t.Errorf("%s: a complete file for figures that are not", g.Code)
 					}
-					if off := plan.Addresses.SourceKeys - want; off > 1 || off < -1 {
+					if plan.Addresses.SourceKeys != want {
 						t.Errorf("%s: %d visitors, %d addresses in a file", g.Code, want, plan.Addresses.SourceKeys)
 					}
 				}
@@ -191,7 +177,8 @@ func smallServer(t *testing.T, sources ...string) *Server {
 		}
 		index.Add(e)
 	}
-	return consoleWith(t, index, nil, nil)
+	now := time.Now()
+	return consoleWith(t, index, nil, func(o *Options) { o.Now = func() time.Time { return now } })
 }
 
 // TestLocalContactsAreNamed: contacts from this machine were counted among the

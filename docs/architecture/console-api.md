@@ -1905,7 +1905,9 @@ include remembered addresses. A file has at most 16,384 events and 64 MiB; above
 ```
 
 It takes about 1 s for 24 hours and 1.5 s for 7 days on this history, and is
-remembered for a moment. `tool_signals` are conclusions of AegisMesh in the file.
+remembered for a moment. `as_of` is when the evidence was counted, and the end of a window:
+a plan made or remembered a little earlier can hold events that have left the window since.
+`tool_signals` are conclusions of AegisMesh in the file.
 
 ### Limits of requests and downloads
 

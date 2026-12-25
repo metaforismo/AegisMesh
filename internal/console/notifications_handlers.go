@@ -416,7 +416,7 @@ func (s *Server) withVisitor(view notifications.View) notifications.View {
 	if view.Source == "" || err != nil {
 		return view
 	}
-	now := time.Now()
+	now := s.now()
 	place, status := s.memory.PlaceOf(view.Source, at, now), s.memory.Status(now)
 	first, _ := time.Parse(time.RFC3339Nano, place.FirstSeen)
 	since, _ := time.Parse(time.RFC3339Nano, status.CompleteSince)

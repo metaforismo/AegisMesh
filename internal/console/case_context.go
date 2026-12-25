@@ -72,7 +72,7 @@ func (s *Server) caseVisit(investigation investigations.Investigation, evidence 
 	if !s.grants(credentials.session.Principal).has(permission.EvidenceRead) {
 		return nil
 	}
-	now := time.Now()
+	now := s.now()
 	sessions := s.analysis().Sessions()
 	live := func(session *evidenceview.Session) *CaseVisit {
 		brief := session.Brief()
