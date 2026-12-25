@@ -612,8 +612,7 @@ severity, reading, rule and group filters are bound the same way.
 ```
 
 Durations/gaps are numeric milliseconds and can be fractional. `max_severity`
-is empty if no detection severity is mapped (correlation signals have no catalog
-severity). Sensors and kinds are unique/sorted and independently capped at 64,
+is the highest severity of its rules, correlation signals included, and empty if none matched. Sensors and kinds are unique/sorted and independently capped at 64,
 with `sensors_truncated`; rule IDs and framework references are unique/sorted
 catalog values. Classifications count retained envelopes, including signals.
 
@@ -701,7 +700,7 @@ visit, so all sources and not only the 20 the campaign lists; source scope inclu
 investigation scope covers every attached local event that is kept with the
 case or still indexed, not only the sample; window scope selects individual events.
 
-Downloads use fixed filenames (`aegismesh-indicators.json|csv|txt`),
+Downloads use filenames built from fixed words ([Third part](#files-that-say-what-they-hold)),
 `Content-Disposition: attachment`, and the existing no-store/security headers.
 No input selects a filesystem path. All downloads add:
 `X-AegisMesh-Index-History`, `X-AegisMesh-Index-Events`,
@@ -734,7 +733,7 @@ claimed; tests check required properties, patterns, UUIDs and resolved reference
 
 CSV columns: `indicator,type,first_seen,last_seen,event_count,confidence,
 interpretation,skipped_non_ip_sources,skipped_non_ip_events,
-excluded_non_global_addresses,excluded_non_global_events,excluded_reasons`. Only IPs populate
+excluded_non_global_addresses,excluded_non_global_events,excluded_reasons,seen_times_cover`. Only IPs populate
 the indicator column. TXT has one canonical IP per line after a **PROPOSED
 blocklist for operator review; never applied by AegisMesh** comment header.
 
@@ -785,10 +784,8 @@ Export events accepts **exactly one** of `session`, `source`, `investigation`,
 can extend beyond the selected window; investigations resolve attached local
 IDs only. Selection is over the newest 16,384 events; native lookups are origin-qualified,
 and missing references fail closed.
-Output is capped at 64 MiB and audited as `export.events` before bytes. Fixed
-attachment names are `aegismesh-events-cef.log`,
-`aegismesh-events-syslog-rfc5424.log`, `aegismesh-events-otlp-json.json`,
-`aegismesh-events-ecs.ndjson`. Content types are text/plain, application/json
+Output is capped at 64 MiB and audited as `export.events` before bytes. Attachment
+names are [built from fixed words](#files-that-say-what-they-hold). Content types are text/plain, application/json
 (OTLP), application/x-ndjson (ECS). Bounds headers match indicator downloads.
 There is no disk path parameter. **OTLP is format only; AegisMesh does not ship
 an OTLP exporter.** [Format/escaping/severity contract](../siem-export.md).
@@ -796,10 +793,9 @@ an OTLP exporter.** [Format/escaping/severity contract](../siem-export.md).
 The digest captures one `as_of` and compares `[as_of-window,as_of)` with the
 immediately preceding equal window. Both totals count classifications, sources
 and active sensors. Source novelty and technique novelty are relative to the
-preceding sample, not first-ever observations. Automation session counts reuse
-retained source sessions and their eight-non-signal minimum; a session counts
-once if any event overlaps the current window and its full sampled context is
-consistent with automation. No client identity is inferred. Honeytoken/agent
+preceding sample, not first-ever observations. `readings` counts the
+visits of the window by reading, as `/sessions?reading=` lists them, and
+`sessions_consistent_with_automation` is those read as `likely_automated`. No client identity is inferred. Honeytoken/agent
 hits count events with HT-001/AGT-001, once per rule per event. Top rules are the
 ten largest event counts with stable ID ties and static catalog title/severity.
 New techniques are unique `{framework,id,name}` references absent from the
@@ -1024,11 +1020,11 @@ seen evicted; no tokens are kept).
 | GET | `/api/v1/me/sessions` | viewer | `{"items":[Session]}` of the caller's principal |
 | DELETE | `/api/v1/me/sessions/{handle}` | viewer | 204; another principal's or unknown handle → 404; the current one also clears the cookie |
 | GET/POST | `/api/v1/me/keys` | viewer | managed accounts only (else 403): `{"items":[Key]}` / 201 `{"key":Key,"token":"amk_…"}` |
-| DELETE | `/api/v1/me/keys/{key_id}` | viewer | 204 (idempotent for an already revoked key) |
+| DELETE | `/api/v1/me/keys/{key_id}` | viewer | 200 `{"account_id","key_id","active_keys_left":0}` (idempotent for an already revoked key) |
 | GET/POST | `/api/v1/admin/accounts` | admin† | `{"items":[Account],"limits":{…}}` / 201 `Account` |
 | GET/PATCH | `/api/v1/admin/accounts/{id}` | admin† | `Account` + `keys`, `sessions` / `Account`; config or OIDC → 409 `not_managed` |
 | POST | `/api/v1/admin/accounts/{id}/keys` | admin† | 201 `{"key":Key,"token":"amk_…"}`; disabled account → 409 `conflict` |
-| DELETE | `/api/v1/admin/accounts/{id}/keys/{key_id}` | admin† | 204 |
+| DELETE | `/api/v1/admin/accounts/{id}/keys/{key_id}` | admin† | 200, as for `/me/keys/{key_id}` |
 | GET | `/api/v1/admin/sessions` | admin† | `{"items":[Session]}` for every principal and tenant |
 | DELETE | `/api/v1/admin/sessions/{handle}` | admin† | 204 |
 | GET | `/api/v1/admin/settings` | admin† | `Settings` |
@@ -1904,7 +1900,7 @@ include remembered addresses. A file has at most 16,384 events and 64 MiB; above
  "limits": {"events_per_file": 16384, "bytes_per_file": 67108864, "at_once": 3}}
 ```
 
-It takes about 1 s for 24 hours and 1.5 s for 7 days on this history, and is
+It takes less than 1 s, also for 7 days on this history, and is
 remembered for a moment. `as_of` is when the evidence was counted, and the end of a window:
 a plan made or remembered a little earlier can hold events that have left the window since.
 `tool_signals` are conclusions of AegisMesh in the file.
@@ -2072,3 +2068,66 @@ of that address in the case.
 ```json
 {"cases": {"192.0.2.157": [{"id": "inv_QMFJcdo3xlnINKwyUpvCjEyRc8cdTd39oRTrBtCQEBI", "title": "Synthetic case", "status": "open", "events": 16}]}}
 ```
+
+## Third part: files and figures for other people's tools (ADR-0033)
+
+### One severity per rule
+
+Every correlation rule has a severity in the catalogue, and every view, notice and file
+uses it: COR-001 `high`, COR-003 and COR-007 `medium`, COR-008 `critical`, COR-002,
+COR-004, COR-005 and COR-006 `low`. `/rules` has it for all rules. `by_severity` in
+`/overview` includes signals; `signals_by_severity` is that part of it.
+
+### Files that say what they hold
+
+With filters, `/export/plan`, `/export/events` and `/export/indicators` take
+`include=visits` (default: only the visits that match) or `include=visitors` (every event
+in the window of the addresses that had such a visit). Without filters it is 400. The
+`scope` text names which, and the plan has `include` and a `name` for every file:
+`aegismesh-events-last-24h-group-planted-credential-returned-visits-ecs.ndjson`,
+`aegismesh-addresses-last-7d.txt`. Names consist of fixed words, the window, and the ids of
+the catalogue; a visit, case, campaign or address is only `one-visit`, `one-case`,
+`one-campaign` or `one-address`. `Content-Disposition` has the same name.
+
+`addresses.only_remembered` (header `X-AegisMesh-Indicators-Only-Remembered`) counts
+addresses with no event left to open, as the screens do; `partly_remembered` those with
+only some left; `from_memory` all whose figures were taken from the visitor memory. First and last seen in an address file are those
+of the selection: the CSV column `seen_times_cover` is `the_selection_only`, and STIX and
+TXT say it in words.
+
+### Visits of several clients, and steps of a campaign
+
+A session has `client_changes`, how often the kind of client changed between two of its
+interactions that named one. `actor.mixed` is then true, and `actor.summary` says that reading and pace
+mix them. `GET /sessions/{id}` has `parts`, at most 8 with `parts_truncated`: a run of
+interactions of one kind of client, with its own `cadence`, and a `reading` from 8 interactions on,
+else null. `gap_before_ms` is the pause before it. A client is what
+the visitor calls itself, so a change does not prove a second person, and a visit is
+not divided.
+
+`contained_campaigns` lists up to 8 campaigns whose defining steps the visit made, in the
+same order with nothing in between, although it is no member: `{id, steps, source_count,
+first_seen}`. Members of a campaign begin with its steps; `campaign_id` keeps that meaning.
+
+### Events and signals
+
+`visitor_events` and `tool_signals` stand beside `event_count` in the summary of a case, in the list of cases, in `visit`
+of a case and in what a deletion destroys. Reports and the first note say "40 events and 5
+signals of AegisMesh". In a remembered visit both are null.
+
+### Keys, addresses that never came, notices and the audit trail
+
+- `DELETE` of a key answers 200 with `active_keys_left`. Before the click, `active_keys`
+  is in `/admin/accounts/{id}` and `/me/keys`. `expires_in_days` takes 1 up to the limit
+  of the settings.
+- `GET /sources/{source}` answers 404 with `not_seen_since` beside `error`: the address did
+  not come after that time, because the visitor memory has everyone since then. It is null
+  without a memory, and for a key that is not an address in its usual spelling.
+- A `posture_attention` notice has `check_status`, what the check says when the notice is
+  read. Unless that is `attention`, the summary begins with "This has passed:".
+- `investigation.update` names the changed fields: `fields=status,priority status=closed
+  status_was=open priority=high priority_was=medium`; of a title only `fields=title`.
+  A change that changes nothing is `fields=none`.
+- `session.login_failed` has a `reason`: `unknown_token`, `key_revoked`, `key_expired`,
+  `account_disabled`, `no_tenant` or `too_many_attempts`, with the id of the key as target
+  and `account=`. The caller gets the same 401 for all but the last.

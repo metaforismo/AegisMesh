@@ -19,7 +19,9 @@ is made. Sort order is timestamp, authenticated origin, then event ID.
 
 The analyst console route `/api/v1/export/events` uses exactly one of `session`,
 `source`, `investigation`, `campaign`, `window`, plus `format`; scoping matches indicator
-exports; a window also takes the filters of the visit list. It covers every event
+exports; a window also takes the filters of the visit list, and with them
+`include=visits` (only the visits that match, the default) or `include=visitors` (every
+event of those visitors in the window). It covers every event
 in the index, resolves origin-qualified native envelopes with no related-event
 traversal, and fails if any selected reference was evicted meanwhile. A file has
 at most 16,384 events and 64 MiB. Where the index does not reach the start of a
@@ -27,7 +29,7 @@ window, the file says so: in its headers (`X-AegisMesh-Complete: false`,
 `X-AegisMesh-Covers-Since`) and inside, in a form each format allows.
 `GET /api/v1/export/plan` says beforehand what fits and how large it is.
 No URI chooses a disk path. Successful downloads are audited before
-bytes, use fixed allowlisted filenames and carry no-store/bounds headers.
+bytes, use filenames built from fixed words and carry no-store/bounds headers.
 
 CEF is newline-delimited CEF:0, mapped to the ArcSight extension dictionary
 (Common Event Format, version 25) so a SIEM can match it to firewall logs:
@@ -72,7 +74,8 @@ into CEF/syslog/OTLP. ECS preserves native redacted evidence.
 | critical | 10 | 2 (critical) | 21 (FATAL) |
 
 Severity describes the observation's catalog metadata, not a confirmed incident.
-Correlation signals without detection severity use the none/info mapping.
+A correlation signal has the severity of its rule in the catalogue (`aegismesh rules
+list`): COR-008 is critical, so CEF 10. Before ADR-0033 signals were exported as none.
 OTLP uses INFO for both low and none/info; `severityText` retains the catalog
 label. No field establishes SIEM incident severity.
 

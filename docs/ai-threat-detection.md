@@ -295,6 +295,11 @@ Assessment rule, first match wins:
 `inconclusive`. A reading therefore never contradicts a stronger observation of
 the same visit: `likely_human` cannot appear where COR-005 or COR-007 fired.
 
+A visit in which the kind of client changed has `mixed: true`: the reading and the pace
+mix what may be two programs or two people behind one address. The rules above are
+applied to it as to any other visit. Its detail lists the parts, each with its own pace,
+and with a reading from 8 interactions on. The client is what the visitor calls itself.
+
 Until December 2026 one human-like signal was enough and COR-007 was not
 considered. Readings of the two seeded histories by the kind of visitor that was
 generated (newest 8,192-event sample, before → after):
@@ -362,6 +367,10 @@ fingerprint exists, different per tenant. Each session belongs to at most one
 campaign (`campaign_id`, otherwise `null`). Bounds: newest 4096 sessions of
 the newest-16,384-event sample, 100 campaigns per list, 20 sources and 50
 session references per campaign, 32 steps.
+
+A visit that made the defining steps of a campaign later than at its beginning is no
+member. `contained_campaigns` says so, for up to 8 campaigns: the steps must follow each
+other in the same order with nothing in between.
 
 Campaigns older than the sample are remembered by their ID, times and counts, not
 by their steps; see [visitor memory](architecture/console-api.md#visitor-memory-adr-0031).
