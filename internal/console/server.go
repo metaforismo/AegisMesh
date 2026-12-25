@@ -157,6 +157,7 @@ type Server struct {
 	downloads       *shares   // files being sent
 	making          *workshop // files being made
 	planning        *workshop // export plans being computed
+	checking        *workshop // searches for other copies of evidence
 	pace            pace
 	plans           planMemo
 	streams         *shares
@@ -218,6 +219,7 @@ func New(opts Options) (_ *Server, err error) {
 		downloads:      newDownloads(),
 		making:         newWorkshop("downloads", downloadsMaking),
 		planning:       newWorkshop("export plans", plansMaking),
+		checking:       newWorkshop("deletion checks", 1),
 		pace:           downloadPace,
 		streams:        newStreamShares("event streams", opts.Config.Tenants),
 		inboxStreams:   newStreamShares("notification streams", opts.Config.Tenants),

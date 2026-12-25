@@ -102,6 +102,7 @@ func (s *Server) routeTable() []routeSpec {
 		{pattern: "GET /api/v1/investigations/assignees", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).assignees},
 		{pattern: "GET /api/v1/investigations/{id}", perm: permission.InvestigationsRead, group: "investigations", handle: (*Server).getCase},
 		{pattern: "PATCH /api/v1/investigations/{id}", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).patchCase},
+		{pattern: "GET /api/v1/investigations/{id}/deletion", perm: permission.InvestigationsDelete, group: "investigations", handle: (*Server).caseDeletion},
 		{pattern: "DELETE /api/v1/investigations/{id}", perm: permission.InvestigationsDelete, group: "investigations", handle: (*Server).deleteCase},
 		{pattern: "POST /api/v1/investigations/{id}/archive", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).archiveCase},
 		{pattern: "POST /api/v1/investigations/{id}/restore", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).archiveCase},

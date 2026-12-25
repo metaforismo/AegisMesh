@@ -256,11 +256,6 @@ func copyID(line []byte) string {
 // it can hold an event whose segment retention has already deleted, and forgets
 // it at the next eviction or restart.
 func (s *Store) elsewhere(id, eventID, hash string, at time.Time) bool {
-	same := func(candidate event.Envelope) bool {
-		line, ok := encodeCopy(candidate)
-		digest := sha256.Sum256(line)
-		return ok && hex.EncodeToString(digest[:]) == hash
-	}
 	for _, other := range s.snapshot() {
 		if other.item.ID == id {
 			continue
@@ -275,7 +270,14 @@ func (s *Store) elsewhere(id, eventID, hash string, at time.Time) bool {
 		return false
 	}
 	found, ok := s.stored(eventID, at)
-	return ok && same(found)
+	return ok && sameRecord(found, hash)
+}
+
+// sameRecord reports that an envelope, as it would be stored, has this hash.
+func sameRecord(candidate event.Envelope, hash string) bool {
+	line, ok := encodeCopy(candidate)
+	digest := sha256.Sum256(line)
+	return ok && hex.EncodeToString(digest[:]) == hash
 }
 
 // encodeCopy returns the exact line to store, after checking that it reads back

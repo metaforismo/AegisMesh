@@ -407,9 +407,13 @@ var errAudit = errors.New("audit trail is unavailable")
 func (s *Server) deleteCase(w http.ResponseWriter, r *http.Request, credentials caller) {
 	id := r.PathValue("id")
 	detail := ""
+	// An archived case is read-only, so this is what will be deleted.
+	investigation, evidence, err := s.cases.Detail(id, false)
+	if err != nil {
+		evidence = investigations.Evidence{} // Delete says what is wrong
+	}
 	released, err := s.cases.Delete(id, func(released investigations.Released) error {
-		detail = fmt.Sprintf("events=%d kept_events=%d kept_bytes=%d notes=%d",
-			released.Events, released.KeptEvents, released.KeptBytes, released.Notes)
+		detail = deletedCase(released, investigation, summarizeCase(evidence))
 		if s.recordDetail(r, credentials.session.Principal, "investigation.delete", id, "ok", detail) != nil {
 			return errAudit
 		}

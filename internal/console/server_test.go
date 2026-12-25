@@ -200,7 +200,8 @@ func TestEveryRouteAuthorization(t *testing.T) {
 		"POST /api/v1/investigations/{id}/archive": {role: "analyst", status: 200},
 		"POST /api/v1/investigations/{id}/restore": {role: "analyst", status: 200},
 		// Not archived at this point of the table.
-		"DELETE /api/v1/investigations/{id}": {role: "admin", status: 409},
+		"DELETE /api/v1/investigations/{id}":       {role: "admin", status: 409},
+		"GET /api/v1/investigations/{id}/deletion": {role: "admin", status: 200},
 		"POST /api/v1/investigations/{id}/notes": {
 			role:   "analyst",
 			body:   `{"text":"Synthetic note"}`,
