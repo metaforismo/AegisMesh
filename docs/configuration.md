@@ -475,7 +475,8 @@ roles are `viewer`, `analyst`, `admin`. Only a 64-hex SHA-256 digest is stored i
 configuration; names and digests must both be unique. `viewer` reads evidence,
 `analyst` also writes investigations, and `admin` also reads/verifies audit.
 There is no built-in/default password. Tokens do not expire automatically;
-rotate configuration and restart to replace/revoke them. Sessions expire and are
+rotate configuration and restart to replace/revoke them. A managed key that somebody makes for
+their own account ends no later than the key they signed in with, whatever `key_max_days` allows. Sessions expire and are
 lost on restart. They are bounded to 1024 per tenant (32768 globally), with oldest-expiring eviction.
 
 `session_idle_seconds` ends a browser session after that many seconds without an

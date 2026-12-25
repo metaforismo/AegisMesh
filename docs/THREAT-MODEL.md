@@ -508,6 +508,10 @@ allow. Mitigations by threat:
   no administrator who can sign in; OIDC admins are not counted. A compromised
   admin can mint keys for any role up to admin: that is the admin's authority,
   recorded in the local audit chain.
+- **Extending one's own access.** A key made for the own account ends no later than
+  the credential in use, by any route (ADR-0032). Residual: this is no boundary against
+  a holder of `accounts.manage`, who can create another account or have a colleague
+  make the key. Revoking a key does not revoke keys made with it.
 - **Information disclosure.** Responses, logs and audit records never contain
   tokens or digests; key listings show a 4-character prefix only (24 of 256
   bits). Session listings show an HMAC handle, a fixed client family and the
@@ -605,9 +609,9 @@ adds no egress and no outbound credential. Mitigations by threat:
   claimed observation times. Repeats of one kind + rule + source within 10
   minutes fold into one item. New evidence-derived items are limited per
   tenant to 20 per observation minute and 60 per wall-clock minute; the excess
-  folds into one overflow item per kind per 10 wall minutes whose count states
-  how many were folded, so a flood is visible but bounded, and observations
-  stay in the event list. Each pass derives at most the newest 8,192 appends;
+  folds into one overflow item per rule per 10 wall minutes, which counts the
+  events in the period it names, so a flood is visible but bounded, and observations
+  stay in the event list. Each pass derives at most the newest 16,384 appends;
   the ring keeps 2,000 items, so a sustained flood ages older items out of the
   inbox (not out of evidence). Account and assignment items are not rate
   limited: they come from authenticated, audited console actions. Residual: a
@@ -699,3 +703,16 @@ A summary per address now outlives the index, the sample and possibly the eviden
 | Attacker text reaches the file or the console through it | Addresses must parse, sensor ids match their grammar, rules come from the catalog, steps are a digest | The digest confirms a guess of a visit's first steps, like the campaign ids it equals |
 | Tampered file | Strict decoding with closed vocabularies and limits, fuzzed; parts must match the manifest's hashes; nothing in it selects a path or an action | A same-UID local writer who changes parts and manifest together is not detected. The memory is a derived aid, not evidence |
 | Cross-tenant or cross-permission reads | One memory per tenant, bound to its name; `evidence.read` for anything that names an address or campaign; tested with roles holding one permission each | Counts are visible with `analysis.read`, `settings.read` and `system.read` |
+
+## Figures, files and shared limits (ADR-0032)
+
+| Threat | Mitigation | Residual |
+|---|---|---|
+| An incomplete address or event file is taken for a complete one | The plan, the headers and the file itself say what is missing and since when it is complete; every view of a window uses one figure | A tool that ignores the headers and the comment lines does not notice. Event files reach only as far back as the index |
+| An address file blocks this machine or the own network | Loopback, private and reserved addresses are left out and counted | The operator's own public addresses are not known |
+| Attacker text acts in a spreadsheet or SIEM | Formula characters are neutralised in CSV, separators escaped in CEF, RFC 5424 and JSON; tests with hostile text in every format | None of the files was loaded into a commercial SIEM |
+| Slow readers of large files keep others from exporting | Files are made first and sent without a shared place; seats and kept bytes per tenant and per principal; time limits by size; ended at shutdown | One tenant can use its own share up. Up to 144 MiB of compressed files in memory |
+| Slow readers or slow bodies take all request slots, also without sign-in | Slots cover only the work; open requests and waiting answers have shares per tenant, per principal and for requests without sign-in | Many addresses can still use up the 32 places without a sign-in, so signing in can be refused; people already signed in are not affected |
+| A role learns through a figure what it may not read | Counts without examples or addresses for `analysis.read`; case marks are null without `investigations.read`, the visit of a case without `evidence.read`; tested with roles holding one permission each | Counts are visible |
+| Personal data or secrets stay in the audit trail for ever | The record of a deleted case has neither title nor address | It names the visit id, which leads to the address while that is known |
+| "Another copy exists" is said and is wrong | Only an identical, verified record read at that moment counts; anything not searched is `unconfirmed` | Retention can remove the other copy between the answer and the deletion |

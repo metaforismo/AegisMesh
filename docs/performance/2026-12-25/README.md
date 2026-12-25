@@ -37,6 +37,9 @@ insertion under ties, reversal, repeated gaps and eviction.
 
 ## What the 8,192-event sample leaves out
 
+*State before ADR-0032. The sample now has up to 16,384 events, on this history all
+13,321 of the index, and visitor figures are completed from the visitor memory.*
+
 Sessions, campaigns and actor readings use the newest 8,192 events. A one-off
 measurement (not committed) compared them with a computation over everything the
 large demo seed stores: 57,464 events, 51 MiB, seven days. Three runs agreed on
