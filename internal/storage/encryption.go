@@ -19,8 +19,23 @@ const (
 	encryptedSegmentExt     = ".jsonl.age"
 	encryptedSegmentMagic   = "aegismesh.ageframes/v3\n"
 	encryptedSegmentV2Magic = "aegismesh.ageframes/v2\n"
-	encryptedFooterReserve  = 1024
 	frameLengthBytes        = 4
+
+	// A writer keeps this much of each segment free for its seal. A post-quantum
+	// age header alone is 1627 bytes, so those segments need the larger reserve;
+	// X25519 segments keep the original one and rotate exactly where they did.
+	encryptedFooterReserve   = 1024
+	postQuantumFooterReserve = 2048
+	// Readers cannot know the key kind of a structural scan, so they bound
+	// completion records by the larger reserve.
+	maxCompletionBytes = postQuantumFooterReserve - 2*frameLengthBytes
+
+	// age header sizes with one recipient, and the payload nonce and per-chunk tag.
+	x25519HeaderBytes      = 168
+	postQuantumHeaderBytes = 1627
+	ageNonceBytes          = 16
+	ageTagBytes            = 16
+	ageChunkBytes          = 64 << 10
 
 	// Age-driven sealing bounds segment lifetime without rotating on every runtime flush.
 	// Measured from the first event; empty segments do not age out.
@@ -53,7 +68,8 @@ type EncryptionOptions struct {
 }
 
 type segmentEncryptor struct {
-	recipient *age.X25519Recipient
+	recipient age.Recipient
+	reserve   int
 }
 
 func newSegmentEncryptor(options *EncryptionOptions) (*segmentEncryptor, error) {
@@ -64,7 +80,33 @@ func newSegmentEncryptor(options *EncryptionOptions) (*segmentEncryptor, error) 
 	if err != nil {
 		return nil, fmt.Errorf("%w: encryption recipient: %v", errStore, err)
 	}
-	return &segmentEncryptor{recipient: recipient}, nil
+	reserve := encryptedFooterReserve
+	if agekey.IsPostQuantum(recipient) {
+		reserve = postQuantumFooterReserve
+	}
+	return &segmentEncryptor{recipient: recipient, reserve: reserve}, nil
+}
+
+// LargestEvent returns the largest encoded event a fresh segment can hold under
+// opts, so an ingestion boundary can refuse an event that would never fit.
+func LargestEvent(opts Options) int64 {
+	size := opts.MaxFileBytes
+	if size == 0 {
+		size = defaultMaxFileBytes
+	}
+	if opts.Encryption == nil {
+		return size - 1 // newline
+	}
+	header, reserve := int64(x25519HeaderBytes), int64(encryptedFooterReserve)
+	if agekey.IsPostQuantumKey(opts.Encryption.Recipient) {
+		header, reserve = postQuantumHeaderBytes, postQuantumFooterReserve
+	}
+	payload := size - reserve - int64(len(encryptedSegmentMagic)) - frameLengthBytes - header - ageNonceBytes
+	if payload <= ageTagBytes {
+		return 0
+	}
+	chunks := (payload + ageChunkBytes + ageTagBytes - 1) / (ageChunkBytes + ageTagBytes)
+	return payload - chunks*ageTagBytes
 }
 
 func (e *segmentEncryptor) frame(plaintext []byte) ([]byte, error) {

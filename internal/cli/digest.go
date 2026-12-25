@@ -44,7 +44,7 @@ func (c *digestCmd) Run(ctx context.Context, args []string) error {
 	fs.Var(&format, "format", "md or json")
 	fs.Var(&dir, "data-dir", "local evidence directory")
 	fs.Var(&state, "investigations-dir", "operator-selected investigation snapshot directory")
-	fs.Var(&identities, "identity", "native age/X25519 identity file (repeatable)")
+	fs.Var(&identities, "identity", "native age identity file (repeatable)")
 	fs.Var(&sealed, "require-sealed", "require final segment seals")
 	if err := parseIdentityFlags(fs, args); err != nil {
 		return Usagef("%v", err)

@@ -139,6 +139,8 @@ type Facts struct {
 	FleetForwarding       bool
 	FleetHubCAPinned      bool
 	EncryptionAtRest      bool
+	// ClassicEvidenceKey is true when the encryption recipient is an X25519 key.
+	ClassicEvidenceKey bool
 	// ManagedKnown is true when the console account store was read (never offline);
 	// ManagedAdmins then counts managed admins that can sign in to the local tenant.
 	ManagedKnown  bool
@@ -652,8 +654,14 @@ func checkBreakGlass(f *Facts, _ Evidence) Check {
 
 func checkEncryption(f *Facts, _ Evidence) Check {
 	c := Check{ID: "POS-018", Area: AreaEvidence, Title: "Evidence encryption at rest", Doc: docEncryption}
-	if f.EncryptionAtRest {
-		c.Status, c.Detail = StatusOK, "Evidence segments are encrypted to an age/X25519 recipient."
+	switch {
+	case f.EncryptionAtRest && f.ClassicEvidenceKey:
+		c.Status = StatusInfo
+		c.Detail = "New evidence is encrypted to a classic age X25519 key. age 1.4.0 calls these keys legacy: files encrypted to them now could become decryptable in the future."
+		c.Recommendation = "Generate a key with age-keygen 1.4.0 or later, set its age1pq1... public key as storage.encryption.recipient and restart. Keep the old identity: segments already written are not re-encrypted."
+		return c
+	case f.EncryptionAtRest:
+		c.Status, c.Detail = StatusOK, "New evidence is encrypted to an age post-quantum key. Segments written under an earlier key keep that key; this review does not look for them."
 		return c
 	}
 	c.Status = StatusInfo

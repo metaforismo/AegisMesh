@@ -142,7 +142,7 @@ not suitable as a verified evidence set. Encrypted framing/authentication failur
 terminal, including with `--verify=false`. The destination may not resolve to
 a source evidence segment or supplied private identity file, including through a symlink or hard link. Encrypted
 segments require at least one matching `--identity FILE`; repeat the flag during
-key rotation. Identity files are native X25519 only, bounded and owner-only. See
+key rotation. Identity files hold one native age key, post-quantum or X25519, and are bounded and owner-only. See
 [evidence-encryption.md](evidence-encryption.md).
 
 Encrypted v3 reads return only the last authenticated checkpoint/seal prefix.

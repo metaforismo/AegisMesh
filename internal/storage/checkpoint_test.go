@@ -16,6 +16,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/metaforismo/aegismesh/internal/event"
+	"github.com/metaforismo/aegismesh/internal/testutil/agetest"
 )
 
 type checkpointFixture struct {
@@ -27,11 +28,12 @@ type checkpointFixture struct {
 
 func newCheckpointFixture(t testing.TB) checkpointFixture {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
-	enc, err := newSegmentEncryptor(&EncryptionOptions{Recipient: id.Recipient().String()})
+	return checkpointFixtureFor(t, agetest.Classic(t))
+}
+
+func checkpointFixtureFor(t testing.TB, key agetest.Key) checkpointFixture {
+	t.Helper()
+	enc, err := newSegmentEncryptor(&EncryptionOptions{Recipient: key.Recipient})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +53,7 @@ func newCheckpointFixture(t testing.TB) checkpointFixture {
 		return joinRecords(prefix, frame(plain))
 	}
 	return checkpointFixture{
-		ids: identitySet{values: []age.Identity{id}}, header: []byte(encryptedSegmentMagic), a: a, b: b,
+		ids: identitySet{values: []age.Identity{key.Identity}}, header: []byte(encryptedSegmentMagic), a: a, b: b,
 		cp:     control(checkpointMarker, completionPlaintext(checkpointKind, 1, d1[:])),
 		cp2:    control(checkpointMarker, completionPlaintext(checkpointKind, 2, d2[:])),
 		seal:   control(sealMarker, completionPlaintext(sealKind, 2, d2[:])),
@@ -71,7 +73,12 @@ func (f checkpointFixture) badControl(t *testing.T, kind byte, count uint64, dig
 }
 
 func TestCheckpointRecordSequences(t *testing.T) {
-	f := newCheckpointFixture(t)
+	for _, key := range agetest.Both(t) {
+		t.Run(key.Kind, func(t *testing.T) { testCheckpointRecordSequences(t, checkpointFixtureFor(t, key)) })
+	}
+}
+
+func testCheckpointRecordSequences(t *testing.T, f checkpointFixture) {
 	d1 := sha256.Sum256(f.a)
 	badDigest := append([]byte(nil), d1[:]...)
 	badDigest[0] ^= 1
@@ -132,11 +139,23 @@ func TestCheckpointRecordSequences(t *testing.T) {
 }
 
 func TestCheckpointCrashEveryByte(t *testing.T) {
-	f := newCheckpointFixture(t)
+	for _, key := range agetest.Both(t) {
+		// Post-quantum records are seven times longer; a prime stride still cuts
+		// inside every field without decrypting tens of thousands of prefixes.
+		stride := map[string]int{"x25519": 1, "post-quantum": 13}[key.Kind]
+		t.Run(key.Kind, func(t *testing.T) { testCheckpointCrash(t, checkpointFixtureFor(t, key), stride) })
+	}
+}
+
+func testCheckpointCrash(t *testing.T, f checkpointFixture, stride int) {
 	raw := joinRecords(f.header, f.a, f.cp, f.b, f.cp2, f.seal)
 	cpEnd := len(f.header) + len(f.a) + len(f.cp)
 	cp2End := cpEnd + len(f.b) + len(f.cp2)
-	for cut := 0; cut <= len(raw); cut++ {
+	cuts := []int{cpEnd - 1, cpEnd, cpEnd + 1, cp2End - 1, cp2End, cp2End + 1, len(raw) - 1, len(raw)}
+	for cut := 0; cut < len(raw); cut += stride {
+		cuts = append(cuts, cut)
+	}
+	for _, cut := range cuts {
 		seen := 0
 		err := readEncryptedFrames(bytes.NewReader(raw[:cut]), int64(cut), "crash.jsonl.age", f.ids,
 			func([]byte) error { seen++; return nil })

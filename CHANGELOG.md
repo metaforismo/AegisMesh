@@ -21,6 +21,15 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
   high-risk permission `investigations.delete`, which only `admin` has by
   default; the permission catalogue is now version 2. Both are written to the
   audit trail before anything is removed.
+- Evidence encryption accepts age's post-quantum keys (`age1pq1...`), which
+  `age-keygen` makes by default since age 1.4.0 and AegisMesh refused until now.
+  X25519 configurations and existing evidence work unchanged; readers take both
+  kinds of `--identity` together, so a directory written under an old and a new
+  key stays readable. Existing segments are not re-encrypted. Post-quantum
+  records are larger (1663 bytes added to each event instead of 204) and need
+  `storage.max_file_bytes` of at least 8192. See docs/evidence-encryption.md and
+  the ADR-0016 amendment.
+
 - Hardening round 9 (ADR-0028): a loopback stress harness (`make stress`,
   build tag `stress`, not part of `make test`, records numbers only);
   per-source and global connection caps on every sensor
@@ -184,6 +193,9 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
   `missing_events` those that cannot be read at all; they no longer add up to the
   attached events (the new `kept_events`, `indexed_only_events`, `gone_events` and
   `altered_events` do).
+- `filippo.io/age` v1.3.2 → v1.4.0; no new module.
+- POS-018 and `doctor` report evidence encrypted to a classic X25519 key as
+  information, with what to do, instead of `ok`.
 - Console and site redesigned (round 10; see docs/design-system.md). One
   drawing, a visit as a track across the decoys, on the Field (the renamed
   Overview), campaigns, sessions and table rows. A green and off-white
@@ -228,6 +240,10 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
   its whole list under the write lock.
 - One observation over 64 KiB no longer prevents a session or investigation report;
   it is left out of the recommendations and counted.
+- Fleet hub: a forwarded event that could not fit a segment, once encryption
+  overhead is counted, is refused as invalid. It used to fail its whole batch
+  as `unavailable`, which the node then retried. It takes a small
+  `storage.max_file_bytes` to reach this.
 - Console: the Sources and Campaigns titles give the server's totals, not the
   number of rows returned.
 - Console: the Field and the Digest no longer compare with an earlier window

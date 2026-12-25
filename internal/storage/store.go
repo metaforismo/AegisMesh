@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/metaforismo/aegismesh/internal/agekey"
 	"github.com/metaforismo/aegismesh/internal/event"
 )
 
@@ -102,6 +103,9 @@ func New(opts Options) (*Store, error) {
 	encryptor, err := newSegmentEncryptor(opts.Encryption)
 	if err != nil {
 		return nil, err
+	}
+	if encryptor != nil && agekey.IsPostQuantum(encryptor.recipient) && opts.MaxFileBytes < agekey.MinPostQuantumFileBytes {
+		return nil, fmt.Errorf("%w: max_file_bytes must be >= %d with a post-quantum recipient", errStore, agekey.MinPostQuantumFileBytes)
 	}
 	now := opts.now
 	if now == nil {
@@ -219,11 +223,11 @@ func (s *Store) completeLocked(kind byte) error {
 		return err
 	}
 	recordSize := frameLengthBytes + len(frame)
-	if recordSize > encryptedFooterReserve {
+	if recordSize > s.encryptor.reserve {
 		return fmt.Errorf("%w: encrypted completion exceeds reserved space", errStore)
 	}
 	// Preserve seal space even when flushes, rather than events, fill a segment.
-	if kind == checkpointKind && s.size+int64(recordSize)+encryptedFooterReserve > s.opts.MaxFileBytes {
+	if kind == checkpointKind && s.size+int64(recordSize+s.encryptor.reserve) > s.opts.MaxFileBytes {
 		return s.sealLocked()
 	}
 	record := make([]byte, frameLengthBytes, recordSize)
@@ -385,7 +389,7 @@ func (s *Store) AppendEncoded(plaintext []byte) error {
 	}
 	// Reject frames that cannot fit even a fresh segment before sealing/rotating
 	// anything. Rejected traffic must not force tiny segments or empty successors.
-	if s.encryptor != nil && int64(len(encryptedSegmentMagic)+len(record)+encryptedFooterReserve) > s.opts.MaxFileBytes {
+	if s.encryptor != nil && int64(len(encryptedSegmentMagic)+len(record)+s.encryptor.reserve) > s.opts.MaxFileBytes {
 		return fmt.Errorf("%w: encoded event (%d bytes on disk) exceeds segment size %d; "+
 			"raise storage.max_file_bytes or lower max_event_bytes", errStore, len(record), s.opts.MaxFileBytes)
 	}
@@ -396,7 +400,7 @@ func (s *Store) AppendEncoded(plaintext []byte) error {
 	}
 	reserve := int64(0)
 	if s.encryptor != nil {
-		reserve = encryptedFooterReserve
+		reserve = int64(s.encryptor.reserve)
 	}
 	if s.size+int64(len(record))+reserve > s.opts.MaxFileBytes && s.segmentEvents == 0 {
 		return fmt.Errorf("%w: encoded event (%d bytes on disk) exceeds segment size %d; "+

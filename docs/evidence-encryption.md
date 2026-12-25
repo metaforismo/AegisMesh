@@ -1,6 +1,7 @@
 # Evidence-at-rest encryption
 
-AegisMesh can encrypt newly written evidence segments with native age/X25519.
+AegisMesh can encrypt newly written evidence segments to one native age public
+key: a post-quantum key (`age1pq1...`) or a classic X25519 key (`age1...`).
 The feature is opt-in. Omitting `storage.encryption` preserves the existing
 plaintext `.jsonl` format for data directories that have never required
 encryption.
@@ -15,7 +16,14 @@ writer signatures or chain-of-custody proofs.
 
 ## Write configuration
 
-Only a public age X25519 recipient belongs in runtime configuration:
+Create a key with a current [age](https://github.com/FiloSottile/age) and back
+up the private file. Since age 1.4.0, `age-keygen` makes post-quantum keys:
+
+```bash
+age-keygen -o current.agekey      # prints the public key, age1pq1...
+```
+
+Only the public key belongs in runtime configuration:
 
 ```yaml
 storage:
@@ -23,16 +31,35 @@ storage:
   max_event_bytes: 262144
   encryption:
     enabled: true
-    recipient: age1example...
+    recipient: age1pq1example...   # the whole key, about 1960 characters
   retention:
     max_events: 100000
     max_age_days: 30
 ```
 
-AegisMesh accepts exactly the native `age1...` X25519 recipient form. It does
-not accept passphrases, SSH recipients, age plugins, KMS identifiers, commands,
-or remote key services. An invalid recipient fails runtime construction before
-listeners become ready.
+AegisMesh accepts exactly one native recipient, `age1pq1...` or X25519
+`age1...`. It does not accept passphrases, SSH recipients, age plugins
+(including tagged `age1tag1...` and `age1tagpq1...` keys), several recipients,
+KMS identifiers, commands, or remote key services. An invalid recipient fails
+runtime construction before listeners become ready, with an error that names the
+accepted forms and does not repeat the value. A post-quantum recipient needs
+`storage.max_file_bytes` of at least 8192; X25519 keeps the minimum of 4096.
+
+## Which key to use
+
+Use a post-quantum key for new deployments, and plan to change an X25519 one.
+age's position, from its 1.4.0 release notes, is that files encrypted with
+X25519 keys "could become retroactively decryptable in the future", so evidence
+copied today may be readable later. age documents its post-quantum recipient
+(ML-KEM-768 combined with X25519) as the answer to that. AegisMesh adds no
+cryptography and makes no claim beyond age's.
+
+- An existing X25519 configuration keeps working and nothing is rewritten.
+  `doctor` and posture check POS-018 report it as information.
+- Changing the key protects segments written from then on. See
+  [Rotation and mixed history](#rotation-and-mixed-history) for the old ones.
+- age says that future versions will refuse to encrypt to X25519 keys. AegisMesh
+  pins its age version, but an X25519 recipient should be treated as temporary.
 
 When encryption is enabled, segments use `.jsonl.age` and a bounded AegisMesh
 frame format. Each frame contains one complete standard age ciphertext for one
@@ -57,15 +84,43 @@ The checkpoint/seal ciphertext decrypts to exactly **42 bytes**: `u8 version=3`,
 of the ordered event records (`length || ciphertext`) since the segment header.
 Headers and control records are excluded from that digest. The plaintext kind
 must match the visible marker. Event lengths are bounded before allocation;
-control ciphertexts must be 1..1016 bytes, with marker and length fitting the
-1 KiB completion reserve. Unknown container versions, wrong layouts/kinds,
+control ciphertexts must be 1..2040 bytes. A writer keeps space for its seal,
+marker and length included: 1 KiB with an X25519 recipient, 2 KiB with a
+post-quantum one. Unknown container versions, wrong layouts/kinds,
 count/digest mismatches, record reordering and bytes after a seal fail closed.
 
-With the pinned native age/X25519 implementation, a control ciphertext is 242
-bytes: 42 plaintext plus 200 age envelope bytes. Including marker and length,
-each checkpoint or seal is **250 bytes**, verified by `TestCheckpointOverhead`.
-One checkpoint per five-second runtime flush under continuous traffic adds
-50 bytes/second, about 4.12 MiB/day, without adding segment files. Checkpoints
+### Size and time by key kind
+
+A post-quantum header is larger, and every event is its own age file. Sizes are
+fixed by the format and checked by `TestPostQuantumRecordSizes`:
+
+| | X25519 | Post-quantum |
+|---|---|---|
+| Added to each event | 204 bytes | 1663 bytes |
+| Each checkpoint or seal | 250 bytes | 1709 bytes |
+| Checkpoints under continuous traffic, one per 5 s | 4.12 MiB/day | 28.2 MiB/day |
+| Sealed segment of 200 synthetic events (about 640 bytes each) | 168,676 bytes | 461,935 bytes |
+| Such events in a full 16 MiB segment | about 19,900 | about 7,280 |
+
+(Events above 64 KiB add 16 bytes per further 64 KiB with either key.) So small
+events take about 2.7 times the disk space. Check `storage.retention.max_bytes`
+and free space before changing the key. A fleet hub keeps at most 16 MiB per
+node, so it holds correspondingly fewer events.
+
+Time, best of six runs of 400 iterations on an Apple M3 shared with other work
+(1-minute load about 20; medians varied by up to a factor of two or more, so
+read these as "no slower to write", not as a speed-up):
+
+| | X25519, age 1.3.2 | X25519, age 1.4.0 | Post-quantum, age 1.4.0 |
+|---|---|---|---|
+| Append one event | 0.28 ms | 0.29 ms | 0.23 ms |
+| Append and checkpoint | 0.35 ms | 0.56 ms | 0.40 ms |
+| Append, seal and open the next segment | 0.73 ms | 0.73 ms | 0.62 ms |
+| Read and verify the 200-event segment | not measured | 38 ms | 47 ms |
+
+Reproduce with `go test ./internal/storage -run '^$' -bench Storage`.
+
+Checkpoints add no segment files. They
 count toward `max_file_bytes`; a flush seals instead when another checkpoint
 would consume the reserved seal space. No checkpoint is written unless at least
 one event arrived since the previous checkpoint.
@@ -168,9 +223,10 @@ Private identities are supplied only at local read time:
 
 `inspect list`, `inspect show`, `inspect export`, and `recommend` accept up to
 eight repeated `--identity FILE` values for key rotation. Each file must be a
-small owner-only regular file and contain exactly one native X25519 identity.
+small owner-only regular file and contain exactly one native age identity, post-quantum
+or X25519; `age-keygen` output can be used as it is.
 Stable symlinks to an owner-only regular secret file are allowed; FIFOs, device
-files, duplicate hard-link aliases, non-X25519 identities, and oversized files
+files, duplicate hard-link aliases, plugin and SSH identities, and oversized files
 are rejected. Private key material is never accepted inline or included in
 errors or logs.
 
@@ -185,7 +241,7 @@ separately.
 
 Key rotation is explicit:
 
-1. Generate and back up a new X25519 identity using an age-compatible tool.
+1. Generate and back up a new identity with a current `age-keygen`.
 2. Replace the configured public recipient and restart AegisMesh. Restart always
    creates a new segment; it never appends to an old encrypted stream.
 3. Keep both the old and new private identity files available to read mixed
@@ -193,6 +249,31 @@ Key rotation is explicit:
 4. Remove an old identity only after every segment encrypted to it has expired
    or has been deliberately handled under the operator's retention/archive
    process.
+
+The same steps move a node or hub from X25519 to post-quantum. Each segment is
+encrypted to exactly one key and is never rewritten, so the directory then holds
+both kinds. Reads must be given an identity for every segment they meet, in any
+order and up to eight; when one is missing the command fails with "did not match
+any supplied identity" and the segment's name, and produces no partial output.
+AegisMesh cannot tell which key a segment needs, only that none supplied fits.
+
+Old segments keep only the protection of their old key until they expire. To
+keep that evidence for longer, export it and encrypt the export to the new key,
+then remove the plaintext copy:
+
+```bash
+./bin/aegismesh inspect export --data-dir ./data --require-sealed \
+  --identity /secure/previous.agekey --identity /secure/current.agekey \
+  --out evidence.ndjson
+age -r age1pq1... -o evidence.ndjson.age evidence.ndjson
+```
+
+This does not help with copies someone may already have taken: age advises
+assuming that their contents could be exposed in the future.
+
+An AegisMesh build older than this change refuses an `age1pq1...` recipient at
+start and cannot read post-quantum segments. Before going back to one, export
+what you need; its retention skips those segments when counting events.
 
 AegisMesh does not rewrite old plaintext or old-key segments during rotation.
 Count and age retention operate across plaintext and encrypted segments and
@@ -228,8 +309,10 @@ lookup.
 - `storage.max_event_bytes` defaults to 256 KiB and cannot exceed the shared
   1 MiB stored-envelope read limit.
 - Ciphertext frames have an additional 128 KiB bounded overhead allowance;
-  malformed length prefixes are rejected before allocation. A 1 KiB seal
-  reserve counts against `max_file_bytes` in encrypted mode.
+  malformed length prefixes are rejected before allocation. The seal reserve
+  (1 KiB, or 2 KiB with a post-quantum key) counts against `max_file_bytes`.
+- A fleet hub refuses, as invalid, a forwarded event that could not fit a
+  segment once this overhead is counted.
 - Evidence and identity segment paths are checked against symlink/special-file
   substitution and hard-link aliasing at the local read boundary.
 - The data directory remains a single-runtime operational resource; encryption

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metaforismo/aegismesh/internal/agekey"
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/console/accounts"
 	"github.com/metaforismo/aegismesh/internal/console/auth"
@@ -51,6 +52,7 @@ func PostureFacts(cfg *config.Config) posture.Facts {
 		FleetForwarding:     cfg.Fleet.Agent.Enabled && cfg.Fleet.Agent.ForwardEvidence.Enabled,
 		FleetHubCAPinned:    cfg.Fleet.Agent.HubCAFile != "",
 		EncryptionAtRest:    cfg.Storage.Encryption != nil && cfg.Storage.Encryption.Enabled,
+		ClassicEvidenceKey:  cfg.Storage.Encryption != nil && cfg.Storage.Encryption.Enabled && !agekey.IsPostQuantumKey(cfg.Storage.Encryption.Recipient),
 		SettingsEditing:     cfg.Console.WithDefaults().SettingsEditing,
 	}
 	for _, operator := range cfg.Console.Operators {

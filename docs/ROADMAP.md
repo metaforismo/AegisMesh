@@ -121,6 +121,10 @@ none is implemented.
     `TestEvidenceByteQuotaIsolationAndRetention` (`internal/fleet/hub`) hold on a
     slow host: they failed under `-race` on a heavily loaded machine
     (see [verification.md](verification.md), 2026-12-22).
+14. Post-quantum evidence keys, what is left (ADR-0016 amendment): decide how to
+    retire X25519 recipients before an age release refuses them; let `doctor`
+    say which retained segments still use an X25519 key (their age headers show
+    it without any private key).
 
 ## Later product direction — not shipped commitments
 

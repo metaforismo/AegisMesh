@@ -60,7 +60,7 @@ func (c *recommendCmd) Run(_ context.Context, args []string) error {
 	fs.Var(&classification, "classification", "filter by evidence class")
 	fs.Var(&requireSealed, "require-sealed", "reject segments without a final seal")
 	fs.Var(&jsonOut, "json", "emit machine-readable JSON output")
-	fs.Var(&identities, "identity", "native age/X25519 identity file (repeatable)")
+	fs.Var(&identities, "identity", "native age identity file (repeatable)")
 
 	if err := parseIdentityFlags(fs, args); err != nil {
 		return Usagef("%v", err)

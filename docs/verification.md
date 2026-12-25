@@ -42,6 +42,24 @@ tested: limits per case and in total, altered and missing copies, tenant and
 permission boundaries, audit before removal, concurrent detaches, interrupted
 migration and deletion, and refusal of newer schemas.
 
+## 2026-12-25 — post-quantum evidence keys, age 1.4.0 (local branch `feat/post-quantum-evidence`)
+
+ADR-0016 amendment. macOS, Apple M3, Go 1.27.5, on a host shared with other
+agents (1-minute load 12 to 30). Sizes and timings are in
+[evidence-encryption.md](evidence-encryption.md#size-and-time-by-key-kind).
+
+| Check | Result |
+|---|---|
+| Before the change: `TestBothNativeKeyKindsAreAccepted` with a post-quantum key | **FAIL** as expected ("recipient must be one age X25519 public key") |
+| `gofmt -l .`, `make lint` | **PASS**; golangci-lint not installed: **BLOCKED**, vet+fmt fallback ran |
+| `make test` (`go test -race ./...`) | **FAIL**: 56 packages passed; `TestAgentQueueRecoveryOverflowAndGaps` in `internal/fleet/hub` failed (hub transport unavailable), the known issue below |
+| `go test -race -count=1 -timeout 45m ./internal/fleet/hub` afterwards, alone | **PASS** (23s) |
+| `make vuln`, `make secrets-scan`, `make license-check` (18 modules), `make supply-chain-check` | **PASS** |
+| Evidence written by a build of `master` with age 1.3.2, read by this branch with `--require-sealed` | **PASS** |
+| A node run with a key made by `age-keygen` 1.4.0 in that same directory; `inspect list` with both identities | **PASS**: 7 events; with one identity, exit 1 naming the segment |
+| Key material in that node's log | none found |
+| Hosted CI, Linux | **NOT RUN**: not pushed |
+
 ## 2026-12-22 — console and landing redesign, round 10 (local branch `feat/redesign-r10-all`)
 
 New design language, navigation, screens and landing page; see

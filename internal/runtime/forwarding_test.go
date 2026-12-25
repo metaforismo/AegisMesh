@@ -11,27 +11,27 @@ import (
 	"testing"
 	"time"
 
-	"filippo.io/age"
-
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/storage"
+	"github.com/metaforismo/aegismesh/internal/testutil/agetest"
 )
 
 func TestRuntimeForwardedEvidenceEncryptionAndConsole(t *testing.T) {
-	for _, mode := range []string{"plaintext", "encrypted-hub", "encrypted-agent", "hub-disabled", "agent-disabled"} {
+	for _, mode := range []string{"plaintext", "encrypted-hub", "post-quantum-hub", "encrypted-agent", "hub-disabled", "agent-disabled"} {
 		t.Run(mode, func(t *testing.T) {
-			identity, err := age.GenerateX25519Identity()
-			if err != nil {
-				t.Fatal(err)
+			key := agetest.Classic(t)
+			if mode == "post-quantum-hub" {
+				key = agetest.PostQuantum(t)
 			}
+			encryptedHub := mode == "encrypted-hub" || mode == "post-quantum-hub"
 			hubConfig := consoleConfig(t)
 			hubConfig.Fleet.Hub.Enabled = true
 			hubConfig.Fleet.Hub.Listen = "127.0.0.1:0"
 			hubConfig.Fleet.Hub.AcceptEvidence.Enabled = mode != "hub-disabled"
-			if mode == "encrypted-hub" {
-				hubConfig.Storage.Encryption = &config.StorageEncryption{Enabled: true, Recipient: identity.Recipient().String()}
+			if encryptedHub {
+				hubConfig.Storage.Encryption = &config.StorageEncryption{Enabled: true, Recipient: key.Recipient}
 			}
 			hubSystem, base := consoleSystem(t, hubConfig)
 			agents := []*System{}
@@ -48,7 +48,7 @@ func TestRuntimeForwardedEvidenceEncryptionAndConsole(t *testing.T) {
 				cfg.Fleet.Agent.EnrollmentTokenEnv = "AEGISMESH_FORWARD_TEST_TOKEN"
 				t.Setenv(cfg.Fleet.Agent.EnrollmentTokenEnv, token.Token)
 				if mode == "encrypted-agent" {
-					cfg.Storage.Encryption = &config.StorageEncryption{Enabled: true, Recipient: identity.Recipient().String()}
+					cfg.Storage.Encryption = &config.StorageEncryption{Enabled: true, Recipient: key.Recipient}
 				}
 				system, err := Build(cfg, quietLogger())
 				if err != nil {
@@ -116,12 +116,8 @@ func TestRuntimeForwardedEvidenceEncryptionAndConsole(t *testing.T) {
 				}
 				dir := filepath.Join(hubConfig.FleetStateDir(false), "tenants", "default", "evidence", id)
 				opts := storage.ReaderOptions{}
-				if mode == "encrypted-hub" {
-					keyPath := filepath.Join(t.TempDir(), "read.agekey")
-					if err := os.WriteFile(keyPath, []byte(identity.String()+"\n"), 0600); err != nil {
-						t.Fatal(err)
-					}
-					opts.IdentityFiles = []string{keyPath}
+				if encryptedHub {
+					opts.IdentityFiles = []string{key.File(t)}
 					files, _ := os.ReadDir(dir)
 					encrypted := false
 					for _, file := range files {

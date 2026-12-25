@@ -1,4 +1,5 @@
-// Package agekey owns the narrow age/X25519 key boundary used by AegisMesh.
+// Package agekey owns the narrow boundary for native age keys used by AegisMesh:
+// post-quantum (ML-KEM-768 with X25519) and X25519, and nothing else.
 package agekey
 
 import (
@@ -15,26 +16,59 @@ import (
 )
 
 const (
-	MaxRecipientBytes      = 128
-	MaxIdentityFiles       = 8
-	MaxIdentityFileBytes   = 4 << 10
-	MaxEncryptedEventBytes = event.MaxStoredEnvelopeBytes
-	MaxEncryptedFrameBytes = MaxEncryptedEventBytes + (128 << 10)
+	// MaxRecipientBytes holds one post-quantum public key (1959 characters).
+	MaxRecipientBytes = 2048
+	// MinPostQuantumFileBytes leaves room for useful events beside the larger headers.
+	MinPostQuantumFileBytes = 8192
+	MaxIdentityFiles        = 8
+	MaxIdentityFileBytes    = 4 << 10
+	MaxEncryptedEventBytes  = event.MaxStoredEnvelopeBytes
+	MaxEncryptedFrameBytes  = MaxEncryptedEventBytes + (128 << 10)
+
+	// The prefixes are matched exactly, so plugin and tagged forms such as
+	// age1yubikey1... and age1tagpq1... never reach the post-quantum parser.
+	postQuantumRecipientPrefix = "age1pq1"
+	postQuantumIdentityPrefix  = "AGE-SECRET-KEY-PQ-1"
+
+	recipientForms = "one native age public key: age1pq1... (post-quantum) or age1... (X25519)"
+	identityForms  = "one native age private key, post-quantum or X25519"
 )
 
-// ParseRecipient accepts only the native age X25519 public-key format.
-func ParseRecipient(value string) (*age.X25519Recipient, error) {
+// ParseRecipient accepts exactly one native age public key, post-quantum or
+// X25519. Errors name the accepted forms and never repeat the value, which may
+// be a private key pasted by mistake.
+func ParseRecipient(value string) (age.Recipient, error) {
 	if value == "" || strings.TrimSpace(value) != value {
-		return nil, errors.New("recipient must be a non-empty age X25519 public key without surrounding whitespace")
+		return nil, errors.New("recipient must not be empty or padded; it must be " + recipientForms)
 	}
 	if len(value) > MaxRecipientBytes || strings.ContainsAny(value, ",\r\n") {
-		return nil, errors.New("recipient must be one age X25519 public key")
+		return nil, errors.New("recipient must be " + recipientForms)
 	}
-	recipient, err := age.ParseX25519Recipient(value)
+	var recipient age.Recipient
+	var err error
+	if strings.HasPrefix(value, postQuantumRecipientPrefix) {
+		recipient, err = age.ParseHybridRecipient(value)
+	} else {
+		// Deprecated upstream for new files; existing configurations depend on it.
+		recipient, err = age.ParseX25519Recipient(value)
+	}
 	if err != nil {
-		return nil, errors.New("recipient is not a valid age X25519 public key")
+		return nil, errors.New("recipient is not valid; it must be " + recipientForms)
 	}
 	return recipient, nil
+}
+
+// IsPostQuantum reports whether a parsed recipient is age's native
+// post-quantum type, as opposed to a classic X25519 key.
+func IsPostQuantum(recipient age.Recipient) bool {
+	_, ok := recipient.(*age.HybridRecipient)
+	return ok
+}
+
+// IsPostQuantumKey is IsPostQuantum for a configured value; false if it is invalid.
+func IsPostQuantumKey(value string) bool {
+	recipient, err := ParseRecipient(value)
+	return err == nil && IsPostQuantum(recipient)
 }
 
 func validateIdentityFileInfo(info os.FileInfo) error {
@@ -50,9 +84,9 @@ func validateIdentityFileInfo(info os.FileInfo) error {
 	return nil
 }
 
-// LoadIdentityFile reads exactly one native age X25519 private key from path.
+// LoadIdentityFile reads exactly one native age private key, post-quantum or X25519, from path.
 // Blank lines and comments are ignored so age-keygen output can be used directly.
-func LoadIdentityFile(path string) (*age.X25519Identity, os.FileInfo, error) {
+func LoadIdentityFile(path string) (age.Identity, os.FileInfo, error) {
 	if path == "" || strings.TrimSpace(path) != path || strings.Contains(strings.ToUpper(path), "AGE-SECRET-KEY-") {
 		return nil, nil, errors.New("identity file path must not be empty or padded")
 	}
@@ -97,7 +131,7 @@ func LoadIdentityFile(path string) (*age.X25519Identity, os.FileInfo, error) {
 			continue
 		}
 		if encoded != "" {
-			return nil, nil, errors.New("identity file must contain exactly one X25519 identity")
+			return nil, nil, errors.New("identity file must contain exactly " + identityForms)
 		}
 		encoded = line
 	}
@@ -105,11 +139,16 @@ func LoadIdentityFile(path string) (*age.X25519Identity, os.FileInfo, error) {
 		return nil, nil, fmt.Errorf("read identity file: %w", err)
 	}
 	if encoded == "" {
-		return nil, nil, errors.New("identity file contains no X25519 identity")
+		return nil, nil, errors.New("identity file contains no key; it must contain " + identityForms)
 	}
-	identity, err := age.ParseX25519Identity(encoded)
+	var identity age.Identity
+	if strings.HasPrefix(encoded, postQuantumIdentityPrefix) {
+		identity, err = age.ParseHybridIdentity(encoded)
+	} else {
+		identity, err = age.ParseX25519Identity(encoded)
+	}
 	if err != nil {
-		return nil, nil, errors.New("identity file does not contain a valid age X25519 identity")
+		return nil, nil, errors.New("identity file is not valid; it must contain " + identityForms)
 	}
 	return identity, info, nil
 }

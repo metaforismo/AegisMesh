@@ -180,8 +180,9 @@ and [ADR-0025](docs/architecture/adr.md).
 
 ### Evidence encryption at rest
 
-Native age/X25519 encryption of stored evidence. **Opt-in**: evidence stays plaintext unless you
-configure a public recipient. The private identity is supplied only for local reads (`--identity`),
+Encryption of stored evidence to one native [age](https://github.com/FiloSottile/age) key: post-quantum,
+which `age-keygen` makes by default since 1.4.0, or X25519. **Opt-in**: evidence stays plaintext unless
+you configure a public recipient. The private identity is supplied only for local reads (`--identity`),
 never to the runtime. Encrypted segments carry authenticated checkpoints, so `inspect` and `recommend`
 can read a running node through its last checkpoint with an explicit incompleteness notice;
 `--require-sealed` demands a complete, sealed history. Not labelled experimental.

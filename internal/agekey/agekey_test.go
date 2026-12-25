@@ -57,7 +57,7 @@ func TestLoadIdentityFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Recipient().String() != identity.Recipient().String() {
+		if got.(*age.X25519Identity).String() != identity.String() {
 			t.Fatal("loaded identity does not match")
 		}
 	})
@@ -72,7 +72,7 @@ func TestLoadIdentityFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Recipient().String() != identity.Recipient().String() {
+		if got.(*age.X25519Identity).String() != identity.String() {
 			t.Fatal("symlinked identity does not match")
 		}
 	})

@@ -115,6 +115,8 @@ func TestChecks(t *testing.T) {
 		{"POS-017", "saturated", func(_ *Facts, e *Evidence) { e.Truncated, e.Scanned = true, 8192 }, StatusAttention, "8192-event analysis sample"},
 		{"POS-017", "fits", func(*Facts, *Evidence) {}, StatusOK, "40 retained"},
 		{"POS-018", "plaintext", func(f *Facts, _ *Evidence) { f.EncryptionAtRest = false }, StatusInfo, "unencrypted"},
+		{"POS-018", "post-quantum", func(*Facts, *Evidence) {}, StatusOK, "post-quantum key"},
+		{"POS-018", "classic key", func(f *Facts, _ *Evidence) { f.ClassicEvidenceKey = true }, StatusInfo, "classic age X25519 key"},
 		{"POS-019", "config admin", func(*Facts, *Evidence) {}, StatusOK, "1 config-file admin token(s)"},
 		{"POS-019", "managed only", func(f *Facts, _ *Evidence) {
 			f.OperatorRoles = map[string]int{"viewer": 1}

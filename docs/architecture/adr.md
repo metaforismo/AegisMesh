@@ -534,6 +534,37 @@ verified prefix but bounds memory and keeps incomplete events out of callbacks.
 A single age stream would still require private keys for structural event counts;
 independent frames retain public-recipient-only writes and keyless retention.
 
+**Amendment (2026-12-25): post-quantum recipients.** age 1.4.0 makes
+ML-KEM-768 with X25519 the default key of `age-keygen`, deprecates X25519 keys
+for new files and says future versions will refuse to encrypt to them. Evidence
+is kept for months or years, so it is exposed to the case age describes: copied
+now, decrypted later. The runtime therefore also accepts one native `age1pq1...`
+recipient, and readers accept the matching identity.
+
+- *Still one recipient.* Several would let the weakest key decide, and age itself
+  refuses to mix post-quantum and other recipients. Plugins, tagged and SSH
+  recipients and passphrases stay refused.
+- *Readers already took up to eight identities*, tried on every frame, so mixed
+  directories need no format change: this was verified, not added. No segment is
+  re-encrypted; that would need private keys near the runtime, or a tool that
+  rewrites evidence.
+- *Container v3 is kept.* Layout is unchanged; only the bound on control records
+  rises from 1016 to 2040 bytes, because a post-quantum control is 1701 bytes. A
+  new version number would change nothing for older builds, which cannot decrypt
+  these segments in either case and fail closed. The seal reserve depends on the
+  recipient, so X25519 segments rotate exactly where they did.
+- *X25519 is accepted, and reported as information* by `doctor` and POS-018,
+  not refused or raised as a problem: refusing it would stop existing nodes at
+  upgrade. The check reads the configuration only and does not look for old
+  segments.
+- *Cost.* 1459 more bytes per event, checkpoint and seal; no measurable slowdown
+  of writes. Numbers are in `docs/evidence-encryption.md`. Sharing one header
+  across several events would reduce this, but gives up independently
+  authenticated frames, and is left out.
+
+When a future age release removes X25519 encryption, moving to it will need a
+decision on configurations that still use it; see `docs/ROADMAP.md`.
+
 ## ADR-0017 — single-node read-mostly operator console
 
 **Status:** implemented and merged: #74 (API) and #75 (embedded UI), with UI
