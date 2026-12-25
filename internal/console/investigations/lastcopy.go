@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/console/stateio"
+	"github.com/metaforismo/aegismesh/internal/event"
 )
 
 // Copies says what deleting a case would do to the evidence kept with it. Every
@@ -23,16 +24,16 @@ type Copies struct {
 	// Elsewhere counts those whose identical copy was just read back from the
 	// stored evidence or from another case.
 	Elsewhere int
-	// OnlyHere lists those that were looked for and not found anywhere else.
+	// OnlyHere lists those that a complete search found nowhere else.
 	OnlyHere []string
 	// Unconfirmed lists those nobody can vouch for: the copy here is damaged, the
-	// stored evidence cannot be searched, or time ran out. They have to be
-	// treated like OnlyHere.
+	// stored evidence could not be searched to the end (encrypted, unreadable or
+	// out of time). They have to be treated like OnlyHere.
 	Unconfirmed []string
 }
 
-// Copies looks for the events of a case everywhere else, under the same rule as
-// a detach (see elsewhere), until ctx ends. It takes no lock, so its answer
+// Copies looks for the events of a case everywhere else, until ctx ends. Only
+// an identical copy counts, as for a detach (see elsewhere). It takes no lock, so its answer
 // holds for the moment it was given.
 func (s *Store) Copies(ctx context.Context, id string) (Copies, error) {
 	out := Copies{OnlyHere: []string{}, Unconfirmed: []string{}}
@@ -47,20 +48,20 @@ func (s *Store) Copies(ctx context.Context, id string) (Copies, error) {
 	// What each event would lose, by record hash, and when it happened.
 	losing, damaged := map[string]map[string]time.Time{}, map[string]bool{}
 	for line := range bytes.SplitSeq(body, []byte{'\n'}) {
-		event := copyID(line)
-		if event == "" {
+		eventID := copyID(line)
+		if eventID == "" {
 			continue
 		}
-		if losing[event] == nil {
-			losing[event] = map[string]time.Time{}
+		if losing[eventID] == nil {
+			losing[eventID] = map[string]time.Time{}
 		}
 		envelope, ok := decodeCopy(line)
 		if !ok {
-			damaged[event] = true
+			damaged[eventID] = true
 			continue
 		}
 		digest := sha256.Sum256(line)
-		losing[event][hex.EncodeToString(digest[:])] = envelope.Time
+		losing[eventID][hex.EncodeToString(digest[:])] = envelope.Time
 	}
 	for _, ref := range current.refs {
 		if !ref.kept() {
@@ -74,36 +75,48 @@ func (s *Store) Copies(ctx context.Context, id string) (Copies, error) {
 		}
 	}
 	safe := s.inOtherCases(ctx, id, losing)
+	wanted := map[string]time.Time{}
+	for eventID, copies := range losing {
+		for hash, at := range copies {
+			if !safe[hash] {
+				wanted[eventID] = at
+			}
+		}
+	}
+	found, complete := map[string]event.Envelope{}, false
+	if s.find != nil {
+		found, complete = s.find(ctx, wanted)
+	}
 	// In the order of the case, then lines its record does not claim.
 	events := make([]string, 0, len(losing))
-	for _, event := range current.item.EventIDs {
-		if losing[event] != nil {
-			events = append(events, event)
+	for _, eventID := range current.item.EventIDs {
+		if losing[eventID] != nil {
+			events = append(events, eventID)
 		}
 	}
-	for _, event := range slices.Sorted(maps.Keys(losing)) {
-		if _, attached := current.ref(event); !attached {
-			events = append(events, event)
+	for _, eventID := range slices.Sorted(maps.Keys(losing)) {
+		if _, attached := current.ref(eventID); !attached {
+			events = append(events, eventID)
 		}
 	}
-	for _, event := range events {
+	for _, eventID := range events {
 		out.Kept++
-		missing, unsure := false, damaged[event]
-		for hash, at := range losing[event] {
+		missing, unsure := false, damaged[eventID]
+		for hash := range losing[eventID] {
+			stored, ok := found[eventID]
 			switch {
-			case safe[hash]:
-			case s.stored == nil || at.IsZero() || ctx.Err() != nil:
-				unsure = true
+			case safe[hash] || ok && sameRecord(stored, hash):
+			case ok || complete:
+				missing = true // nothing there, or something else under this id
 			default:
-				found, ok := s.stored(event, at)
-				missing = missing || !ok || !sameRecord(found, hash)
+				unsure = true
 			}
 		}
 		switch {
 		case unsure:
-			out.Unconfirmed = append(out.Unconfirmed, event)
+			out.Unconfirmed = append(out.Unconfirmed, eventID)
 		case missing:
-			out.OnlyHere = append(out.OnlyHere, event)
+			out.OnlyHere = append(out.OnlyHere, eventID)
 		default:
 			out.Elsewhere++
 		}

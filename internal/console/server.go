@@ -88,6 +88,9 @@ type Options struct {
 	// EvidenceStored confirms that a local event is still in the stored segments,
 	// looking near its own time; false means it could not be confirmed.
 	EvidenceStored investigations.Stored
+	// EvidenceFind looks for several local events in all stored segments and says
+	// whether it could search them all. Nil means the search is not possible.
+	EvidenceFind investigations.Find
 	// EvidenceRoom reports whether n more bytes fit above the free-disk
 	// watermark of the file system holding StateDir; nil means always.
 	EvidenceRoom func(n int64) bool
@@ -355,11 +358,12 @@ func (s *Server) openState(dir string, opts Options) error {
 	// Only the local tenant has stored local evidence to search.
 	var scan investigations.Scan
 	var stored investigations.Stored
+	var find investigations.Find
 	if s.tenantID == tenant.Local(s.cfg.LocalTenant) {
-		scan, stored = opts.EvidenceScan, opts.EvidenceStored
+		scan, stored, find = opts.EvidenceScan, opts.EvidenceStored, opts.EvidenceFind
 	}
 	s.cases, err = investigations.Open(dir, investigations.Options{
-		Index: s.index, RequireIndexed: len(s.cfg.Tenants) > 1, Keep: s.keepPolicy(opts), Stored: stored,
+		Index: s.index, RequireIndexed: len(s.cfg.Tenants) > 1, Keep: s.keepPolicy(opts), Stored: stored, Find: find,
 	})
 	if err != nil {
 		return fmt.Errorf("console investigations: %w", err)

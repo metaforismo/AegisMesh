@@ -2,6 +2,7 @@ package investigations
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -204,6 +205,11 @@ func (s *Store) keptBy(eventID string) *record {
 // Stored looks for one local event in the stored segments near its own time.
 // It returns false whenever it cannot confirm that the event is still there.
 type Stored func(id string, at time.Time) (event.Envelope, bool)
+
+// Find looks for local events, given with their times, in all stored segments
+// until ctx ends. complete reports that a missing event is not stored; it is
+// false whenever a part could not be read.
+type Find func(ctx context.Context, wanted map[string]time.Time) (found map[string]event.Envelope, complete bool)
 
 // dropping reports whether detaching would remove a stored copy, or the record
 // of one that is damaged, and whether no durable copy remains (see elsewhere).

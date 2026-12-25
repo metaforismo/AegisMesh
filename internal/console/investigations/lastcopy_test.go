@@ -25,9 +25,8 @@ func TestCopiesSaysWhatADeletionDestroys(t *testing.T) {
 	}
 	changed := observed(t, "/something-else")
 	changed.ID = envelopes["changed-in-store"].ID
-	searched := 0
+	complete := true
 	stored := func(id string, at time.Time) (event.Envelope, bool) {
-		searched++
 		switch id {
 		case envelopes["stored"].ID:
 			return envelopes["stored"], at.Equal(envelopes["stored"].Time)
@@ -36,8 +35,17 @@ func TestCopiesSaysWhatADeletionDestroys(t *testing.T) {
 		}
 		return event.Envelope{}, false
 	}
+	find := func(ctx context.Context, wanted map[string]time.Time) (map[string]event.Envelope, bool) {
+		out := map[string]event.Envelope{}
+		for id, at := range wanted {
+			if found, ok := stored(id, at); ok && ctx.Err() == nil {
+				out[id] = found
+			}
+		}
+		return out, complete && ctx.Err() == nil
+	}
 	dir := filepath.Join(t.TempDir(), "private")
-	store, err := Open(dir, Options{Index: index, Keep: KeepPolicy{MaxBytes: 64 << 20}, Stored: stored})
+	store, err := Open(dir, Options{Index: index, Keep: KeepPolicy{MaxBytes: 64 << 20}, Stored: stored, Find: find})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,21 +84,27 @@ func TestCopiesSaysWhatADeletionDestroys(t *testing.T) {
 	// Out of time: nothing is searched any more, and nothing is called safe.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	searched = 0
-	if got, err = store.Copies(ctx, first.ID); err != nil || got.Elsewhere != 0 || len(got.OnlyHere) != 0 || len(got.Unconfirmed) != len(names) || searched != 0 {
-		t.Errorf("%+v, %v, %d searches", got, err, searched)
+	if got, err = store.Copies(ctx, first.ID); err != nil || got.Elsewhere != 0 || len(got.OnlyHere) != 0 || len(got.Unconfirmed) != len(names) {
+		t.Errorf("%+v, %v", got, err)
 	}
 	if _, err = store.Copies(context.Background(), "inv_missing"); err != ErrNotFound {
 		t.Error(err)
 	}
 
+	// A search that could not read everything proves presence, not absence: only
+	// the event stored in another form is known to have no identical copy.
+	complete = false
+	if got, err = store.Copies(context.Background(), first.ID); err != nil || got.Elsewhere != 2 ||
+		!slices.Equal(got.OnlyHere, []string{changed.ID}) || len(got.Unconfirmed) != 3 {
+		t.Errorf("%+v, %v", got, err)
+	}
+
 	// Without a way to search the stored evidence only the other case vouches.
-	store.stored = nil
+	store.find = nil
 	if got, err = store.Copies(context.Background(), first.ID); err != nil || got.Elsewhere != 1 || len(got.OnlyHere) != 0 || len(got.Unconfirmed) != len(names)-1 {
 		t.Errorf("%+v, %v", got, err)
 	}
 	// What it says is what a detach goes by.
-	store.stored = stored
 	for name, last := range map[string]bool{"stored": false, "other-case": false, "alone": true, "damaged-there": true, "damaged-here": true, "changed-in-store": true} {
 		drops, isLast, err := store.dropping(first.ID, first.refOfTest(store, envelopes[name].ID))
 		if err != nil || !drops || isLast != last {
