@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/recommend"
 	"github.com/metaforismo/aegismesh/internal/storage"
+	"github.com/metaforismo/aegismesh/internal/testutil/agetest"
 )
 
 func seedEncryptedEvidence(t *testing.T, observation string) (string, event.Envelope, string) {
@@ -265,6 +267,58 @@ func TestEncryptedEvidenceCLIAcceptsRotatedIdentities(t *testing.T) {
 	}
 }
 
+// Changing the recipient leaves both kinds of segment in one directory: every
+// read path needs both identities, in either order, and names no key if one is missing.
+func TestReadCommandsAcceptMixedKeyKinds(t *testing.T) {
+	dir := t.TempDir()
+	keys := agetest.Both(t)
+	ids := []string{}
+	for _, key := range keys {
+		store, err := storage.New(storage.Options{Dir: dir, Encryption: &storage.EncryptionOptions{Recipient: key.Recipient}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		envelope, err := event.New(&event.Sequencer{}, "mixed-key-test",
+			event.SensorRef{ID: "http-decoy-1", Kind: "http", Listen: "127.0.0.1:8081"},
+			event.ClassificationInteraction, []byte(detectionObservation("PI-001")), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Append(context.Background(), envelope); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, envelope.ID)
+	}
+	classic, hybrid := keys[0].File(t), keys[1].File(t)
+	for _, command := range [][]string{
+		{"inspect", "list", "--data-dir", dir},
+		{"inspect", "show", "--data-dir", dir, "--id", ids[0]},
+		{"inspect", "show", "--data-dir", dir, "--id", ids[1]},
+		{"recommend", "--data-dir", dir},
+	} {
+		for _, order := range [][]string{{classic, hybrid}, {hybrid, classic}} {
+			code, out, stderr := run(t, append(command, "--identity", order[0], "--identity", order[1])...)
+			if code != 0 || out == "" {
+				t.Fatalf("%v: code=%d stderr=%q", command, code, stderr)
+			}
+		}
+		for _, only := range []string{classic, hybrid} {
+			code, out, stderr := run(t, append(command, "--identity", only)...)
+			if code != 1 || out != "" || !strings.Contains(stderr, "did not match any supplied identity") {
+				t.Fatalf("%v with one identity: code=%d out=%q stderr=%q", command, code, out, stderr)
+			}
+			for _, key := range keys {
+				if strings.Contains(stderr, key.Private) || strings.Contains(stderr, key.Recipient) {
+					t.Fatal("key material in error")
+				}
+			}
+		}
+	}
+}
+
 func TestIdentityFlagUsageMatrix(t *testing.T) {
 	dir, envelope, identityPath := seedEncryptedEvidence(t, detectionObservation("PI-001"))
 	wrong, err := age.GenerateX25519Identity()
@@ -433,18 +487,26 @@ func TestInspectExportRefusesIdentityFileAliases(t *testing.T) {
 	}
 }
 
-func TestDoctorReportsEncryptionWithoutKeyMaterial(t *testing.T) {
-	identity, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
+func TestDoctorAndPostureAgreeOnTheEvidenceKeyKind(t *testing.T) {
+	for _, tc := range []struct {
+		key                     agetest.Key
+		doctor, status, posture string
+	}{
+		{agetest.Classic(t), "age/X25519", "info", "classic age X25519 key"},
+		{agetest.PostQuantum(t), "age post-quantum", "ok", "age post-quantum key"},
+	} {
+		t.Run(tc.key.Kind, func(t *testing.T) { testDoctorAndPosture(t, tc.key, tc.doctor, tc.status, tc.posture) })
 	}
+}
+
+func testDoctorAndPosture(t *testing.T, key agetest.Key, wantDoctor, wantStatus, wantPosture string) {
 	workspace := scaffoldWorkspace(t)
 	configPath := filepath.Join(workspace, "mesh.yaml")
 	raw, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipient := identity.Recipient().String()
+	recipient := key.Recipient
 	encryptionBlock := "storage:\n  encryption:\n    enabled: true\n    recipient: " + recipient + "\n"
 	raw = []byte(strings.Replace(string(raw), "storage:\n", encryptionBlock, 1))
 	if err := os.WriteFile(configPath, raw, 0o600); err != nil {
@@ -452,11 +514,18 @@ func TestDoctorReportsEncryptionWithoutKeyMaterial(t *testing.T) {
 	}
 
 	code, out, stderr := run(t, "doctor", "--config", configPath)
-	if code != 0 || stderr != "" || !strings.Contains(out, "storage-crypto") || !strings.Contains(out, "age/X25519") {
+	if code != 0 || stderr != "" || !regexp.MustCompile(`(?i)`+wantStatus+`\W+storage-crypto`).MatchString(out) || !strings.Contains(out, wantDoctor) {
 		t.Fatalf("code=%d out=%q stderr=%q", code, out, stderr)
 	}
-	if strings.Contains(out, recipient) || strings.Contains(out, identity.String()) {
+	if strings.Contains(out, recipient) || strings.Contains(out, key.Private) {
 		t.Fatal("doctor disclosed key material")
+	}
+	code, out, _ = run(t, "posture", "--config", configPath)
+	if code != 0 || !regexp.MustCompile(`POS-018\s+`+wantStatus).MatchString(out) || !strings.Contains(out, wantPosture) {
+		t.Fatalf("posture: code=%d out=%q", code, out)
+	}
+	if strings.Contains(out, recipient) || strings.Contains(out, key.Private) {
+		t.Fatal("posture disclosed key material")
 	}
 }
 
