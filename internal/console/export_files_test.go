@@ -252,3 +252,116 @@ func TestExportPlanSinglePermissions(t *testing.T) {
 		}
 	}
 }
+
+// TestGroupExportHasTwoScopes: the file of a group held the matching visits and
+// was offered as everything its visitors did. Both are there, each by name.
+func TestGroupExportHasTwoScopes(t *testing.T) {
+	s, seed := rememberingServer(t)
+	events := func(path string) (map[string]int, *httptest.ResponseRecorder) {
+		t.Helper()
+		w := call(t, s, "analyst", "GET", "/api/v1/export/events?format=ecs&"+path, "", 200)
+		by := map[string]int{}
+		for _, line := range strings.Split(strings.TrimSpace(w.Body.String()), "\n") {
+			var record struct {
+				Source struct {
+					Address string `json:"address"`
+				} `json:"source"`
+			}
+			if err := json.Unmarshal([]byte(line), &record); err != nil {
+				t.Fatal(err)
+			}
+			by[record.Source.Address]++
+		}
+		return by, w
+	}
+	for _, filter := range []string{"group=planted_credential_returned", "reading=" + evidenceview.AssessmentAgent} {
+		path := "window=24h&" + filter
+		visits, first := events(path)
+		visitors, second := events(path + "&include=visitors")
+		if same, w := events(path + "&include=visits"); len(same) != len(visits) || w.Body.String() != first.Body.String() {
+			t.Errorf("%s: the matching visits are no longer what is sent when nothing is said", path)
+		}
+		// Every recorded event of the day, counted without the code under test.
+		truth := map[string]int{}
+		for _, e := range seed.all {
+			if at := evidenceview.Time(e); !at.Before(largeAt().Add(-24*time.Hour)) && !at.After(largeAt()) {
+				truth[e.Source]++
+			}
+		}
+		more := 0
+		for source, n := range visitors {
+			if source != "" && n != truth[source] {
+				t.Errorf("%s: %d of the %d events of %s", path, n, truth[source], source)
+			}
+			if n > visits[source] {
+				more++
+			}
+		}
+		if len(visitors) != len(visits) || more == 0 {
+			t.Errorf("%s: %d addresses against %d, %d with more events", path, len(visitors), len(visits), more)
+		}
+		if a, b := first.Header().Get("X-AegisMesh-Scope"), second.Header().Get("X-AegisMesh-Scope"); !strings.HasPrefix(a, "only the visits of the last 24h with ") || !strings.HasPrefix(b, "every event of the last 24h of the visitors who had a visit with ") {
+			t.Errorf("%q and %q", a, b)
+		}
+		plan := fetch[ExportPlan](t, s, "/api/v1/export/plan?"+path+"&include=visitors")
+		total := 0
+		for _, n := range visitors {
+			total += n
+		}
+		if plan.Include != "visitors" || plan.Events.Total != total || plan.Scope != second.Header().Get("X-AegisMesh-Scope") {
+			t.Errorf("%+v, %d in the file", plan.Events, total)
+		}
+		if plan := fetch[ExportPlan](t, s, "/api/v1/export/plan?"+path); plan.Include != "visits" {
+			t.Errorf("%q", plan.Include)
+		}
+		// Whoever matches is the same in the address files; the times are not.
+		narrow := fileAddresses(call(t, s, "analyst", "GET", "/api/v1/export/indicators?format=txt&"+path, "", 200).Body.Bytes())
+		wide := fileAddresses(call(t, s, "analyst", "GET", "/api/v1/export/indicators?format=txt&"+path+"&include=visitors", "", 200).Body.Bytes())
+		if !slices.Equal(narrow, wide) {
+			t.Errorf("%s: %d and %d addresses", path, len(narrow), len(wide))
+		}
+	}
+	// A week reaches past the events at hand: the addresses still agree.
+	for _, include := range []string{"visits", "visitors"} {
+		plan := fetch[ExportPlan](t, s, "/api/v1/export/plan?window=7d&severity=critical&include="+include)
+		t.Logf("%s: %d events, %d addresses, %d only remembered", include, plan.Events.Total, plan.Addresses.Included, plan.Addresses.OnlyRemembered)
+	}
+	for _, query := range []string{"window=24h&include=visitors", "window=24h&severity=high&include=all", "source=192.0.2.1&include=visitors", "window=24h&severity=high&include="} {
+		call(t, s, "analyst", "GET", "/api/v1/export/plan?"+query, "", 400)
+	}
+}
+
+// TestFileNamesSayWhatIsInside: every file was called the same. A name is made
+// of fixed words; an address or a title never gets into it.
+func TestFileNamesSayWhatIsInside(t *testing.T) {
+	s, _ := rememberingServer(t)
+	view := s.views["default"]
+	visit := view.analysis().Sessions()[0]
+	campaign := view.analysis().Campaigns().Campaigns[0].ID
+	for scope, want := range map[string]string{
+		"window=1h":                   "last-1h",
+		"window=1h&severity=critical": "last-1h-severity-critical-visits",
+		"window=1h&rule=COR-008&reading=possibly_ai_agent&include=visitors": "last-1h-reading-possibly-ai-agent-rule-cor-008-visitors",
+		"window=1h&group=rule:COR-001":                                      "last-1h-group-rule-cor-001-visits",
+		"campaign=" + campaign:                                              "one-campaign",
+		"session=" + visit.ID:                                               "one-visit",
+		"source=" + url.QueryEscape(visit.Source):                           "one-address",
+	} {
+		plan := fetch[ExportPlan](t, s, "/api/v1/export/plan?"+scope)
+		names := map[string]string{}
+		for _, file := range slices.Concat(plan.Events.Files, plan.Addresses.Files) {
+			names[file.Format] = file.Name
+		}
+		for format, name := range map[string]string{"cef": "aegismesh-events-" + want + "-cef.log", "ecs": "aegismesh-events-" + want + "-ecs.ndjson", "otlp-json": "aegismesh-events-" + want + "-otlp-json.json",
+			"csv": "aegismesh-addresses-" + want + ".csv", "stix": "aegismesh-addresses-" + want + "-stix.json", "txt": "aegismesh-addresses-" + want + ".txt"} {
+			kind := "events"
+			if strings.Contains(name, "addresses") {
+				kind = "indicators"
+			}
+			w := call(t, s, "analyst", "GET", "/api/v1/export/"+kind+"?"+scope+"&format="+format, "", 200)
+			if got := w.Header().Get("Content-Disposition"); got != `attachment; filename="`+name+`"` || names[format] != name {
+				t.Errorf("%s: %s, planned %q, want %s", scope, got, names[format], name)
+			}
+		}
+	}
+}

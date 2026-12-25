@@ -234,16 +234,16 @@ func TestRememberedAddressesAndScope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.Sources != 7 || len(result.Indicators) != 3 || result.SkippedSource != 1 || result.ExcludedSource != 2 || result.ExcludedEvents != 12 || result.MergedSources != 1 || result.FromMemory != 2 {
+		if result.Sources != 7 || len(result.Indicators) != 3 || result.SkippedSource != 1 || result.ExcludedSource != 2 || result.ExcludedEvents != 12 || result.MergedSources != 1 || result.FromMemory != 2 || result.OnlyRemembered != 1 || result.PartlyRemembered != 1 {
 			t.Fatalf("%+v", result)
 		}
 		if first := result.Indicators[0]; first.IP != "192.0.2.1" || first.Events != 7 || len(first.EventRefs) != 1 || first.LastSeen != "2026-01-03T00:00:00.000000000Z" || fmt.Sprint(first.RuleIDs) != "[AGT-001 HT-001]" {
 			t.Fatalf("%+v", first)
 		}
 		for _, want := range map[string][]string{
-			"txt":  {"NOT COMPLETE. Synthetic reason.", "Source keys in the scope: 7; addresses in this file: 3.", "can no longer be opened in the console: 2.", "\n192.0.2.3\n"},
-			"csv":  {"visitor_memory,addresses seen in the last 7d,7,false,2026-01-01T00:00:00Z", "192.0.2.2,ipv4-addr"},
-			"stix": {"NOT COMPLETE. Synthetic reason.", "Source keys in the scope: 7; addresses in this file: 3; 2 of them", "No event of this address can be opened any more.", "counted 7 event(s)"},
+			"txt":  {"NOT COMPLETE. Synthetic reason.", "Source keys in the scope: 7; addresses in this file: 3.", "# Figures from the visitor memory: 2 address(es). Of these, 1 have no event left that can be opened in the console, and 1 have only some.", "\n192.0.2.3\n"},
+			"csv":  {"covers_since,seen_times_cover\n", ",the_selection_only\n", "visitor_memory,addresses seen in the last 7d,7,false,2026-01-01T00:00:00Z", "192.0.2.2,ipv4-addr"},
+			"stix": {"Times are those of this selection, not of the first contact.", "NOT COMPLETE. Synthetic reason.", "Source keys in the scope: 7; addresses in this file: 3; figures of 2 from the visitor memory, of which 1 have", "No event of this address can be opened any more.", "counted 7 event(s)"},
 		}[format] {
 			if !bytes.Contains(body, []byte(want)) {
 				t.Errorf("%s lacks %q:\n%s", format, want, body)

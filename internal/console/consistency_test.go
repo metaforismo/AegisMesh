@@ -16,6 +16,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
 	"github.com/metaforismo/aegismesh/internal/observe"
+	"github.com/metaforismo/aegismesh/internal/rulecatalog"
 )
 
 type answers struct {
@@ -35,6 +36,8 @@ type answers struct {
 	sessions sessionPage
 	plan     ExportPlan
 	digest   *digest.Report
+	// readings counts the visits the filter lists for each reading.
+	readings map[string]int
 }
 
 func ask(t *testing.T, s *Server, window string) answers {
@@ -49,6 +52,10 @@ func ask(t *testing.T, s *Server, window string) answers {
 	if window != "1h" { // the digest has two windows
 		report := fetch[digest.Report](t, s, "/api/v1/digest?window="+window)
 		out.digest = &report
+	}
+	out.readings = map[string]int{}
+	for _, reading := range evidenceview.Readings() {
+		out.readings[reading] = fetch[sessionPage](t, s, "/api/v1/sessions?limit=1&window="+window+"&reading="+reading).TotalMatched
 	}
 	return out
 }
@@ -76,6 +83,8 @@ func (a answers) disagreements() []string {
 		atHand["digest"], atHand["digest visit_groups"] = a.digest.Totals.Sources, a.digest.VisitGroups.Visitors
 		since["digest"] = a.digest.WindowCoverage.OldestReadable
 		local["digest"] = a.digest.VisitGroups.Local
+		same("visits per reading in the filter", a.readings, map[string]any{"digest": a.digest.Readings})
+		same("visits read as automated in the filter", a.readings[evidenceview.AssessmentAutomated], map[string]any{"digest": a.digest.AutomationSessions})
 		groups := a.digest.VisitGroups
 		if len(groups.Groups) != len(a.groups.Groups) {
 			out = append(out, fmt.Sprintf("groups: %d and %d", len(groups.Groups), len(a.groups.Groups)))
@@ -88,12 +97,19 @@ func (a answers) disagreements() []string {
 		}
 	}
 	same("who came", v, visitors)
+	all := 0
+	for _, n := range a.readings {
+		all += n
+	}
+	same("visits of all readings", a.sessions.TotalMatched, map[string]any{"filter": all})
 	same("events at hand", a.overview.Totals.Events, events)
 	same("visitors at hand", a.overview.Totals.Sources, atHand)
 	same("events reach back to", a.overview.WindowCoverage.OldestReadable, since)
 	same("local visitors at hand", a.sources.Local, local)
 	same("addresses", v.Total, map[string]any{"export/plan": a.plan.Addresses.SourceKeys})
 	same("addresses that are not global", v.Local.ThisMachine+v.Local.Other, map[string]any{"export/plan": a.plan.Addresses.NotGlobal})
+	// The address file, the menu and the screens count the same visitors as gone.
+	same("addresses without an event at hand", v.OnlyRemembered, map[string]any{"export/plan": a.plan.Addresses.OnlyRemembered})
 	same("addresses complete", v.Period.Complete, map[string]any{"export/plan": a.plan.Addresses.Period.Complete})
 	same("visits at hand", a.sessions.TotalMatched, map[string]any{"visit-groups": a.groups.Visits})
 	if a.groups.WholeWindow != nil {
@@ -110,6 +126,9 @@ func TestOneQuestionOneAnswer(t *testing.T) {
 	remembering, seed := rememberingServer(t)
 	for name, s := range map[string]*Server{"with memory": remembering, "without": largeServer(t)} {
 		for window, length := range map[string]time.Duration{"1h": time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour} {
+			if name == "without" && window == "24h" {
+				continue // as for 1h, the memory is not asked while the events are all at hand
+			}
 			t.Run(name+"/"+window, func(t *testing.T) {
 				a := ask(t, s, window)
 				for _, problem := range a.disagreements() {
@@ -213,6 +232,88 @@ func TestLocalContactsAreNamed(t *testing.T) {
 	for _, visit := range visits {
 		if visit.Locality != want[visit.Source] {
 			t.Errorf("%+v", visit)
+		}
+	}
+}
+
+// TestOneSeverityPerRule: a planted credential used in several places was
+// critical in the inbox, severity 0 in the SIEM and "no finding" in a case.
+func TestOneSeverityPerRule(t *testing.T) {
+	s := largeServer(t)
+	page := fetch[struct{ Events []evidenceindex.Summary }](t, s, "/api/v1/events?classification=correlation_signal&limit=200")
+	seen := map[string]bool{}
+	for _, e := range page.Events {
+		rule, ok := rulecatalog.Lookup(e.RuleIDs[0])
+		if !ok || len(e.RuleIDs) != 1 || e.Severity != rule.Severity || e.Severity == "" {
+			t.Fatalf("%v is %q, the catalog says %q", e.RuleIDs, e.Severity, rule.Severity)
+		}
+		if seen[rule.ID] {
+			continue
+		}
+		seen[rule.ID] = true
+		var opened investigationDetail
+		if err := json.Unmarshal(call(t, s, "analyst", "POST", "/api/v1/investigations", `{"title":"signal","event_ids":["`+e.ID+`"]}`, 201).Body.Bytes(), &opened); err != nil {
+			t.Fatal(err)
+		}
+		if got := opened.Summary; got.MaxSeverity != rule.Severity || got.VisitorEvents != 0 || got.ToolSignals != 1 {
+			t.Errorf("%s in a case: %+v", rule.ID, got)
+		}
+	}
+	if !seen["COR-008"] || len(seen) < 3 {
+		t.Fatalf("the seed shows only %v", seen)
+	}
+	list := fetch[struct{ Investigations []investigationItem }](t, s, "/api/v1/investigations")
+	for _, item := range list.Investigations {
+		if item.MaxSeverity == "" || item.EventCount != 1 || item.ToolSignals != 1 || item.VisitorEvents != 0 {
+			t.Errorf("%+v", item)
+		}
+	}
+	if len(list.Investigations) != len(seen) {
+		t.Errorf("%d cases for %d", len(list.Investigations), len(seen))
+	}
+}
+
+// TestCasesTellEventsFromSignals: a case of 40 events and 5 signals was "45
+// events" in its summary, its title, the list and the report.
+func TestCasesTellEventsFromSignals(t *testing.T) {
+	s := largeServer(t)
+	var visit evidenceview.Session
+	for _, v := range s.views["default"].analysis().Sessions() {
+		if evidenceview.Signals(v.Events) > 1 && v.EventCount < 100 {
+			visit = v
+			break
+		}
+	}
+	signals := visit.ClassificationCounts[event.ClassificationCorrelationSignal]
+	events := visit.EventCount - signals
+	var opened investigationDetail
+	if err := json.Unmarshal(call(t, s, "analyst", "POST", "/api/v1/sessions/"+visit.ID+"/investigation", `{}`, 201).Body.Bytes(), &opened); err != nil {
+		t.Fatal(err)
+	}
+	words := fmt.Sprintf("%d events and %d signals of AegisMesh", events, signals)
+	path := "/api/v1/investigations/" + opened.ID
+	list := fetch[struct{ Investigations []investigationItem }](t, s, "/api/v1/investigations").Investigations[0]
+	var plan CaseDeletion
+	if err := json.Unmarshal(call(t, s, "admin", "GET", path+"/deletion", "", 200).Body.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	for where, got := range map[string][2]int{
+		"summary": {opened.Summary.VisitorEvents, opened.Summary.ToolSignals}, "list": {list.VisitorEvents, list.ToolSignals},
+		"visit": {*opened.Visit.VisitorEvents, *opened.Visit.ToolSignals}, "deletion": {plan.VisitorEvents, plan.ToolSignals},
+	} {
+		if got != [2]int{events, signals} {
+			t.Errorf("%s: %v, want %d and %d", where, got, events, signals)
+		}
+	}
+	report := call(t, s, "analyst", "GET", path+"/report", "", 200).Body.String()
+	for where, text := range map[string]string{"title": opened.Title, "note": opened.Notes[0].Text, "report": report} {
+		if !strings.Contains(text, words) {
+			t.Errorf("%s does not say %q:\n%.600s", where, words, text)
+		}
+	}
+	for _, text := range []string{opened.Title, report} {
+		if strings.Contains(text, fmt.Sprintf("%d events", visit.EventCount)) {
+			t.Errorf("still calls all of them events:\n%.600s", text)
 		}
 	}
 }

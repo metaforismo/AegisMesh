@@ -48,16 +48,13 @@ func (s *Server) exportIndicators(w http.ResponseWriter, r *http.Request, creden
 	w.Header().Set("X-AegisMesh-Source-Keys", strconv.Itoa(export.Sources))
 	w.Header().Set("X-AegisMesh-Indicators", strconv.Itoa(len(export.Indicators)))
 	w.Header().Set("X-AegisMesh-Indicators-From-Memory", strconv.Itoa(export.FromMemory))
+	w.Header().Set("X-AegisMesh-Indicators-Only-Remembered", strconv.Itoa(export.OnlyRemembered))
 	w.Header().Set("X-AegisMesh-Merged-Sources", strconv.Itoa(export.MergedSources))
 	w.Header().Set("X-AegisMesh-Excluded-Addresses", strconv.Itoa(export.ExcludedSource))
 	w.Header().Set("X-AegisMesh-Excluded-Events", strconv.Itoa(export.ExcludedEvents))
 	w.Header().Set("X-AegisMesh-Excluded-Reasons", export.Excluded())
-	contentType := map[string]string{"stix": "application/stix+json", "csv": "text/csv; charset=utf-8", "txt": "text/plain; charset=utf-8"}[format]
-	ext := format
-	if format == "stix" {
-		ext = "json"
-	}
-	file.send(contentType, "aegismesh-indicators."+ext)
+	name, contentType := selected.addressFile(format)
+	file.send(contentType, name)
 }
 
 func setBoundsHeaders(w http.ResponseWriter, snapshot evidenceindex.Snapshot) {
