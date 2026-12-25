@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -330,10 +331,37 @@ func TestWindowsSayWhoIsNew(t *testing.T) {
 	if seen.FirstTime+seen.Before+seen.Unknown != overview.Totals.Sources || seen.FirstTime == 0 || seen.Before == 0 || seen.Unknown != 0 {
 		t.Fatalf("%+v of %d", seen, overview.Totals.Sources)
 	}
-	// The history begins about seven days ago, so nothing can be said about
-	// who came before that.
-	if week := fetch[OverviewResponse](t, s, "/api/v1/overview?window=7d").SourcesSeen; week.FirstTime != 0 && week.Before != 0 {
-		t.Fatalf("%+v", week)
+	// Who came before a window is told only when the history begins before it.
+	// The seed ages while the tests run, so the windows begin at fixed distances
+	// from its first event and not from now.
+	came, start := map[string]time.Time{}, time.Now()
+	for _, e := range seed.all {
+		at, err := time.Parse(time.RFC3339Nano, e.Time)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if known, ok := came[e.Source]; e.Source != "" && (!ok || at.Before(known)) {
+			came[e.Source] = at
+		}
+		if at.Before(start) {
+			start = at
+		}
+	}
+	names := slices.Collect(maps.Keys(came))
+	if got := s.views["default"].countSeen(names, start.Add(-time.Minute)); got != (evidenceview.SeenCounts{Unknown: len(names)}) {
+		t.Errorf("before the history began: %+v of %d", got, len(names))
+	}
+	from := start.Add(24 * time.Hour)
+	truth := evidenceview.SeenCounts{}
+	for _, at := range came {
+		if at.Before(from) {
+			truth.Before++
+		} else {
+			truth.FirstTime++
+		}
+	}
+	if got := s.views["default"].countSeen(names, from); got != truth || truth.Before == 0 || truth.FirstTime == 0 {
+		t.Errorf("a day into the history: %+v, want %+v", got, truth)
 	}
 	groups := fetch[evidenceview.VisitGroups](t, s, "/api/v1/visit-groups?window=24h")
 	digest := fetch[struct {
