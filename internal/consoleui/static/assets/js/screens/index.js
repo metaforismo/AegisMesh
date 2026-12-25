@@ -7,7 +7,7 @@
 // embed test checks each one resolves.
 
 import { h, mount } from '../lib/dom.js';
-import { normalizeWindow, normalizeEventFilters, normalizeSessionFilters, normalizeSourceSort, normalizeDigestWindow } from '../lib/route.js';
+import { normalizeWindow, normalizeEventFilters, normalizeSessionFilters, normalizeSourceQuery, normalizeDigestWindow } from '../lib/route.js';
 import { pageHead, panel, empty, link } from '../ui/components.js';
 import { missingText } from '../lib/perms.js';
 
@@ -40,7 +40,7 @@ export const SCREENS = Object.freeze({
   event: lazy('Event', () => import('./event.js'), { skeleton: 'story' }),
   sources: lazy('Sources', () => import('./sources.js'), {
     skeleton: 'table',
-    prefetch: (api, r) => { api.sources({ window: normalizeWindow(r.query.window), sort: normalizeSourceSort(r.query.sort) }, '', 50); },
+    prefetch: (api, r) => { api.sources(normalizeSourceQuery(r.query), '', 50); },
   }),
   source: lazy('Source', () => import('./source.js'), { skeleton: 'story' }),
   sensors: lazy('Sensors', () => import('./sensors.js'), { skeleton: 'cards', prefetch: (api) => { api.sensors(); api.overview('24h'); api.node(); } }),

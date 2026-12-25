@@ -486,6 +486,8 @@
 .dialog[open]::backdrop, .drawer[open]::backdrop { opacity: 1; transition-duration: var(--duration-base); }
 @starting-style { .dialog[open]::backdrop, .drawer[open]::backdrop { opacity: 0; } }
 .dialog__head { padding: var(--space-5) var(--space-6) 0; }
+/* With a close button: the title and the button share a line, at its two ends. */
+.dialog__head--close { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .dialog__body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4) var(--space-6); }
 .dialog__foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: 0 var(--space-6) var(--space-5); }
 .dialog__note { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--color-ink-2); font-size: var(--text-sm); }
@@ -663,6 +665,12 @@ a.visit__step { cursor: pointer; }
 .vstrip { display: block; width: 100%; height: 20px; overflow: hidden; border-radius: 3px; }
 .vstrip__in, .vstrip__mark { overflow: visible; }
 .vstrip__span { stroke: var(--chart-axis); stroke-width: 1; }
+.vstrip__end { stroke: var(--track-medium); stroke-width: 2; }
+/* Seen before, or a first visit: words with one stroke, or one after others. */
+.seen { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: var(--weight-regular); }
+.seen__mark { flex: none; stroke: var(--color-ink-3); stroke-width: 2; }
+.seen--first .seen__mark { stroke: var(--color-accent); }
+.table .seen, .table .cell-note { display: flex; margin-top: 2px; }
 
 /* A campaign's route: solid stops were taken by every visit, rings by some. */
 .rstop { fill: var(--class-interaction); stroke: var(--color-well); stroke-width: 1; }
@@ -707,3 +715,6 @@ a.route__row { cursor: pointer; }
   .fchip__remove { width: 2.5rem; height: 2.5rem; }
   .fw-link, .token-link, .source-chip, .rule-link, .tip-pop__more, .table td > a:only-child, .kv dd > a:only-child, .bar-list__label > a { display: inline-flex; align-items: center; min-height: 2.5rem; }
 }
+.casemark { display: inline-flex; flex-basis: 100%; align-items: center; gap: var(--space-2); min-width: 0; color: var(--color-ink-2); font-size: var(--text-sm); font-weight: var(--weight-regular); }
+.casemark .icon { flex: none; color: var(--color-accent); }
+.casemark span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

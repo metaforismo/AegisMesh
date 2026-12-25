@@ -10,12 +10,13 @@
 
 import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
-import { formatCount, formatDateTime } from '../lib/format.js';
+import { formatCount, formatDateTime, formatMoment } from '../lib/format.js';
 import { normalizeDigestWindow, digestFigures, groupTechniques, digestLimits, digestMarkdown, digestCoverage } from '../lib/catalogs.js';
 import { capitalize } from '../lib/taxonomy.js';
 import { plural } from '../lib/insight.js';
-import { compareWords, readGroups, visitBrief, visitorEvents, previousVisitorEvents } from '../lib/visit.js';
-import { coveredWhen, coverageNote } from '../lib/coverage.js';
+import { compareWords, digestGroups, groupFacts, visitBrief, visitorEvents, previousVisitorEvents } from '../lib/visit.js';
+import { coveredWhen, coverageNote, readVisitors, isPartial } from '../lib/coverage.js';
+import { sinceDay, reachesPast, unknownNote, memoryNotes } from '../lib/memory.js';
 import { digestSummary } from '../lib/summary.js';
 import { pageHead, segmented, sevChip, empty, sourceName, toast, SIGNAL_NO_SEVERITY } from '../ui/components.js';
 import { downloadMenu } from '../ui/download-menu.js';
@@ -66,13 +67,18 @@ const row = (n, text, to, note) => {
 };
 
 // What to pass on: planted things that came back first, then who came.
-function notable(d, w, comparable, linked) {
+function notable(d, w, comparable, linked, groups) {
   const rows = [];
   const add = (n, one, many, to, note) => { if (isCount(n) && n > 0) rows.push(row(n, n === 1 ? one : many, linked ? to : null, note)); };
-  add(d.honeytoken_hits, 'event sent a planted credential back', 'events sent a planted credential back', href('honeytokens', { window: w }));
-  add(d.agent_canary_hits, 'event followed a planted instruction', 'events followed a planted instruction', href('honeytokens', { window: w }));
-  add(d.sessions_consistent_with_automation, 'visit reads as automated', 'visits read as automated', href('sessions', { window: w }), 'a reading, not a verdict');
-  if (comparable) add(d.new_sources, `visitor not seen ${BEFORE[w]}`, `visitors not seen ${BEFORE[w]}`, href('sources', { window: w }), isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
+  // Each figure that does not cover the whole window says from when it counts.
+  const cover = digestCoverage(d).coverage;
+  const from = isPartial(cover) ? coveredWhen(cover, '') : '';
+  add(d.honeytoken_hits, 'event sent a planted credential back', 'events sent a planted credential back', href('honeytokens', { window: w }), from);
+  add(d.agent_canary_hits, 'event followed a planted instruction', 'events followed a planted instruction', href('honeytokens', { window: w }), from);
+  add(d.sessions_consistent_with_automation, 'visit reads as automated', 'visits read as automated', href('sessions', { window: w }), [from, 'a reading, not a verdict'].filter(Boolean).join(', '));
+  const { seen: split = null, memory: mem = null } = groups || {};
+  if (split?.known && reachesPast(mem, groups.period?.since)) add(split.first, `visitor came for the first time since ${sinceDay(mem.since)}`, `visitors came for the first time since ${sinceDay(mem.since)}`, href('sources', { window: w, seen: 'first_time' }), split.before ? `${formatCount(split.before)} had been here before` : '');
+  else if (comparable) add(d.new_sources, `visitor not seen ${BEFORE[w]}`, `visitors not seen ${BEFORE[w]}`, href('sources', { window: w }), isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
   return rows.length ? h('ul', { class: 'changes' }, rows) : h('p', { class: 'quiet' }, 'No planted credential or instruction came back, and nothing read as automated.');
 }
 
@@ -82,9 +88,12 @@ function groupSection(g, w) {
   return section('visitors', 'What visitors did',
     h('ul', { class: 'dgroups' }, groups.map((x) => h('li', { class: 'dgroup' },
       h('h3', { class: 'dgroup__text' }, g.withheld ? x.text : h('a', { href: href('sessions', { window: w, group: x.code }) }, x.text)),
+      groupFacts(x, g) ? h('p', { class: 'note' }, groupFacts(x, g)) : null,
       x.examples.length ? h('ul', { class: 'dgroup__visits' }, x.examples.slice(0, 2).map((s) => h('li', { 'data-visit-row': '' }, h('a', { class: 'dgroup__visit', href: href('sessions', s.id) }, trackGlyph(s), h('span', null, sourceName(s.source, { max: 28 }), h('span', { class: 'note' }, visitBrief(s))))))) : null))),
     h('p', { class: 'note' }, [
       groups.length > 1 ? 'Someone who did two of these counts in both.' : '',
+      g.period?.note || '',
+      unknownNote(g.seen, g.memory),
       g.withheld ? 'Your role shows the counts, not the visits behind them.' : ''].filter(Boolean).join(' ')));
 }
 
@@ -110,6 +119,7 @@ export default {
   async render(root, ctx) {
     const w = normalizeDigestWindow(ctx.route.query.window);
     const d = await ctx.api.digest(w, { signal: ctx.signal });
+    // The year and the seconds belong in what leaves the console.
     const asOf = formatDateTime(d?.as_of);
     // Whose page this is: the server's digest field (newer servers), else
     // the name from /meta. Plain text, as in the top bar.
@@ -120,7 +130,7 @@ export default {
     const rules = Array.isArray(d?.top_rules) ? d.top_rules.filter((r) => typeof r?.rule_id === 'string' && r.rule_id).slice(0, 6) : [];
     const techs = cover.comparable ? groupTechniques(d?.new_techniques) : [];
     const quiet = visitorEvents(d) === 0;
-    const groups = readGroups(d?.visit_groups);
+    const groups = digestGroups(d);
     const reads = ctx.can?.('evidence.read') ?? true;
     const max = Math.max(1, ...rules.map((r) => Number(r.events) || 0));
 
@@ -157,10 +167,12 @@ export default {
     mount(root,
       pageHead({
         title: digestTitle(d, w),
-        lead: [org ? `${org}, as of ${asOf}.` : `As of ${asOf}.`, h('span', { class: 'page-head__qual' }, [coverageNote(cover.coverage), cover.comparable || quiet ? '' : cover.why].filter(Boolean).map((t) => ` ${t}`).join(''))],
-        actions: [sumBtn, reads ? downloadMenu(ctx, { label: 'Get the addresses', scope: { window: w }, covers: `everyone who came ${WHEN[w]}`, wide: true }) : null, copyBtn, printBtn],
+        lead: [org ? `${org}, as of ${formatMoment(d?.as_of)}.` : `As of ${formatMoment(d?.as_of)}.`, h('span', { class: 'page-head__qual' }, [coverageNote(cover.coverage), cover.comparable || quiet ? '' : cover.why].filter(Boolean).map((t) => ` ${t}`).join(''))],
+        actions: [sumBtn, reads ? downloadMenu(ctx, { label: 'Get the addresses', scope: { window: w }, covers: `everyone who came ${WHEN[w]}` }) : null, copyBtn, printBtn],
         about: [
           ['What this is', 'What the decoys recorded in the window. Events are observations, not incidents. More of them is not worse, and fewer is not better.'],
+          readVisitors(d?.visitors)?.local.note ? ['Addresses that are not from outside', readVisitors(d.visitors).local.note] : null,
+          ...memoryNotes(groups?.memory),
           ['What “not seen” means', 'Absent from the window just before this one, not never seen. A technique is listed when a rule related to it fired; that is not proof it was used.'],
           ...limits.map((l) => [l.label, l.verbatim ? [h('q', null, l.text), ' (server text)'] : l.text]),
           ['From the command line', ['The same digest: ', h('code', null, 'aegismesh digest --since 24h --data-dir ./data --format md'), '. Older evidence: ', h('code', null, 'aegismesh inspect'), '.']],
@@ -169,7 +181,7 @@ export default {
       h('article', { class: 'digest' },
         quiet ? empty('The decoys were left alone', 'Decoys have no legitimate users, so a quiet digest is normal.', null, { art: 'digest' }) : [
           h('div', { class: 'digest__row' },
-            section('notable', 'Worth passing on', notable(d || {}, w, cover.comparable, reads)),
+            section('notable', 'Worth passing on', notable(d || {}, w, cover.comparable, reads, groups)),
             section('compare', cover.comparable ? `Compared with ${BEFORE[w]}` : 'In numbers', compareTable(d, w, cover.comparable))),
           groupSection(groups, w),
           h('div', { class: 'digest__row' },

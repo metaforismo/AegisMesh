@@ -3,11 +3,11 @@
 import { h, mount } from '../lib/dom.js';
 import { ApiError, describeError } from '../lib/api.js';
 import { isMissingEndpoint } from '../lib/insight.js';
-import { formatDateTime, formatDurationMs } from '../lib/format.js';
+import { formatDateTime, formatDurationMs, formatMoment } from '../lib/format.js';
 import { glossaryEntry } from '../lib/glossary.js';
 import { PREF_SOURCES } from '../lib/prefs.js';
 import {
-  roleText, sourceMeta, kindLabel, authLabel, keyStatusMeta, EXPIRY_DEFAULT, expiryLabel, expiryOptions,
+  roleText, sourceMeta, kindLabel, authLabel, keyStatusMeta, EXPIRY_DEFAULT, expiryLabel, ownExpiryOptions,
   validateKeyLabel, isSessionHandle, isKeyId, keysLine, sentence,
 } from '../lib/settings.js';
 import { panel, kv, table, badge, chip, timeEl, copyable, banner, empty, toast, helpTip, failureState } from '../ui/components.js';
@@ -296,15 +296,17 @@ export function revokeKeyFlow(k, { revoke, after, owner = 'your account' }) {
 
 // The create form: a label and a lifetime. `create(body)` returns the
 // minted key; the reveal panel shows its token once.
-export function createKeyForm({ create, onMinted, owner = '', limits = null }) {
-  const lifetimes = expiryOptions(limits);
+// `latest` and `rule` come from the own keys: how long such a key can last at
+// most, and the server's sentence on why.
+export function createKeyForm({ create, onMinted, owner = '', limits = null, latest = null, rule = '' }) {
+  const lifetimes = ownExpiryOptions(limits, latest);
   const summary = errorSummary();
   const labelField = formField({
     label: 'Label',
-    control: h('input', { class: 'input', type: 'text', name: 'label', maxlength: 64, autocomplete: 'off', spellcheck: 'false', placeholder: 'for example siem-pull on splunk-hf-01' }),
-    hint: 'The script or host that will use it. Never put a secret here.',
+    control: h('input', { class: 'input', type: 'text', name: 'label', maxlength: 64, autocomplete: 'off', spellcheck: 'false', placeholder: owner ? 'for example laptop, or nightly export' : 'for example nightly export' }),
+    hint: 'Where it will be used, so you know what stops if you revoke it. Never put a secret here.',
   });
-  const expiry = choices({ legend: 'Expires after', name: 'expiry', options: lifetimes.presets.map((d) => [String(d), expiryLabel(d)]), value: String(lifetimes.def) });
+  const expiry = choices({ legend: 'Expires after', name: 'expiry', options: [...lifetimes.presets.map((d) => [String(d), expiryLabel(d)]), ...(lifetimes.rest ? [['rest', `When yours does, ${formatMoment(lifetimes.rest)}`]] : [])], value: lifetimes.def ? String(lifetimes.def) : 'rest', hint: lifetimes.rest && typeof rule === 'string' ? rule : undefined });
   const submit = h('button', { class: ['btn', 'btn--primary'], type: 'submit' }, icon('plus', { size: 'sm' }), 'Create key');
   const form = h('form', { class: 'form', novalidate: true },
     summary.el,
@@ -314,7 +316,8 @@ export function createKeyForm({ create, onMinted, owner = '', limits = null }) {
     submit, busyLabel: 'Creating…', summary,
     checks: [{ field: labelField, label: 'Label', validate: () => validateKeyLabel(labelField.control.value) }],
     onSubmit: async () => {
-      let minted = await create({ label: labelField.control.value.trim(), expires_in_days: Number(expiry.value()) || lifetimes.def || EXPIRY_DEFAULT });
+      // Without a number of days the key lasts as long as it may.
+      let minted = await create({ label: labelField.control.value.trim(), ...(expiry.value() === 'rest' ? {} : { expires_in_days: Number(expiry.value()) || lifetimes.def || EXPIRY_DEFAULT }) });
       labelField.control.value = '';
       onMinted(minted);
       minted = null;
@@ -335,6 +338,7 @@ async function keys(v) {
   const revealSlot = h('div');
   const listSlot = h('div');
   let reveal = null;
+  let mine = null;
   v.cleanups.push(() => reveal?.destroy());
   const load = async () => {
     let res;
@@ -349,6 +353,7 @@ async function keys(v) {
       mount(listSlot, isMissingEndpoint(err) ? olderServerState() : panel({ body: sectionError(err, load) }));
       return;
     }
+    mine = res;
     const items = Array.isArray(res?.items) ? res.items : [];
     mount(listSlot, panel({
       title: 'Your API keys', flush: true, meta: keysLine(items),
@@ -356,7 +361,9 @@ async function keys(v) {
         : empty('No API keys yet', '', null, { icon: 'key' }),
     }));
   };
-  const form = createKeyForm({
+  const formSlot = h('div');
+  const buildForm = () => createKeyForm({
+    latest: mine?.latest_expiry, rule: mine?.rule,
     create: (body) => ctx.api.createMyKey(body),
     onMinted: (minted) => {
       reveal?.destroy();
@@ -367,9 +374,10 @@ async function keys(v) {
     },
   });
   await load();
+  mount(formSlot, buildForm());
   return h('div', { class: 'stack-lg' },
     revealSlot,
-    panel({ title: 'Create an API key', actions: helpTip(glossaryEntry('apikey')), body: form }),
+    panel({ title: 'Create an API key', actions: helpTip(glossaryEntry('apikey')), body: formSlot }),
     listSlot);
 }
 

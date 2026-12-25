@@ -156,7 +156,7 @@ export const HEALTH = Object.freeze({
   off: { badge: 'neutral', label: 'Off' },
 });
 export const healthMeta = (s) => HEALTH[s] || { badge: 'neutral', label: 'Unknown' };
-export const COMPONENT_LABEL = Object.freeze({ console: 'Console', storage: 'Evidence storage', index: 'Event index', sensors: 'Sensors', fleet: 'Fleet', oidc: 'Single sign-on', settings: 'Console settings' });
+export const COMPONENT_LABEL = Object.freeze({ console: 'Console', storage: 'Evidence storage', index: 'Event index', sensors: 'Sensors', fleet: 'Fleet', oidc: 'Single sign-on', settings: 'Console settings', visitor_memory: 'Memory of visitors' });
 
 // API key lifetimes offered in the create form (the server allows 1..365).
 export const EXPIRY_PRESETS = Object.freeze([30, 90, 180, 365]);
@@ -170,6 +170,17 @@ export function expiryOptions(limits) {
   const list = presets.length ? presets : [max];
   const def = Number.isInteger(limits?.default_key_days) && list.includes(limits.default_key_days) ? limits.default_key_days : (list.includes(EXPIRY_DEFAULT) ? EXPIRY_DEFAULT : list[list.length - 1]);
   return { presets: list, def };
+}
+// The same for a key somebody makes for their own account: it cannot last
+// longer than the key they signed in with (`latest`, null: no such limit).
+// `rest` is all the time that is left; no choice of days reaches that far.
+export function ownExpiryOptions(limits, latest, now = Date.now()) {
+  const all = expiryOptions(limits);
+  const end = Date.parse(latest ?? '');
+  if (!Number.isFinite(end)) return { ...all, rest: '' };
+  const presets = all.presets.filter((d) => now + d * 86400e3 <= end);
+  if (presets.length === all.presets.length) return { ...all, rest: '' };
+  return { presets, def: presets.includes(all.def) ? all.def : 0, rest: latest };
 }
 // Whether the console may change an account: the server's `editable` when
 // present, else the source rule.
@@ -216,6 +227,7 @@ export function refusalMessage(err, { what = 'this change' } = {}) {
   if (reason === 'last_admin') return 'This would leave no active admin. Make another account an admin first, then try again.';
   if (reason === 'not_managed') return 'This account is not managed in the console: configured operators change in the config file, single sign-on identities at the identity provider.';
   if (reason === 'name_taken') return 'An account with this name already exists. Choose another name.';
+  if (reason === 'key_outlives_yours') return 'The key you signed in with ends before that. Choose a shorter time or “When yours does”; somebody else with the right to manage accounts can make you one that lasts longer.';
   if (reason === 'limit_reached') return `The server's limit is reached. Revoke or remove something first. (${err?.message || 'limit reached'})`;
   if (err?.status === 403) return `The server refused ${what}: your account does not have the permission it needs. Ask an admin.`;
   if (err?.status === 404) return 'It no longer exists on the server. Reload the page.';

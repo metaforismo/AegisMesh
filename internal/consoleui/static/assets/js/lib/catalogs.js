@@ -12,8 +12,9 @@
 import { isSeverity, severityLabel } from './taxonomy.js';
 import { formatCount } from './format.js';
 import { DIGEST_WINDOWS, normalizeDigestWindow } from './route.js';
-import { readCoverage, coverageNote, coveredWhen, isPartial, mayCompare } from './coverage.js';
-import { readGroups, visitorEvents, previousVisitorEvents } from './visit.js';
+import { readCoverage, coverageNote, coveredWhen, isPartial, mayCompare, readVisitors, localWords, sinceText } from './coverage.js';
+import { digestGroups, visitorEvents, previousVisitorEvents } from './visit.js';
+import { reachesPast, sinceDay } from './memory.js';
 
 const isCount = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 const count = (v) => (isCount(v) ? formatCount(v) : '—');
@@ -224,7 +225,7 @@ const FIGURES = [
   ['events', 'Events'],
   ['interaction', 'Interactions'],
   ['canary_invocation', 'Decoy tool calls'],
-  ['correlation_signal', 'Correlation signals'],
+  ['correlation_signal', 'Signals AegisMesh wrote'],
   ['sources', 'Visitors'],
   ['sensors_active', 'Decoys with events'],
 ];
@@ -256,9 +257,13 @@ export function digestFigures(d) {
   const engine = isCount(d?.totals?.correlation_signal) && d.totals.correlation_signal > 0 ? 1 : 0;
   const engineBefore = isCount(d?.previous_totals?.correlation_signal) && d.previous_totals.correlation_signal > 0 ? 1 : 0;
   const read = (totals, key, visitors, minus) => (key === 'events' ? visitors : key === 'sensors_active' && isCount(totals?.[key]) ? Math.max(0, totals[key] - minus) : totals?.[key]);
+  const who = readVisitors(d?.visitors);
+  const whoFrom = who && isPartial(readCoverage(d?.window_coverage)) ? sinceText(who.period?.from) : '';
   return FIGURES.map(([key, label]) => {
     const cur = read(d?.totals, key, visitorEvents(d), engine);
     const prev = comparable ? read(d?.previous_totals, key, previousVisitorEvents(d), engineBefore) : null;
+    // Visitors are counted over the whole window, also past the events.
+    if (key === 'sources' && who) return { key, label: [label, whoFrom, localWords(who.local)].filter(Boolean).join(', ').replace(`${label}, since`, `${label} since`), current: who.total, previous: isCount(prev) ? prev : null, change: !isCount(prev) ? '—' : who.total === prev ? 'same' : `${who.total > prev ? '+' : '−'}${formatCount(Math.abs(who.total - prev))}` };
     const known = isCount(cur) && isCount(prev);
     const diff = known ? cur - prev : null;
     return { key, label, current: isCount(cur) ? cur : null, previous: isCount(prev) ? prev : null, change: diff === null ? '—' : diff === 0 ? 'same' : `${diff > 0 ? '+' : '−'}${formatCount(Math.abs(diff))}` };
@@ -291,15 +296,16 @@ export function digestLead(d) {
     } else s.push(t('.'));
     out.push(s);
   }
-  const src = d?.totals?.sources;
+  const all = readVisitors(d?.visitors);
+  const src = all ? all.total : d?.totals?.sources;
   if (isCount(src) && src > 0) {
-    const s = [num(src), t(` ${plural(src, 'visitor', 'visitors')}`)];
+    const s = [num(src), t(` ${plural(src, 'visitor', 'visitors')}${all && isPartial(cover) ? ` came ${sinceText(all.period?.from)}` : ''}${all && localWords(all.local) ? `, ${localWords(all.local)}` : ''}`)];
     if (comparable && isCount(d?.new_sources) && isCount(d?.returning_sources)) s.push(t(': '), num(d.new_sources), t(' not seen in the window before and '), num(d.returning_sources), t(' returning.'));
     else s.push(t('.'));
     out.push(s);
   }
-  const groups = (readGroups(d?.visit_groups)?.groups || []).filter((g) => g.adds).slice(0, 3);
-  if (groups.length) out.push(groups.flatMap((g, i) => [t(i ? (i === groups.length - 1 ? ' and ' : ', ') : 'Of them, '), num(g.visitors), t(` ${g.code.startsWith('rule:') ? `matched ${g.code.slice(5)}` : g.clause}`)]).concat(t('.')));
+  const groups = (digestGroups(d)?.groups || []).filter((g) => g.adds && !(isPartial(cover) && all && !g.whole)).slice(0, 3);
+  if (groups.length) out.push(groups.flatMap((g, i) => [t(i ? (i === groups.length - 1 ? ' and ' : ', ') : 'Of them, '), num(g.whole?.visitors ?? g.visitors), t(` ${g.code.startsWith('rule:') ? `matched ${g.code.slice(5)}` : g.clause}`)]).concat(t('.')));
   const auto = d?.sessions_consistent_with_automation;
   if (isCount(auto) && auto > 0) out.push([num(auto), t(` ${plural(auto, 'visit reads', 'visits read')} as automated (a reading, not a verdict).`)]);
   const ht = d?.honeytoken_hits;
@@ -396,7 +402,9 @@ export function digestMarkdown(d, { asOfText = '', organization = '' } = {}) {
   if (cover.comparable) {
     lines.push(`- New visitors (absent from the window before): ${count(d?.new_sources)}`);
     lines.push(`- Returning visitors: ${count(d?.returning_sources)}`);
-  } else lines.push(`- Visitors: ${count(d?.totals?.sources)}`);
+  } else lines.push(`- ${digestFigures(d).find((f) => f.key === 'sources')?.label || 'Visitors'}: ${count(readVisitors(d?.visitors)?.total ?? d?.totals?.sources)}`);
+  const who = digestGroups(d);
+  if (who?.seen?.known && reachesPast(who.memory, who.period?.since)) lines.push(`- First visit since ${sinceDay(who.memory.since)}: ${count(who.seen.first)}. Here before: ${count(who.seen.before)}`);
   lines.push(`- Visits that read as automated: ${count(d?.sessions_consistent_with_automation)}`);
   lines.push('', '## Most cited rules', '');
   const rules = arr(d?.top_rules).filter((r) => typeof r?.rule_id === 'string');

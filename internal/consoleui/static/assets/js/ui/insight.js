@@ -13,7 +13,7 @@ import { stageTag } from './story.js';
 // ---- Actor profile ---------------------------------------------------------------
 
 // The reading as a shape plus words. `compact` is for tables: the short
-// label and the count of observed signals.
+// label and the count of signs seen.
 export function actorChip(actor, { compact = false } = {}) {
   const p = actorProfile(actor);
   const m = p || actorMeta('');
@@ -22,7 +22,7 @@ export function actorChip(actor, { compact = false } = {}) {
     h('span', { class: 'actor__mark', 'aria-hidden': 'true' }),
     h('span', { class: 'actor__label' }, compact ? m.short : m.label),
     p && compact ? h('span', { class: 'actor__count' }, ` · ${count}`) : null,
-    p && compact ? h('span', { class: 'visually-hidden' }, ' signals observed') : null);
+    p && compact ? h('span', { class: 'visually-hidden' }, ' signs seen') : null);
 }
 
 // Three bars and a word: how much weight the server gives a signal. Never
@@ -36,7 +36,7 @@ export function strengthMeter(meta) {
 function signalRow(s) {
   return h('li', { class: ['signal', s.present ? 'signal--present' : 'signal--absent'] },
     h('p', { class: 'signal__title' },
-      h('span', { class: 'visually-hidden' }, s.present ? 'Observed: ' : 'Not observed: '),
+      h('span', { class: 'visually-hidden' }, s.present ? 'Seen: ' : 'Not seen: '),
       s.label, s.decisive ? h('span', { class: 'signal__basis' }, 'The reading rests on this') : null),
     s.detail ? h('p', { class: 'signal__detail' }, s.detail) : null,
     s.present ? h('p', { class: 'signal__side' }, strengthMeter(s.strength), h('span', null, LEANS[s.meta.leans] || LEANS.context)) : null);
@@ -53,9 +53,9 @@ export function actorProfileView(actor, { lead = true } = {}) {
     lead ? h('p', { class: 'profile__reading' }, actorChip(actor)) : null,
     lead && p.summary ? h('p', { class: 'profile__summary' }, p.summary) : null,
     lead ? h('p', { class: 'profile__tally' }, `${p.tally}. A reading, not a score or an identity.`) : null,
-    p.present.length ? h('ul', { class: 'signals', 'aria-label': 'Signals observed' }, p.present.map(signalRow)) : null,
+    p.present.length ? h('ul', { class: 'signals', 'aria-label': 'Signs seen' }, p.present.map(signalRow)) : null,
     p.absent.length ? h('details', { class: 'fold' },
-      h('summary', null, `${p.absent.length} looked for and not observed`),
+      h('summary', null, `${p.absent.length} looked for and not seen`),
       h('ul', { class: ['signals', 'signals--absent'] }, p.absent.map(signalRow))) : null);
 }
 
@@ -134,7 +134,7 @@ export function campaignScoreView(c, { sessionHref, lanes: laneCap = SCORE_LANES
         h('span', { class: 'score__num' }, String(i + 1)),
         stageTag(st.stage),
         h('span', { class: 'score__shape' }, evidence(st.shape, { max: 26 })),
-        h('span', { class: 'score__share' }, st.sessions === null ? '—' : `${formatCount(st.sessions)} of ${formatCount(score.total)}`))));
+        h('span', { class: 'score__share' }, st.sessions === null ? '—' : `${formatCount(st.sessions)} of ${formatCount(score.total)}${st.unknown ? `, ${formatCount(st.unknown)} not known` : ''}`))));
     const rows = lanes.map((lane) => {
       const s = lane.session;
       const id = typeof s.id === 'string' && /^[0-9a-f]{32}$/.test(s.id) ? s.id : '';
@@ -146,8 +146,8 @@ export function campaignScoreView(c, { sessionHref, lanes: laneCap = SCORE_LANES
           h('span', { class: 'score__when' }, timeEl(s.first_seen, { relative: true }), ' · ', plural(lane.performed, 'step'))),
         lane.cells.slice(0, nSteps).map((cell, i) => h('td', { class: ['score__cell', `score__cell--${cell.state}`, score.shared[i] ? 'is-shared' : ''] },
           h('span', { class: 'score__mark', 'aria-hidden': 'true' }),
-          h('span', { class: 'score__t', 'aria-hidden': 'true' }, cell.state === 'performed' ? offsetText(cell.offset) : ''),
-          h('span', { class: 'visually-hidden' }, cell.state === 'performed' ? `Performed${cell.offset !== null ? ` at ${offsetText(cell.offset)}` : ''}` : cell.state === 'absent' ? 'Not performed' : 'Not reported per visit'))));
+          h('span', { class: 'score__t', 'aria-hidden': 'true' }, cell.state === 'performed' ? offsetText(cell.offset) : cell.state === 'later' ? 'not known' : ''),
+          h('span', { class: 'visually-hidden' }, cell.state === 'performed' ? `Performed${cell.offset !== null ? ` at ${offsetText(cell.offset)}` : ''}` : cell.state === 'absent' ? 'Not performed' : cell.state === 'later' ? 'Not known: this visit went on past the steps that were compared' : 'Not reported per visit'))));
     });
     mount(wrap, h('table', { class: 'score' },
       h('caption', { class: 'visually-hidden' }, `Campaign score: one row per visit, one column per shared step. ${scoreShownText(lanes.length, score.lanes.length, nSteps, score.steps.length)}`),

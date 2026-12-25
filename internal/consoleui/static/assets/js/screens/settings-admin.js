@@ -201,6 +201,9 @@ async function accountDetail(v) {
   ]);
   const roleList = rl.items || [];
   const limits = listed.value?.limits || {};
+  // A key an administrator makes for the own account is held to the same
+  // limit as one made under Sign-ins and keys.
+  const own = v.me?.id && v.me.id === accountId ? await Promise.resolve(ctx.api.myKeys?.({ signal: ctx.signal })).catch(() => null) : null;
   if (first.error) {
     if (first.error instanceof ApiError && first.error.status === 404) {
       return panel({ body: empty('Account not found', 'It may have been removed, or the link is from another server.', h('a', { href: '#/settings/accounts' }, 'Go to accounts'), { icon: 'search' }) });
@@ -211,7 +214,7 @@ async function accountDetail(v) {
   v.lead = `${sourceMeta(first.value?.source).long}, ${kindLabel(first.value?.kind).toLowerCase()}. ${accountEditable(first.value) ? '' : 'Read-only here, except for revoking its keys and sessions.'}`;
   v.about = [
     [sourceMeta(first.value?.source).long, sourceMeta(first.value?.source).why],
-    ['Its keys', first.value?.source === 'config' ? 'A configured operator creates its own keys in its Settings. You can revoke them here.' : first.value?.source === 'oidc' ? 'Single sign-on identities do not use API keys on this server.' : 'The account signs in with API keys; there is no password. A key keeps working when the role changes, with the new role.'],
+    ['Its keys', first.value?.source === 'config' ? 'A configured operator signs in with the token in the configuration file and cannot make keys. One it still has can be revoked here.' : first.value?.source === 'oidc' ? 'Single sign-on identities do not use API keys on this server.' : 'The account signs in with API keys; there is no password. A key keeps working when the role changes, with the new role.'],
     ['Its sessions', 'They end when they expire, idle out or are revoked.'],
   ];
 
@@ -328,7 +331,7 @@ async function accountDetail(v) {
       title: 'API keys', flush: true, meta: keysLine(keyItems),
       body: h('div', null,
         managed && a.status === 'active' ? h('div', { class: 'panel-inset' }, createKeyForm({
-          owner: a.name, limits,
+          owner: a.name, limits, latest: own?.latest_expiry, rule: own?.rule,
           create: (body) => ctx.api.createAccountKey(a.id, body),
           onMinted: (minted) => {
             reveal?.destroy();

@@ -57,7 +57,9 @@ export function paceScale(sessions, n, { x0, width }) {
 }
 
 // One row per visit that has marks. `xOf(mark)` places a mark.
-export function compareRows(sessions, n, { xOf, top = 0, rowHeight = 26 } = {}) {
+// `unsure`: the steps that visits may have taken after what was kept, so a
+// row without one of those is not said to have skipped it.
+export function compareRows(sessions, n, { xOf, top = 0, rowHeight = 26, unsure = new Set() } = {}) {
   const rows = [];
   for (const s of arr(sessions)) {
     const marks = marksOf(s, n);
@@ -68,7 +70,8 @@ export function compareRows(sessions, n, { xOf, top = 0, rowHeight = 26 } = {}) 
     const got = new Set(marks.map((m) => m.i));
     rows.push({
       session: s, y, marks: placed, from: Math.min(...placed.map((m) => m.x)), to: Math.max(...placed.map((m) => m.x)),
-      skipped: Array.from({ length: n }, (_, i) => i).filter((i) => !got.has(i)), stopped: last, took: Math.max(...marks.map((m) => m.t)),
+      skipped: Array.from({ length: n }, (_, i) => i).filter((i) => !got.has(i) && !unsure.has(i)),
+      unknown: Array.from({ length: n }, (_, i) => i).filter((i) => !got.has(i) && unsure.has(i)), stopped: last, took: Math.max(...marks.map((m) => m.t)),
     });
   }
   return { rows, height: rows.length * rowHeight };
@@ -77,10 +80,10 @@ export function compareRows(sessions, n, { xOf, top = 0, rowHeight = 26 } = {}) 
 // Which way a route differs from visit to visit, in one sentence.
 export function routeSpread(rows, n) {
   if (!rows.length) return '';
-  const whole = rows.filter((r) => !r.skipped.length).length;
+  const whole = rows.filter((r) => !r.skipped.length && !r.unknown?.length).length;
   const quick = Math.min(...rows.map((r) => r.took));
   const slow = Math.max(...rows.map((r) => r.took));
-  return { whole, quick, slow, text: whole === rows.length ? `All ${formatCount(rows.length)} took every step` : `${formatCount(whole)} of ${formatCount(rows.length)} took all ${formatCount(n)} steps` };
+  return { whole, quick, slow, text: whole === rows.length ? `All ${formatCount(rows.length)} took every step` : `${formatCount(whole)} of ${formatCount(rows.length)} took all ${formatCount(n)} steps${rows.some((r) => r.unknown?.length) ? ' that were compared' : ''}` };
 }
 
 // "39 read as a possible AI agent, 10 as automated, 21 without a clear reading"
@@ -99,7 +102,9 @@ export function campaignsAnswer(res, now = Date.now()) {
   const items = arr(res?.items);
   const total = Number.isInteger(res?.total_campaigns) ? res.total_campaigns : items.length;
   if (!total) return { total, listed: 0, title: 'No campaigns yet' };
-  const fresh = items.filter((c) => now - Date.parse(c?.first_seen) < 86400e3).length;
+  // The visits that are read reach back a day or so, so by them every campaign
+  // is young. The memory knows when a second address first took the steps.
+  const fresh = items.filter((c) => c?.before_sample !== true && now - Date.parse(c?.memory?.shared_since || c?.first_seen) < 86400e3).length;
   const cut = total > items.length || res?.truncated === true;
   const when = fresh === 0 ? '' : fresh === total ? `, ${total === 1 ? '' : total === 2 ? 'both ' : 'all '}first seen in the last day` : `, ${cut ? 'at least ' : ''}${formatCount(fresh)} first seen in the last day`;
   return { total, listed: items.length, title: `${plural(total, 'campaign')}${when}` };

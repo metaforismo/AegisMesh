@@ -34,7 +34,8 @@ export function playbookGlyph(c, { width = 264 } = {}) {
 // step; the returned hot(i, on) does the reverse.
 export function playbookView(c, { sessionHref, cap = 24, onStep = () => {} } = {}) {
   const n = c.steps.length;
-  const all = compareRows(c.sessions, n, { xOf: () => 0 }).rows;
+  const unsure = new Set(c.steps.flatMap((s, i) => (s.unknown ? [i] : [])));
+  const all = compareRows(c.sessions, n, { xOf: () => 0, unsure }).rows;
   const spread = routeSpread(all, n);
   let mode = 'steps';
   // A few over the cap are not worth a button.
@@ -85,7 +86,7 @@ export function playbookView(c, { sessionHref, cap = 24, onStep = () => {} } = {
     const timed = mode === 'time' && all.length > 0;
     const scale = timed ? paceScale(all.map((r) => r.session), n, { x0: x0 + 10, width: plotW - 20 }) : null;
     const rowsTop = L.height + labelH + (timed ? 22 : 6);
-    const R = compareRows(all.slice(0, shown).map((r) => r.session), n, { xOf: (m) => (timed ? scale.x(m.t) : L.stops[m.i].x), top: rowsTop, rowHeight });
+    const R = compareRows(all.slice(0, shown).map((r) => r.session), n, { xOf: (m) => (timed ? scale.x(m.t) : L.stops[m.i].x), top: rowsTop, rowHeight, unsure });
     const H = rowsTop + R.height + 4;
     base.setAttribute('viewBox', `0 0 ${w} ${H}`);
     base.setAttribute('width', String(w));
@@ -129,10 +130,11 @@ export function playbookView(c, { sessionHref, cap = 24, onStep = () => {} } = {
       const rail = svg('path', { class: ['tline', `tline--${trackTone(s.max_severity)}`], d: railPath(row.from, row.to, y, { texture, seed: seedOf(s.id) }) });
       rail.style.strokeWidth = String(weight);
       if (trackDash(texture, weight)) rail.style.strokeDasharray = trackDash(texture, weight);
-      const label = `Visit from ${String(s.source ?? '')}: ${row.skipped.length ? `${n - row.skipped.length} of ${n} steps, without step ${row.skipped.map((k) => k + 1).join(', ')}` : `all ${n} steps`}, in ${formatDurationMs(row.took)}. ${readingOf(s).phrase}.`;
+      const label = `Visit from ${String(s.source ?? '')}: ${row.skipped.length ? `${n - row.skipped.length} of ${n} steps, without step ${row.skipped.map((k) => k + 1).join(', ')}` : row.unknown.length ? `${n - row.unknown.length} of ${n} steps` : `all ${n} steps`}${row.unknown.length ? `, not known for step ${row.unknown.map((k) => k + 1).join(', ')}` : ''}, in ${formatDurationMs(row.took)}. ${readingOf(s).phrase}.`;
       const body = [
         svg('rect', { class: 'route__hit', x: 0, y: row.y - rowHeight / 2, width: w, height: rowHeight, rx: 4 }), rail,
         timed ? null : row.skipped.filter((k) => k < n).map((k) => svg('path', { class: 'route__skip', d: markPath('interaction', L.stops[k].x, y, 3) })),
+        timed ? null : row.unknown.filter((k) => k < n).map((k) => svg('text', { class: 'visit__n', x: L.stops[k].x, y: y + 4, 'text-anchor': 'middle' }, '?')),
         row.marks.map((m) => svg('path', { class: 'rstop', d: markPath('interaction', m.x, y, 3.5) })),
         svg('text', { class: 'route__took', x: w, y: (phone ? row.y - 8 : row.y) + 4, 'text-anchor': 'end' }, formatDurationMs(row.took))];
       const a = isSessionId(s.id)

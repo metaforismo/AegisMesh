@@ -45,7 +45,7 @@ export function notificationRow(it, { onOpen, onRead, now, hrefOf = (x) => x.hre
       h('p', { class: 'notify-item__meta' },
         sevChip(it.severity),
         it.last_at || it.created_at ? timeEl(it.last_at || it.created_at, { relative: true, now }) : null,
-        it.group_count > 1 ? h('span', { class: 'notify-item__count', title: 'Repeats are counted here rather than listed again' }, `${formatCount(it.group_count)} times${it.last_at && it.last_at !== it.created_at ? ` since ${formatMoment(it.created_at, now)}` : ''}`) : null)),
+        it.group_count > 1 && !it.events ? h('span', { class: 'notify-item__count', title: 'Repeats are counted here rather than listed again' }, `${formatCount(it.group_count)} times${it.last_at && it.last_at !== it.created_at ? ` since ${formatMoment(it.created_at, now)}` : ''}`) : null)),
     mark);
 }
 

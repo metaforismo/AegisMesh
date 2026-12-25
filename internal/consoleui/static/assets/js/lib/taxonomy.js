@@ -71,7 +71,7 @@ export const AUDIT_ACTIONS = Object.freeze([
   'session.login', 'session.login_failed', 'session.logout',
   'session.oidc_login', 'session.oidc_denied', 'session.tenant_switch',
   'investigation.create', 'investigation.update', 'investigation.note',
-  'investigation.attach', 'investigation.detach', 'investigation.archive', 'investigation.restore', 'investigation.delete', 'audit.read', 'audit.verify',
+  'investigation.assign', 'investigation.attach', 'investigation.detach', 'investigation.archive', 'investigation.restore', 'investigation.delete', 'audit.read', 'audit.verify',
   'authz.denied',
   'fleet.token.create', 'fleet.token.delete', 'fleet.node.enroll', 'fleet.node.revoke',
   'fleet.node.rejected',
@@ -83,6 +83,8 @@ export const AUDIT_ACTIONS = Object.freeze([
   // Round 6: custom roles, console settings, accepted posture risk.
   'role.create', 'role.update', 'role.delete', 'settings.update', 'settings.revert',
   'posture.accept', 'posture.unaccept',
+  // Round 8: the inbox.
+  'notification.read', 'notification.preferences',
 ]);
 
 export function roleAtLeast(role, minimum) {

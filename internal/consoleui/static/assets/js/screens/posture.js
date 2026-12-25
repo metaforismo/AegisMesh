@@ -150,7 +150,11 @@ export default {
     }
     const only = ctx.route.query.show === 'attention';
     const counts = postureCounts(res);
-    const { groups, attention, accepted, total } = postureGroups(res?.checks);
+    const { groups, attention: raised, accepted, total } = postureGroups(res?.checks);
+    // "Fix first" asks for something. A check that raises its hand without
+    // saying what to do is worth reading, and stands apart.
+    const attention = raised.filter((c) => c.recommendation);
+    const known = raised.filter((c) => !c.recommendation);
     // Accepted risk (round 6): offered where the server reports `accepted`
     // on its checks and the role may change settings.
     const supports = (res?.checks || []).some((c) => c && 'accepted' in c);
@@ -219,12 +223,13 @@ export default {
       plan.once ? ['Accepting a risk here', why(plan.once)] : null,
       ['Changing the configuration', 'The console cannot edit it. Change the file and restart, then reload this page.'],
     ].filter(Boolean);
+    const fixes = Math.max(0, counts.attention - known.length);
     const more = accepted.length ? `, ${counts.accepted} accepted` : '';
     const rest = groups.map((g) => ({ ...g, items: g.items.filter((c) => c.status.key !== 'attention' && c.status.key !== 'accepted') })).filter((g) => g.items.length);
 
     mount(root,
       pageHead({
-        title: !total ? 'The server returned no checks' : counts.attention ? `${plural(counts.attention, 'thing')} to fix${more}` : `Nothing needs attention${more}`,
+        title: !total ? 'The server returned no checks' : fixes ? `${plural(fixes, 'thing')} to fix${more}` : `Nothing needs attention${more}`,
         lead: [
           total ? `${counts.ok} of ${plural(total, 'check')} look right. ` : null,
           h('span', { class: 'page-head__qual' }, res?.scope === 'evidence_only' ? 'Evidence only: this tenant has no local configuration to review. ' : null,
@@ -241,6 +246,7 @@ export default {
         accepted.length && !only ? h('section', { class: ['story-side', 'paccs'], 'aria-labelledby': 'acc-title' },
           h('h2', { id: 'acc-title' }, 'Accepted, still present'),
           h('ul', null, accepted.map((c) => acceptedItem(c, revokeBtn(c))))) : null),
+      known.length && !only ? h('section', { 'aria-labelledby': 'known-title', class: 'prest' }, h('h2', { id: 'known-title' }, 'Worth knowing, nothing to fix'), h('ul', { class: 'pquiets' }, known.map(quietItem))) : null,
       only || !rest.length ? null : h('section', { 'aria-labelledby': 'rest-title', class: 'prest' },
         h('h2', { id: 'rest-title' }, attention.length || accepted.length ? 'The rest asks for nothing' : 'What was checked'),
         h('div', { class: ['band', 'band--flush'] }, rest.map((g) => h('section', { class: 'band__col', 'aria-label': g.label },
