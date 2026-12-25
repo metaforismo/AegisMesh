@@ -1,17 +1,22 @@
 package console
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/console/auth"
 	"github.com/metaforismo/aegismesh/internal/console/permission"
+	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
+	"github.com/metaforismo/aegismesh/internal/observe"
 )
 
 // The large seed is the history a second operator judged. These tests hold the
@@ -169,4 +174,49 @@ func TestViewerChangesOnlyTheirOwnThings(t *testing.T) {
 			t.Errorf("a viewer may %s", route.pattern)
 		}
 	}
+}
+
+// TestAdministratorsCannotExtendThemselvesEither: the rule follows the account a
+// key is for, not the route. It is no boundary against somebody who manages
+// accounts, who can make another one; it ends the silent extension.
+func TestAdministratorsCannotExtendThemselvesEither(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "console")
+	index, err := evidenceindex.New(1000, observe.NewRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(role string) *Server {
+		return consoleWith(t, index, nil, func(o *Options) {
+			o.StateDir = dir
+			o.Config.Operators = []config.Operator{{Name: role, Role: role, TokenSHA256: auth.Digest("synthetic-" + role)}}
+		})
+	}
+	s := open("admin")
+	self, token := keyFor(t, s, "admin", 30)
+	other, _ := keyFor(t, s, "viewer", 30)
+	if w := bearer(s, token, "POST", "/api/v1/admin/accounts/"+other+"/keys", `{"label":"a colleague","expires_in_days":365}`); w.Code != 201 {
+		t.Fatalf("another account: %d %s", w.Code, w.Body)
+	}
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Now the only administrator is a managed account with a key that ends.
+	s = open("viewer")
+	for _, path := range []string{"/api/v1/admin/accounts/" + self + "/keys", "/api/v1/me/keys"} {
+		w := bearer(s, token, "POST", path, `{"label":"longer","expires_in_days":365}`)
+		if body := w.Body.String(); w.Code != 409 || !strings.Contains(body, "key_outlives_yours") || !strings.Contains(body, "another administrator") || !strings.Contains(body, "operator token from the configuration file") {
+			t.Errorf("%s: %d %s", path, w.Code, body)
+		}
+		if w := bearer(s, token, "POST", path, `{"label":"until then"}`); w.Code != 201 {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	// The way on that the refusal names.
+	s = open("admin")
+	call(t, s, "admin", "POST", "/api/v1/admin/accounts/"+self+"/keys", `{"label":"renewed","expires_in_days":365}`, 201)
 }

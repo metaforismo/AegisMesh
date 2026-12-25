@@ -103,11 +103,11 @@ func TestKeyLifecycleAndMatch(t *testing.T) {
 		{"ok", -1, ErrInvalid},
 		{"ok", 366, ErrInvalid},
 	} {
-		if _, _, err := store.CreateKey(account.ID, testCase.label, testCase.days, "cfg:alice"); !errors.Is(err, testCase.want) {
+		if _, _, err := store.CreateKey(account.ID, testCase.label, testCase.days, Maker{ID: "cfg:alice"}); !errors.Is(err, testCase.want) {
 			t.Fatalf("label %q days %d: err = %v", testCase.label, testCase.days, err)
 		}
 	}
-	view, token, err := store.CreateKey(account.ID, "SIEM pull", 0, "cfg:alice")
+	view, token, err := store.CreateKey(account.ID, "SIEM pull", 0, Maker{ID: "cfg:alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestKeyLifecycleAndMatch(t *testing.T) {
 	if _, _, ok := store.Match(digest(token)); ok {
 		t.Fatal("disabled account authenticated")
 	}
-	if _, _, err := store.CreateKey(account.ID, "more", 1, "cfg:alice"); !errors.Is(err, ErrDisabled) {
+	if _, _, err := store.CreateKey(account.ID, "more", 1, Maker{ID: "cfg:alice"}); !errors.Is(err, ErrDisabled) {
 		t.Fatalf("key for disabled account: %v", err)
 	}
 	active := StatusActive
@@ -152,7 +152,7 @@ func TestKeyLifecycleAndMatch(t *testing.T) {
 		t.Fatal("expired key authenticated")
 	}
 	// Revocation fails closed and is idempotent.
-	_, second, err := store.CreateKey(account.ID, "second", 1, "cfg:alice")
+	_, second, err := store.CreateKey(account.ID, "second", 1, Maker{ID: "cfg:alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,19 +177,19 @@ func TestKeyQuotaPrunesInactiveKeys(t *testing.T) {
 	account := mustCreate(t, store, "Quota", "viewer")
 	ids := []string{}
 	for range MaxKeysPerAccount {
-		view, _, err := store.CreateKey(account.ID, "k", 1, "cfg:alice")
+		view, _, err := store.CreateKey(account.ID, "k", 1, Maker{ID: "cfg:alice"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, view.ID)
 	}
-	if _, _, err := store.CreateKey(account.ID, "k", 1, "cfg:alice"); !errors.Is(err, ErrLimit) {
+	if _, _, err := store.CreateKey(account.ID, "k", 1, Maker{ID: "cfg:alice"}); !errors.Is(err, ErrLimit) {
 		t.Fatalf("eleventh active key: %v", err)
 	}
 	if _, _, err := store.RevokeKey(account.ID, ids[3], "cfg:alice", NoGuard); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.CreateKey(account.ID, "k", 1, "cfg:alice"); err != nil {
+	if _, _, err := store.CreateKey(account.ID, "k", 1, Maker{ID: "cfg:alice"}); err != nil {
 		t.Fatalf("key after revocation: %v", err)
 	}
 	stored, _ := store.Get(account.ID)
@@ -206,7 +206,7 @@ func TestKeyQuotaPrunesInactiveKeys(t *testing.T) {
 func TestLastAdminGuard(t *testing.T) {
 	store, _, _ := newStore(t)
 	admin := mustCreate(t, store, "Only Admin", "admin")
-	view, _, err := store.CreateKey(admin.ID, "admin key", 30, "cfg:alice")
+	view, _, err := store.CreateKey(admin.ID, "admin key", 30, Maker{ID: "cfg:alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestLastAdminGuard(t *testing.T) {
 func TestLastUsedThrottleAndFlush(t *testing.T) {
 	store, c, dir := newStore(t)
 	account := mustCreate(t, store, "Usage", "viewer")
-	_, token, err := store.CreateKey(account.ID, "k", 1, "cfg:alice")
+	_, token, err := store.CreateKey(account.ID, "k", 1, Maker{ID: "cfg:alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestLastUsedThrottleAndFlush(t *testing.T) {
 func TestPersistenceStrictnessAndForeignWriters(t *testing.T) {
 	store, c, dir := newStore(t)
 	account := mustCreate(t, store, "Persisted", "admin")
-	if _, _, err := store.CreateKey(account.ID, "k", 10, "cfg:alice"); err != nil {
+	if _, _, err := store.CreateKey(account.ID, "k", 10, Maker{ID: "cfg:alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.SetPreferences(account.ID, Preferences{Timezone: "local", DefaultWindow: "7d", Density: "compact", Theme: "dark", ReduceMotion: "on"}); err != nil {
@@ -426,5 +426,37 @@ func TestIdentityDirectoryEvictsLeastRecentlySeen(t *testing.T) {
 	}
 	if store.Preferences(first) != DefaultPreferences {
 		t.Fatal("evicted identity kept preferences")
+	}
+}
+
+// TestOwnKeysEndWithTheKeyInUse: the rule belongs to the store and depends only
+// on whose account it is and who asks.
+func TestOwnKeysEndWithTheKeyInUse(t *testing.T) {
+	store, _, _ := newStore(t)
+	account := mustCreate(t, store, "Synthetic", "admin")
+	given, _, err := store.CreateKey(account.ID, "given", 30, Maker{ID: "cfg:alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := Maker{ID: account.ID, KeyID: given.ID}
+	var outlives *ErrOutlives
+	if _, _, err := store.CreateKey(account.ID, "longer", 32, own); !errors.As(err, &outlives) || !outlives.Latest.Equal(given.ExpiresAt) {
+		t.Fatal(err)
+	}
+	for _, days := range []int{0, 30} {
+		if view, _, err := store.CreateKey(account.ID, "next", days, own); err != nil || !view.ExpiresAt.Equal(given.ExpiresAt) {
+			t.Fatalf("%d days: %+v, %v", days, view, err)
+		}
+	}
+	for _, key := range []string{"", "key_000000000000"} {
+		if _, _, err := store.CreateKey(account.ID, "unknown", 1, Maker{ID: account.ID, KeyID: key}); !errors.Is(err, ErrNotFound) {
+			t.Errorf("made with %q: %v", key, err)
+		}
+	}
+	if _, _, err := store.RevokeKey(account.ID, given.ID, "cfg:alice", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.CreateKey(account.ID, "after", 1, own); !errors.Is(err, ErrNotFound) {
+		t.Errorf("made with a revoked key: %v", err)
 	}
 }

@@ -194,7 +194,7 @@ func accountError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &outlives):
 		fail(w, 409, "key_outlives_yours", "the key you signed in with expires at "+outlives.Latest.UTC().Format(time.RFC3339)+
-			", and a key you make for yourself cannot last longer; choose fewer days, leave the lifetime out to use all the time left, or ask an administrator for a later date")
+			", and a key you make for yourself cannot last longer; choose fewer days, leave the lifetime out to use all the time left, or have another administrator, or somebody with an operator token from the configuration file, make a key with a later date")
 	case errors.Is(err, accounts.ErrInvalid):
 		fail(w, 400, "invalid_argument", "invalid account, key or preference fields")
 	case errors.Is(err, accounts.ErrNotFound):
@@ -309,19 +309,14 @@ func (s *Server) createMyKey(w http.ResponseWriter, r *http.Request, credentials
 }
 
 // ownKeyRule is shown where people make keys for themselves.
-const ownKeyRule = "A key you make for yourself cannot last longer than the key you signed in with. For a later date, ask an administrator."
+const ownKeyRule = "A key you make for yourself cannot last longer than the key you signed in with. For a later date, ask another administrator, or use an operator token from the configuration file."
 
-// mintKey makes a key for an account. With local false the holder makes it for
-// themselves, and it cannot outlive the key they used.
+// mintKey makes a key for an account. The store decides whose key it is and how
+// long it may last; no route says so.
 func (s *Server) mintKey(w http.ResponseWriter, r *http.Request, principal auth.Principal, accountID string, body keyRequest, local bool) {
-	var view accounts.KeyView
-	var token string
-	var err error
+	view, token, err := s.accounts.CreateKey(accountID, body.Label, body.ExpiresInDays, accounts.Maker{ID: principal.ID, KeyID: principal.KeyID})
 	made := ""
-	if local {
-		view, token, err = s.accounts.CreateKey(accountID, body.Label, body.ExpiresInDays, principal.ID)
-	} else {
-		view, token, err = s.accounts.CreateOwnKey(accountID, body.Label, body.ExpiresInDays, principal.KeyID)
+	if accountID == principal.ID {
 		made = " made_with=" + principal.KeyID
 	}
 	days := body.ExpiresInDays
