@@ -19,11 +19,12 @@
         "PI-001"
       ],
       "summary": "instruction-override phrasing directed at an automated agent",
-      "operator_review": "Review the linked evidence and surrounding context before deciding whether any response is warranted.",
+      "operator_review": "Look at the linked events before you decide whether to do anything. AegisMesh changes nothing by itself.",
       "next_steps": [
-        "Review linked evidence in the context of the decoy configuration.",
-        "Compare the signal with known benign testing and automation.",
-        "Record an operator disposition with the evidence reference."
+        "Open the linked events and see what this address did before and after.",
+        "Check whether it was your own test, scanner or monitoring.",
+        "Search your own firewall, VPN, sign-in and cloud logs for the same address. AegisMesh only sees its decoys.",
+        "Open a case and write down what you found."
       ],
       "evidence": [
         {
@@ -34,7 +35,7 @@
         }
       ],
       "false_positive_notes": [
-        "Signals can result from benign testing, automation, malformed clients, or configuration; they are not proof of an incident."
+        "Tests, monitoring, broken clients or a wrong setting can cause the same signal. It is not proof of an incident."
       ]
     }
   ]

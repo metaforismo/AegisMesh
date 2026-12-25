@@ -149,7 +149,7 @@ type SourceResolution struct {
 const (
 	integrityScopeObservation = "observation_payload_only"
 	verificationPayloadHash   = "payload_hash_consistent"
-	canarySummary             = "A canary invocation was observed; review the linked evidence and decoy configuration."
+	canarySummary             = "A trap was triggered: someone used something that exists only in a decoy."
 )
 
 // Generate validates every input envelope, parses only supported persisted
@@ -509,14 +509,15 @@ func buildRecommendation(e event.Envelope, parsed *parsedSignal) Recommendation 
 		ID:             RecommendationID(e.ID, e.Integrity.PayloadSHA256, rules),
 		RuleIDs:        rules,
 		Summary:        strings.Join(summaries, "; "),
-		OperatorReview: "Review the linked evidence and surrounding context before deciding whether any response is warranted.",
+		OperatorReview: "Look at the linked events before you decide whether to do anything. AegisMesh changes nothing by itself.",
 		NextSteps: []string{
-			"Review linked evidence in the context of the decoy configuration.",
-			"Compare the signal with known benign testing and automation.",
-			"Record an operator disposition with the evidence reference.",
+			"Open the linked events and see what this address did before and after.",
+			"Check whether it was your own test, scanner or monitoring.",
+			"Search your own firewall, VPN, sign-in and cloud logs for the same address. AegisMesh only sees its decoys.",
+			"Open a case and write down what you found.",
 		},
 		Evidence:           append([]EvidenceLink(nil), parsed.evidence...),
-		FalsePositiveNotes: []string{"Signals can result from benign testing, automation, malformed clients, or configuration; they are not proof of an incident."},
+		FalsePositiveNotes: []string{"Tests, monitoring, broken clients or a wrong setting can cause the same signal. It is not proof of an incident."},
 		SourceResolution:   parsed.sourceResolution,
 	}
 	if conflict, ok := conflictFor(rules); ok {
@@ -541,7 +542,7 @@ func conflictFor(rules []string) (ConflictMetadata, bool) {
 				Code:       "bounded_input_vs_content_signal",
 				RuleIDs:    sortedRuleIDs(append([]string{id}, others...)),
 				Resolution: "operator_review",
-				Note:       "The input-size signal may limit interpretation of content-derived signals; review the complete linked evidence before drawing conclusions.",
+				Note:       "The request was too large to be checked in full, so the other findings may be incomplete. Read the linked events before you decide.",
 			}, true
 		}
 	}
