@@ -5,7 +5,7 @@
 
 import { severityLabel, isSeverity, isDecoyKind, surfacesOf, decoysOf } from './taxonomy.js';
 import { formatCount, formatDurationMs, formatChangeRatio, truncate } from './format.js';
-import { trackTexture } from './track.js';
+import { trackTexture, visitParts } from './track.js';
 import { plural } from './insight.js';
 import { readCoverage, coveredWhen, isPartial, mayCompare, readVisitors, readLocal, readPeriod, localWords, sinceText } from './coverage.js';
 import { readMemory, seenSplit, sinceDay, firstTimers, reachesPast } from './memory.js';
@@ -21,6 +21,8 @@ const READINGS = {
 // no clear reading, or have been read by an earlier version of the rules.
 export function readingOf(s) {
   const r = { key: trackTexture(s), ...READINGS[trackTexture(s)] };
+  // It named more than one kind of client, so one reading covers unlike parts.
+  if (s?.actor?.mixed === true) return { ...r, short: `${r.short}, mixed`, phrase: `${r.phrase}, mixed`, mixed: true, whole: r.phrase };
   if (s?.unread) return { ...r, short: 'Not read', phrase: 'Not read' };
   return s?.oldRules ? { ...r, short: `${r.short}, by earlier rules`, phrase: `${r.phrase}, by earlier rules` } : r;
 }
@@ -270,8 +272,10 @@ export function fieldLead(ov, { since = '', window = '' } = {}) {
   const mine = localWords(all?.local);
   if (isCount(who) && who > 0) out.push({ id: 'visitors', segments: [{ t: 'num', v: formatCount(who) }, { t: 'text', v: `${who === 1 ? ' visitor' : ' visitors'}${all && cut ? ` ${sinceText(all.period?.from)}` : ''}${mine ? `, ${mine}` : ''}` }], route: { name: 'sources', query: { window } } });
   const by = ov?.by_severity || {};
+  // Signals carry a severity too: counted in, and told apart.
+  const wrote = ov?.signals_by_severity || {};
   const top = ['critical', 'high'].find((s) => isCount(by[s]) && by[s] > 0);
-  if (top) out.push({ id: 'severity', segments: [{ t: 'num', v: formatCount(by[top]) }, { t: 'text', v: ` ${top} ${by[top] === 1 ? 'event' : 'events'}` }], route: { name: 'events', query: { severity: top, since } } });
+  if (top) out.push({ id: 'severity', segments: [{ t: 'num', v: formatCount(by[top]) }, { t: 'text', v: ` ${top} ${by[top] === 1 ? 'event' : 'events'}${isCount(wrote[top]) && wrote[top] > 0 ? `, ${formatCount(wrote[top])} of them signals` : ''}` }], route: { name: 'events', query: { severity: top, since } } });
   const tools = ov?.totals?.canary_invocation;
   if (isCount(tools) && tools > 0) out.push({ id: 'canary', segments: [{ t: 'num', v: formatCount(tools) }, { t: 'text', v: ` decoy tool ${tools === 1 ? 'call' : 'calls'}` }], route: { name: 'events', query: { classification: 'canary_invocation', since } } });
   const last = out.at(-1);
@@ -320,6 +324,7 @@ export function storyAnswer(d) {
   const decoys = d?.timeline_truncated || !kinds.size ? decoysOf(d).length : kinds.size;
   const n = Number(d?.event_count) || 0;
   const dur = Number(d?.duration_ms) || 0;
+  const clients = new Set((visitParts(d)?.parts || []).map((p) => p.client)).size;
   const what = decoys ? `touched ${d?.sensors_truncated ? 'at least ' : ''}${plural(decoys, 'decoy')}` : `left ${plural(n, 'event')}`;
-  return [{ t: 'ev', v: String(d?.source ?? '') }, { t: 'text', v: ` ${what}${dur > 0 ? ` in ${formatDurationMs(dur)}` : ''}` }];
+  return [{ t: 'ev', v: String(d?.source ?? '') }, { t: 'text', v: ` ${what}${dur > 0 ? ` in ${formatDurationMs(dur).replace(' ', '\u00a0')}` : ''}${clients > 1 ? `, as ${clients} kinds of client` : ''}` }];
 }

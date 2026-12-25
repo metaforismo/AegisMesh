@@ -159,7 +159,7 @@ export const healthMeta = (s) => HEALTH[s] || { badge: 'neutral', label: 'Unknow
 export const COMPONENT_LABEL = Object.freeze({ console: 'Console', storage: 'Evidence storage', index: 'Event index', sensors: 'Sensors', fleet: 'Fleet', oidc: 'Single sign-on', settings: 'Console settings', visitor_memory: 'Memory of visitors' });
 
 // API key lifetimes offered in the create form (the server allows 1..365).
-export const EXPIRY_PRESETS = Object.freeze([30, 90, 180, 365]);
+export const EXPIRY_PRESETS = Object.freeze([7, 30, 90, 180, 365]);
 export const EXPIRY_DEFAULT = 90;
 export const expiryLabel = (d) => (d === 365 ? '1 year' : `${d} days`);
 // The presets the server allows (`limits.max_key_days`) and its default
@@ -229,7 +229,7 @@ export function refusalMessage(err, { what = 'this change' } = {}) {
   if (reason === 'name_taken') return 'An account with this name already exists. Choose another name.';
   if (reason === 'key_outlives_yours') return 'The key you signed in with ends before that. Choose a shorter time or “When yours does”; somebody else with the right to manage accounts can make you one that lasts longer.';
   if (reason === 'limit_reached') return `The server's limit is reached. Revoke or remove something first. (${err?.message || 'limit reached'})`;
-  if (err?.status === 403) return `The server refused ${what}: your account does not have the permission it needs. Ask an admin.`;
+  if (err?.status === 403) return `The server refused ${what}: your role does not have the permission it needs.`;
   if (err?.status === 404) return 'It no longer exists on the server. Reload the page.';
   if (err?.status === 400) return `The server rejected the values: ${err.message}`;
   if (err?.status === 0) return 'The console server could not be reached. Nothing was changed.';
@@ -263,6 +263,18 @@ export function groupSettings(body) {
 }
 
 // Count of active keys and the per-account limit, as one sentence.
+// How many other keys of the same account go on working when `key` is revoked:
+// the server's own count (contract r12), else the keys it listed. Null when
+// neither is there.
+export function otherActiveKeys(res, key) {
+  const listed = Array.isArray(res?.items) ? res.items : Array.isArray(res?.keys) ? res.keys : null;
+  if (Number.isInteger(res?.active_keys)) {
+    const now = listed?.find((k) => k.id === key?.id) || key;
+    return Math.max(0, res.active_keys - (now?.status === 'active' ? 1 : 0));
+  }
+  return listed ? listed.filter((k) => k.status === 'active' && k.id !== key?.id).length : null;
+}
+
 export function keysLine(items, limit) {
   const active = (items || []).filter((k) => k.status === 'active').length;
   return limit ? `${active} of ${limit} active keys` : `${active} active ${active === 1 ? 'key' : 'keys'}`;

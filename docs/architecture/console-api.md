@@ -2090,7 +2090,9 @@ the catalogue; a visit, case, campaign or address is only `one-visit`, `one-case
 `one-campaign` or `one-address`. `Content-Disposition` has the same name.
 
 `addresses.only_remembered` (header `X-AegisMesh-Indicators-Only-Remembered`) counts
-addresses with no event left to open, as the screens do; `partly_remembered` those with
+addresses with no event of the selection left to open, as the screens do. With
+`include=visits` those are events of the matching visits, so an address counted here can still
+have other events at hand; with `include=visitors` it has none in the window. `partly_remembered` those with
 only some left; `from_memory` all whose figures were taken from the visitor memory. First and last seen in an address file are those
 of the selection: the CSV column `seen_times_cover` is `the_selection_only`, and STIX and
 TXT say it in words.

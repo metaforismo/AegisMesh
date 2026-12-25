@@ -16,6 +16,27 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-12-25 — console round 13: two files from one filter, mixed visits, counts apart (local branch `feat/console-r13`, UI only)
+
+A third operator's session on the seeded demo (notes kept outside the
+repository) was repeated on this branch. Host: macOS, in-app Chromium. The Go
+code is that of `feat/operator-third-pass`, merged and not edited here.
+
+| Check | Result |
+|---|---|
+| `make ui-test` | **PASS**, 598 tests, including `parts` and `mockparts` |
+| `go build ./...`, `go test ./internal/consoleui/...` (non-race) | **PASS** |
+| `make lint` | **PASS**; golangci-lint **BLOCKED** (not installed), vet+fmt fallback ran |
+| `make secrets-scan` | **PASS** |
+| Go race suite (`make test`) | **NOT RUN**: no Go file was edited here |
+| Real server, `demo --console --seed large`: digest, Field, sources, visits, groups and export plans for 24 hours and 7 days | **PASS** after a fix: with a filter, "can no longer be opened" was said of 270 addresses, but it is their matching visits; 120 of them have other events at hand |
+| File names: 63 downloads over nine scopes, plan against `Content-Disposition` and the name the console saves | **PASS** |
+| Visits with 1, 5 and 7 changes of client, a member that contains other campaigns, revoking a key, download choice by keyboard, ninth live page, 8.8.8.8, deleting by title | **PASS** by eye at 390, 1024 or 1440 px, light or dark; not every screen at every size |
+| As a viewer, and against a round-12 server | **PASS** by eye for a visit, the digest and the visits |
+| A check that recovered, and a 429 for a live page after 5 minutes | Seen once on the real server; the later waits in tests only |
+| Landing captures of a visit, wide, light and dark | Taken again: the campaign line reads differently. The phone pair shows nothing that changed and was kept |
+| Screen readers, Firefox, Safari, a real phone, printing | **NOT RUN** |
+
 ## 2026-12-25 — console round 12: seen before, dated figures, exports before the click (local branch `feat/console-r12`, UI only)
 
 A second operator's session on the seeded demo (notes kept outside the

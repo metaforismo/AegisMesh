@@ -150,6 +150,13 @@ export function activityWords(kind) {
   return ACTIVITY_WORDS[kind] || { verb: 'changed it', icon: 'history' };
 }
 
+// The record's own words for evidence taken over from a visit or a campaign
+// carry an id and one number for two kinds of record.
+export function activityDetail(text) {
+  const m = /^attached (\d+) events? from (session|campaign) \S+$/.exec(String(text ?? ''));
+  return m ? `${m[1]} from the ${m[2] === 'session' ? 'visit' : 'campaign'}, signals included` : String(text ?? '');
+}
+
 // ---- Evidence kept with the case (round 11) --------------------------------------
 
 // What an operator needs to know about each attached event: will it still be
@@ -200,6 +207,20 @@ export function tallyText(events, total) {
   const list = Array.isArray(events) ? events : [];
   const signals = list.length === total ? list.filter((e) => e?.classification === 'correlation_signal').length : 0;
   return [total - signals ? plural(total - signals, 'event') : '', signals ? plural(signals, 'signal') : ''].filter(Boolean).join(' and ');
+}
+
+// The same for a whole case. The server's own split counts when it adds up to
+// what is attached; what it leaves could not be read, and is said as that.
+// `rest: false` where the line says so itself.
+export function caseTally(inv, { total = eventCountOf(inv), rest = true } = {}) {
+  for (const x of [inv?.summary, inv]) {
+    const [e, s] = [x?.visitor_events, x?.tool_signals];
+    if (!Number.isInteger(e) || !Number.isInteger(s) || e < 0 || s < 0 || e + s > total || !(e + s)) continue;
+    const left = total - e - s;
+    const words = [e ? plural(e, 'event') : '', s ? plural(s, 'signal') : ''].filter(Boolean);
+    return left && rest ? `${words.join(', ')} and ${left} that cannot be read` : words.join(' and ');
+  }
+  return tallyText(inv?.events, total);
 }
 
 export function ledgerText(l, words = '') {
@@ -382,7 +403,7 @@ export function evidenceTrack(group, id = '') {
 export function readDeletion(raw) {
   const n = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
   if (!raw || n(raw.only_here) === null || n(raw.unconfirmed) === null) return null;
-  return { kept: n(raw.kept_events), only: raw.only_here, unsure: raw.unconfirmed, note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 800) : '', asOf: isTime(raw.as_of) ? raw.as_of : '', grave: raw.only_here + raw.unconfirmed > 0 };
+  return { kept: n(raw.kept_events), events: n(raw.visitor_events), signals: n(raw.tool_signals), only: raw.only_here, unsure: raw.unconfirmed, note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 800) : '', asOf: isTime(raw.as_of) ? raw.as_of : '', grave: raw.only_here + raw.unconfirmed > 0 };
 }
 
 export function newestPerSource(events) {
@@ -439,7 +460,7 @@ export function investigationDraft({ kind, label = '', source = '', id = '', eve
     ? clip(`Campaign: ${text(label, 160) || id}`, 200)
     : clip(`Visit from ${text(source, 160) || id}`, 200);
   const capped = Number.isInteger(eventCount) && eventCount > MAX_EVIDENCE;
-  const what = count === null ? 'The member events will be attached' : signals > 0 && !capped && signals < count ? `${plural(count - signals, 'event')} and the ${plural(signals, 'signal')} AegisMesh wrote about ${count - signals === 1 ? 'it' : 'them'} will be attached` : `${count === 1 ? 'One event' : `${count} events`} will be attached`;
+  const what = count === null ? 'The member events will be attached' : signals > 0 && capped ? `${count} events and signals will be attached` : signals > 0 && signals < count ? `${plural(count - signals, 'event')} and the ${plural(signals, 'signal')} AegisMesh wrote about ${count - signals === 1 ? 'it' : 'them'} will be attached` : `${count === 1 ? 'One event' : `${count} events`} will be attached`;
   return {
     title,
     count,

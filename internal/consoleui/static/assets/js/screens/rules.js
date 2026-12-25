@@ -11,7 +11,7 @@ import { href } from '../lib/route.js';
 import { severityRank } from '../lib/taxonomy.js';
 import { formatCount } from '../lib/format.js';
 import { plural } from '../lib/insight.js';
-import { pageHead, sevChip, segmented, empty, actionChip, SIGNAL_NO_SEVERITY } from '../ui/components.js';
+import { pageHead, sevChip, segmented, empty, actionChip } from '../ui/components.js';
 import { ruleActionMeta } from '../lib/catalogs.js';
 import { frameworkChips } from '../ui/story.js';
 import { icon } from '../ui/icons.js';
@@ -28,7 +28,7 @@ function ruleRow(r, { events, max, since, hasAction }) {
   const frameworks = Array.isArray(r.frameworks) && r.frameworks.length ? r.frameworks : null;
   return h('li', { class: ['rrow', r.enabled ? '' : 'is-off'], 'data-rule': r.id }, h('details', null,
     h('summary', { class: 'rrow__sum' },
-      h('span', { class: 'rrow__sev' }, sevChip(r.severity, SIGNAL_NO_SEVERITY)),
+      h('span', { class: 'rrow__sev' }, sevChip(r.severity, r.family === 'correlation' ? { none: 'Signal' } : {})),
       h('span', { class: 'rrow__what' },
         h('span', { class: 'rrow__title' }, h('strong', null, r.title || r.id), ' ', h('code', null, r.id)),
         str(r.description) ? h('span', { class: 'rrow__desc' }, r.description) : null),
@@ -93,7 +93,7 @@ export default {
           off ? `${off} ${off === 1 ? 'is' : 'are'} switched off.` : null,
         ],
         about: [
-          ['Two families', 'A detection rule reads one event at a time and gives it a severity. A correlation rule looks across events from one source and writes a signal of its own, which has no severity.'],
+          ['Two families', 'A detection rule reads one event at a time and gives it a severity. A correlation rule looks across events from one source and writes a signal of its own, with a severity of its own.'],
           hasAction ? ['On a match', '“Observe only” rules never select a response. “Can select an action” means that, under the configured severity mapping, a match may tag, throttle, isolate or refuse the decoy’s own connection; nothing outside the decoy is touched. Each event shows the action actually recorded.']
             : ['On a match', 'This server does not say per rule whether a match only observes. Each event shows its recorded action.'],
           ['Relates to', ['The MITRE ATT&CK, MITRE ATLAS and OWASP LLM 2025 entries a rule is about. Editorial references, not a claim of coverage or compliance. ', h('a', { href: href('techniques') }, 'Open the techniques')]],

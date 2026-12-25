@@ -82,7 +82,7 @@ export const GLOSSARY = Object.freeze([
     short: 'A finding annotates one event; a correlation signal is a new event that links several.',
     body: [
       'Detection rules look at one event and attach findings to it. Correlation rules look across events and, when their condition holds, write a separate correlation signal that cites the events it was built from.',
-      'Correlation rules have no severity of their own. Signals are stored like any other event and appear in the same lists.',
+      'A signal carries the severity of the rule that wrote it. Signals are stored like any other event and appear in the same lists, but what visitors did and what AegisMesh wrote are counted apart: “40 events and 5 signals”.',
     ],
     see: ['finding', 'classification'],
   },
@@ -300,6 +300,7 @@ export const GLOSSARY = Object.freeze([
     short: 'The addresses of a visit, a source, a campaign, a case or a window, for your own tools. AegisMesh never applies them.',
     body: [
       '“Get the addresses” offers a plain list, CSV and STIX 2.1. Only public IPv4 and IPv6 addresses are written: those of this machine, of private networks and of reserved ranges are left out and counted, and so is anything that is not an address. Confidence is 15 out of 100 on purpose: contact with a decoy is an observation. A long list can be too large as STIX; the plain list and the CSV hold the same addresses. The plain list can serve as a blocklist, but only after you have reviewed it. Each download is recorded in the audit trail.',
+      'From a filtered list or a group you choose what to take: the visits that match, or everything their visitors did in the same time. Both hold the same addresses, but not the same first and last contact, and an event file of the second is larger. The file name and the file itself say which one it is.',
     ],
     see: ['recommendation', 'source'],
   },
@@ -369,7 +370,7 @@ export const GLOSSARY = Object.freeze([
     group: 'Decoys and planted bait',
     short: 'CEF, RFC 5424 syslog, OTLP JSON and ECS files of the observations, for import into your own tools. AegisMesh sends nothing.',
     body: [
-      'Analysts can download one visit, source, campaign, case or window as a file. Before you choose, the menu says how many events a file would hold, how large it is, what is left out, and which format does not fit. A filtered list of visits can be downloaded as it is filtered. Each download is recorded in the audit trail.',
+      'Analysts can download one visit, source, campaign, case or window as a file. Before you choose, the menu says how many events a file would hold, how large it is, what is left out, and which format does not fit. From a filtered list you take either the visits that match, or everything their visitors did. Each download is recorded in the audit trail.',
       'OTLP JSON is a file format only: AegisMesh ships no exporter or collector client. Severity in each file is the rule catalog’s, not an incident rating. No external SIEM was tested.',
     ],
     cli: 'aegismesh export events --data-dir ./data --format cef',
@@ -383,6 +384,7 @@ export const GLOSSARY = Object.freeze([
     body: [
       'The server compares visits from the newest events and groups those whose steps match: the same request templates, tool calls or SSH command classes in the same order, sometimes also the same client family or pace. The basis is listed on every campaign.',
       'Public tools, copied playbooks and shared scanners all produce identical steps, and NAT or relays can make one actor look like several sources. A campaign tells you a pattern is recurring, which is worth knowing when deciding what to harden or watch; it never says who is behind it.',
+      'A visit belongs to a campaign when it begins with its steps. One that makes them later, on its way, contains them: its page says so and links the campaign, and it is not counted there.',
       'Step descriptions are normalised from what the attackers sent, so they are shown as evidence text.',
     ],
     see: ['session', 'actor', 'source'],
@@ -440,8 +442,8 @@ export const GLOSSARY = Object.freeze([
     short: 'A long random token that lets a person sign in, or a script act, as an account. Shown once, stored only as a fingerprint.',
     body: [
       'To give a colleague access, create an account for them (it starts as a viewer), then a key on its page, and hand them the key and the address of this console. They paste the key into “Key or token” on the sign-in page.',
-      'A key starts with amk_ and acts with its account\u2019s role and tenants. It has a label, an expiry (30 days to one year) and a status: active, expired or revoked.',
-      'The server keeps only a SHA-256 fingerprint, so the full key is shown exactly once, when it is created. Store it in a secret manager. If it is lost or exposed, revoke it and create another; revoking takes effect at the next request.',
+      'A key starts with amk_ and acts with its account\u2019s role and tenants. It has a label, an expiry (7 days to one year) and a status: active, expired or revoked.',
+      'The server keeps only a SHA-256 fingerprint, so the full key is shown exactly once, when it is created. Store it in a secret manager. If it is lost or exposed, revoke it and create another; revoking takes effect at the next request. An account can have more than one key, so revoking one does not end its access: the dialog says how many others still work, and disabling the account ends them all.',
     ],
     see: ['account', 'signin'],
   },

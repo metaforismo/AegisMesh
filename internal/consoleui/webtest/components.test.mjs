@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createFakeDocument } from './fakedom.mjs';
 
 globalThis.document = createFakeDocument();
-const { sevChip, clsChip, evidence, table, badge, kv, SIGNAL_NO_SEVERITY } = await import('../static/assets/js/ui/components.js');
+const { sevChip, clsChip, evidence, table, badge, kv } = await import('../static/assets/js/ui/components.js');
 const { SCREENS } = await import('../static/assets/js/screens/index.js');
 const { parseHash } = await import('../static/assets/js/lib/route.js');
 
@@ -26,12 +26,13 @@ test('severity mark: one shape everywhere, including "none" and the signal varia
     assert.equal(meter(el).getAttribute('aria-hidden'), 'true');
     assert.equal(meter(el).childNodes.length, 5, `five segments for ${v}`);
   }
-  const sig = sevChip(undefined, SIGNAL_NO_SEVERITY);
+  // A signal of a server that gave it no severity: named, not called unfound.
+  const sig = sevChip(undefined, { none: 'Signal' });
   assert.equal(cls(sig), 'sev sev--none');
   assert.equal(sig.textContent, 'Signal');
-  assert.match(sig.getAttribute('title'), /no severity/);
+  assert.equal(sig.getAttribute('title'), null, 'signals have severities now: nothing may say they have none');
   // A known severity ignores the override.
-  assert.equal(sevChip('low', SIGNAL_NO_SEVERITY).textContent, 'Low');
+  assert.equal(sevChip('low', { none: 'Signal' }).textContent, 'Low');
 });
 
 test('classification chip uses a shape glyph and the word', () => {

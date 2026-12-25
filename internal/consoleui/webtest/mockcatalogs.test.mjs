@@ -59,15 +59,16 @@ test('honeytokens: ids and kinds only, never a value; hits from planted ids', as
   assert.deepEqual(by('unplanted-spare').sensor_ids, []);
   assert.deepEqual(by('workspace-key').sources, ['198.51.100.140']);
   assert.equal(by('diagnostic-echo').kind, 'agent_canary');
-  // The LLMjacking story and one campaign variant (198.51.100.212) replay it.
-  assert.equal(by('planted-key').hit_count, 2);
+  // The LLMjacking story, one campaign variant (198.51.100.212) and the
+  // visit of two kinds of client replay it.
+  assert.equal(by('planted-key').hit_count, 3);
   assert.equal((await get(c, '/honeytokens?window=2d')).status, 400);
 });
 
 test('digest: documented keys, arrays present, 24h and 7d only', async () => {
   const c = await login('dev-viewer');
   const d = await (await get(c, '/digest')).json();
-  assert.deepEqual(Object.keys(d).sort(), ['agent_canary_hits', 'as_of', 'bounds', 'dry_run_recommendations', 'honeytoken_hits', 'limits', 'new_sources', 'new_techniques', 'open_investigations', 'previous_totals', 'previous_visitor_events', 'previous_window_coverage', 'returning_sources', 'sessions_consistent_with_automation', 'top_rules', 'totals', 'visit_groups', 'visitor_events', 'visitor_memory', 'visitors', 'window', 'window_coverage']);
+  assert.deepEqual(Object.keys(d).sort(), ['agent_canary_hits', 'as_of', 'bounds', 'dry_run_recommendations', 'honeytoken_hits', 'limits', 'new_sources', 'new_techniques', 'open_investigations', 'previous_totals', 'previous_visitor_events', 'previous_window_coverage', 'readings', 'returning_sources', 'sessions_consistent_with_automation', 'top_rules', 'totals', 'visit_groups', 'visitor_events', 'visitor_memory', 'visitors', 'window', 'window_coverage']);
   assert.equal(d.window, '24h');
   assert.deepEqual(Object.keys(d.limits).sort(), ['history', 'interpretation', 'investigations_available', 'recommendation_cap', 'recommendation_excluded', 'recommendation_missing', 'scan_truncated', 'source_comparison']);
   assert.ok(Array.isArray(d.top_rules) && d.top_rules.length <= 10);
@@ -85,7 +86,7 @@ test('event export: analyst only, one scope, fixed names, audited', async () => 
   const viewer = await login('dev-viewer');
   assert.equal((await get(viewer, '/export/events?format=cef&window=24h')).status, 403);
   const c = await login('dev-admin');
-  const names = { cef: 'aegismesh-events-cef.log', 'syslog-rfc5424': 'aegismesh-events-syslog-rfc5424.log', 'otlp-json': 'aegismesh-events-otlp-json.json', ecs: 'aegismesh-events-ecs.ndjson' };
+  const names = { cef: 'aegismesh-events-one-address-cef.log', 'syslog-rfc5424': 'aegismesh-events-one-address-syslog-rfc5424.log', 'otlp-json': 'aegismesh-events-one-address-otlp-json.json', ecs: 'aegismesh-events-one-address-ecs.ndjson' };
   for (const [format, name] of Object.entries(names)) {
     const res = await get(c, `/export/events?format=${format}&source=198.51.100.140`);
     assert.equal(res.status, 200, format);

@@ -129,9 +129,11 @@ export function createBell({
       url: '/api/v1/notifications/stream',
       checkSession,
       events: { notification: onNotification, unread: onUnread },
+      probe: api.whyNoStream ? () => api.whyNoStream('/api/v1/notifications/stream') : null,
       onState: (state) => {
         if (state === 'live') { opened = true; failures = 0; }
-        if (state === 'reconnecting' && !opened && ++failures >= STREAM_GIVE_UP) {
+        // Too many streams are open, or none ever opened: ask now and then.
+        if (state === 'crowded' || (state === 'reconnecting' && !opened && ++failures >= STREAM_GIVE_UP)) {
           stream?.stop();
           stream = null;
           if (!stopped && pollTimer === null) pollTimer = setTimer(poll, POLL_MS);

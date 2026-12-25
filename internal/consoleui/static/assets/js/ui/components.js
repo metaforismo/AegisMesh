@@ -16,12 +16,10 @@ import { popoverOrigin, flipOffsets } from '../lib/motion.js';
 // Every table, chip, legend, card and chart key uses it, so severity reads
 // the same without color (fill count) and without sight (the word). A value
 // that is not a severity draws the empty meter with "No finding", or with
-// `none` (e.g. "Signal" for correlation rules) and its `noneTitle`.
-export const SIGNAL_NO_SEVERITY = Object.freeze({ none: 'Signal', noneTitle: 'Correlation rules write signals, which have no severity' });
-
-export function sevChip(severity, { none, noneTitle } = {}) {
+// `none` ("Signal" for a signal from before those had a severity).
+export function sevChip(severity, { none } = {}) {
   const known = isSeverity(severity);
-  return h('span', { class: ['sev', known ? `sev--${severity}` : 'sev--none'], title: !known && noneTitle ? noneTitle : null },
+  return h('span', { class: ['sev', known ? `sev--${severity}` : 'sev--none'] },
     h('span', { class: 'sev__meter', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i')),
     known ? severityLabel(severity) : (none || severityLabel('')));
 }

@@ -12,17 +12,32 @@ export function openSummary({ compose, conclusion = '', from = '' }) {
   const status = h('p', { class: 'field__hint', role: 'status' });
   const copy = h('button', { class: ['btn', 'btn--primary'], type: 'button' }, icon('copy', { size: 'sm' }), 'Copy summary');
   const close = h('button', { class: 'btn', type: 'button' }, 'Close');
+  const guard = h('div', { class: 'summary__guard', role: 'alert' });
   const dialog = h('dialog', { class: ['dialog', 'dialog--wide', 'summary'], 'aria-labelledby': 'sum-title' },
     h('div', { class: 'dialog__head' }, h('h2', { id: 'sum-title' }, 'Short summary')),
     h('div', { class: 'dialog__body' },
       h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'sum-own' }, 'Your conclusion'), area,
         h('span', { class: 'field__hint', id: 'sum-hint' }, from || 'It goes first. Say what you make of it and what you will do next.')),
-      h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'sum-text' }, 'What you will paste'), text, status)),
+      h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'sum-text' }, 'What you will paste'), text, status), guard),
     h('div', { class: 'dialog__foot' }, close, copy));
-  area.addEventListener('input', () => { text.value = compose(area.value); status.textContent = ''; });
+  area.addEventListener('input', () => { text.value = compose(area.value); status.textContent = ''; guard.replaceChildren(); });
+  // What was typed is nowhere else: leaving with it asks once, in place.
+  let copied = conclusion;
+  const leave = (e) => {
+    if (area.value.trim() === String(copied).trim() || guard.childNodes.length) return true;
+    e?.preventDefault();
+    const drop = h('button', { class: ['btn', 'btn--sm', 'btn--danger'], type: 'button' }, 'Close without it');
+    const stay = h('button', { class: ['btn', 'btn--sm'], type: 'button' }, 'Keep writing');
+    drop.addEventListener('click', () => dialog.close());
+    stay.addEventListener('click', () => { guard.replaceChildren(); area.focus(); });
+    guard.replaceChildren(h('span', null, 'What you wrote is not saved anywhere yet.'), stay, drop);
+    stay.focus();
+    return false;
+  };
   copy.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(text.value);
+      copied = area.value;
       toast('ok', 'Summary copied.');
       dialog.close();
     } catch {
@@ -31,7 +46,8 @@ export function openSummary({ compose, conclusion = '', from = '' }) {
       status.textContent = 'The browser did not allow the copy. The text is selected: copy it with your keyboard.';
     }
   });
-  close.addEventListener('click', () => dialog.close());
+  close.addEventListener('click', () => { if (leave()) dialog.close(); });
+  dialog.addEventListener('cancel', leave);
   dialog.addEventListener('close', () => setTimeout(() => dialog.remove(), 220));
   document.body.appendChild(dialog);
   dialog.showModal();

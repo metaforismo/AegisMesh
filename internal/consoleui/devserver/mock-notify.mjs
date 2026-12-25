@@ -193,7 +193,7 @@ export function observationNotice(e, ruleTitle = '') {
 
 // Fill a tenant's store from what the index and console already hold, in
 // time order so grouping and the ring behave as they would live.
-export function seedNotifications(store, { events = [], campaigns = [], posture = null, investigations = [], ruleTitle = () => '', now = Date.now(), principals = {}, folded = [], seen = null }) {
+export function seedNotifications(store, { events = [], campaigns = [], posture = null, investigations = [], ruleTitle = () => '', now = Date.now(), principals = {}, folded = [], seen = null, recovery = false }) {
   const seeds = [];
   // Round 12: one notice for many of a kind, with the events it stands for.
   for (const f of folded) seeds.push({ kind: f.kind, severity: f.severity, at: f.at, title: f.title, summary: f.summary, count: f.events.count, link: f.link, more: { overflow: true, rule_id: f.rule_id, events: f.events } });
@@ -210,11 +210,21 @@ export function seedNotifications(store, { events = [], campaigns = [], posture 
       link: { route: 'campaign', id: c.id },
     });
   }
+  // Round 13: a notice says how its check stands now. One check asked for
+  // attention six days ago and has passed since.
+  const passed = recovery ? (posture?.checks || []).find((x) => x.status === 'ok') : null;
+  if (passed) {
+    seeds.push({
+      kind: 'posture_attention', severity: 'medium', at: now - 6 * 86400e3, key: passed.id, title: 'Posture check needs attention',
+      summary: `This has passed: the check no longer asks for attention. The notice was: ${passed.id} is newly in attention. Review the posture page for the recommendation.`,
+      link: { route: 'posture', id: passed.id }, more: { check_status: 'ok' },
+    });
+  }
   for (const [i, chk] of (posture?.checks || []).filter((x) => x.status === 'attention').entries()) {
     seeds.push({
       kind: 'posture_attention', severity: 'medium', at: now - (2 + i * 5) * 3600e3, key: chk.id,
       title: 'Posture check needs attention', summary: `${chk.id}: ${chk.title}.`,
-      link: { route: 'posture', id: chk.id },
+      link: { route: 'posture', id: chk.id }, ...(recovery ? { more: { check_status: 'attention' } } : {}),
     });
   }
   // Addressed to one principal.

@@ -179,7 +179,7 @@ test('settings validation: labels, names, tenants, typed confirmation', () => {
   assert.ok(S.typedMatches(' ci smoke test ', 'ci smoke test'));
   assert.ok(!S.typedMatches('ci smoke', 'ci smoke test'));
   assert.ok(!S.typedMatches('', ''), 'an empty target never matches');
-  assert.deepEqual(S.EXPIRY_PRESETS, [30, 90, 180, 365]);
+  assert.deepEqual(S.EXPIRY_PRESETS, [7, 30, 90, 180, 365]);
 });
 
 test('settings refusals: specific words for last_admin, not_managed, 403, 404 and an unreachable server', () => {
@@ -320,8 +320,8 @@ test('read-only settings renderer: values as text, closed source marks, copyable
 });
 
 test('backend deviations: key lifetimes follow the server limits; editable and the runtime source', () => {
-  assert.deepEqual(S.expiryOptions(null), { presets: [30, 90, 180, 365], def: 90 });
-  assert.deepEqual(S.expiryOptions({ max_key_days: 180, default_key_days: 30 }), { presets: [30, 90, 180], def: 30 });
+  assert.deepEqual(S.expiryOptions(null), { presets: [7, 30, 90, 180, 365], def: 90 });
+  assert.deepEqual(S.expiryOptions({ max_key_days: 180, default_key_days: 30 }), { presets: [7, 30, 90, 180], def: 30 });
   assert.deepEqual(S.expiryOptions({ max_key_days: 7, default_key_days: 90 }), { presets: [7], def: 7 });
   assert.equal(S.accountEditable({ source: 'managed' }), true);
   assert.equal(S.accountEditable({ source: 'managed', editable: false }), false, 'the server can say no');

@@ -24,7 +24,8 @@ export function historyStrip(visits, { start, end = Date.now(), first = '', isTh
       svg('svg', { class: 'history__in', x: 8, y: 0, width: '98%', height: H + 18 },
         ticks.map((t) => [
           svg('line', { class: 'field__grid', x1: pc(at(t.t)), x2: pc(at(t.t)), y1: 0, y2: H }),
-          svg('text', { class: 'field__tick', x: pc(at(t.t)), y: H + 14, 'text-anchor': 'middle' }, tickLabel(t, off))]),
+          // On a narrow strip the days beside its ends would run into their words.
+          svg('text', { class: ['field__tick', at(t.t) < 0.19 || at(t.t) > 0.85 ? 'history__edge' : ''], x: pc(at(t.t)), y: H + 14, 'text-anchor': 'middle' }, tickLabel(t, off))]),
         // Visits older than the ones kept one by one: from the first of them.
         Date.parse(first) < oldest ? svg('line', { class: 'vstrip__span', x1: pc(at(first)), x2: pc(at(oldest)), y1: H / 2, y2: H / 2 }) : null,
         [...visits].reverse().map((v) => {

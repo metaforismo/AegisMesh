@@ -70,16 +70,32 @@ function paceView(rows, srv) {
     h('p', { class: 'note' }, describeCadence(c) || `Fewer than ${MIN_GAPS} gaps: too few to describe.`, ` ${from.all ? `Bars cover every kept event${c.events < srv.gaps + 1 ? `, the sentence the newest ${formatCount(c.events)}` : ''}.` : `From ${plural(c.events, 'loaded event')}.`}`)];
 }
 
+// An address the console would remember had it come: an answer, not an error.
+function neverCame(key, since) {
+  return [
+    pageHead({
+      crumbs: [['Sources', '#/sources'], ['Source', null]],
+      title: [evidence(key, { max: 80 }), ` was not seen since ${onDay(since).replace(/^on /, '')}`],
+      lead: [scopeChip(scopeMeta(key)), h('span', null, 'The console remembers every address since then, and this one is not among them.')],
+    }),
+    h('div', { class: ['area', 'nevercame'] },
+      h('p', null, `The memory begins ${formatDateTime(since)}. Whether the address came before that is not known here.`),
+      h('p', null, 'It says nothing about your other systems: search their logs for the address too.'),
+      h('div', { class: 'btn-row' }, h('a', { class: 'btn', href: '#/sources' }, 'All sources')))];
+}
+
 export default {
   title: 'Source',
   async render(root, ctx) {
     const key = ctx.route.params.source;
     ctx.setTitle?.(key);
+    let never = '';
     const [res, origin, vis] = await Promise.all([
-      ctx.api.source(key, '', FIRST_PAGE, { signal: ctx.signal }),
+      Promise.resolve(ctx.api.source(key, '', FIRST_PAGE, { signal: ctx.signal })).catch((err) => { if (err?.status === 404 && err.notSeenSince) { never = err.notSeenSince; return null; } throw err; }),
       originContext(ctx),
       Promise.resolve(ctx.api.sessions?.({ window: '7d', source: key }, '', 200, { signal: ctx.signal })).catch(() => null),
     ]);
+    if (never) { mount(root, neverCame(key, never)); return undefined; }
     const s = res.source || {};
     const rows = Array.isArray(res.events) ? res.events : [];
     const mem = readMemory(res.visitor_memory);
@@ -161,7 +177,7 @@ export default {
       gone ? h('section', { class: ['area', 'gone'], 'aria-labelledby': 'gone-title' },
         h('div', { class: 'area__head' }, h('h2', { id: 'gone-title' }, 'Its events can no longer be opened here')),
         h('p', null, 'They have left the console’s copy in memory. Still known is a summary of each visit: when, on which decoys, how severe, which rules fired and how it read. What was sent, step by step, is not.'),
-        h('p', null, 'The evidence may still be on disk: ', h('code', null, 'aegismesh inspect'), ' reads it.')) : null,
+        h('p', null, 'The evidence may still be on disk. On this node, ', h('code', null, 'aegismesh inspect list --data-dir DIR --limit 1000'), ' lists the newest events with their addresses.')) : null,
       caseLines(casesOf(res, key)),
       drawing,
       h('div', { class: 'story-layout' },

@@ -17,7 +17,7 @@ import { formatCount, formatRelative, formatMoment } from '../lib/format.js';
 import { createInbox, normalizeInboxFilters, matchesInbox, isNotificationId, NOTIFICATION_KINDS, KIND_META } from '../lib/notify.js';
 import { normalizeCampaign, spanText, plural } from '../lib/insight.js';
 import { readingsText } from '../lib/playbook.js';
-import { pageHead, empty, evidence, sourceName, toast, pager, segmented, sevChip, labelFor, LIST_CAP } from '../ui/components.js';
+import { pageHead, empty, evidence, sourceName, toast, pager, segmented, sevChip, badge, labelFor, LIST_CAP } from '../ui/components.js';
 import { createListPane } from '../ui/listpane.js';
 import { notificationGroups, kindMark } from '../ui/notify-list.js';
 import { playbookGlyph } from '../ui/playbook.js';
@@ -108,7 +108,7 @@ export default {
       read.addEventListener('click', () => { read.disabled = true; read.textContent = 'Read'; markRead(it); });
       return h('div', { class: 'npane' },
         h('p', { class: 'npane__what' }, kindMark(it.kind), h('span', null, formatRelative(it.last_at || it.created_at)), it.group_count > 1 && !it.events ? h('span', null, `${formatCount(it.group_count)} times since ${formatMoment(it.created_at)}`) : null),
-        h('p', { class: 'npane__title' }, it.title),
+        h('p', { class: 'npane__title' }, it.title, it.passed ? [' ', badge('ok', 'Has passed')] : null),
         it.summary ? h('p', { class: 'npane__text' }, it.summary) : null,
         it.events ? foldedFrom(it.events) : null,
         h('div', { class: 'btn-row' }, it.href ? h('a', { class: ['btn', 'btn--sm', 'btn--primary'], href: it.href }, it.events ? `Open ${it.events.count === 1 ? 'the event' : `the ${formatCount(it.events.count)} events`}` : `Open ${TARGET_WORDS[to] || 'it'}`) : null, read,

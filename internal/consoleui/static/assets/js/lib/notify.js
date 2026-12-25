@@ -99,11 +99,13 @@ export function normalizeNotification(raw) {
   if (!raw || typeof raw !== 'object' || !isNotificationId(raw.id) || !isNotificationKind(raw.kind)) return null;
   const count = Number(raw.group_count);
   const events = raw.overflow === true ? foldedEvents(raw.events) : null;
+  const passed = raw.kind === 'posture_attention' && typeof raw.check_status === 'string' && raw.check_status !== '' && raw.check_status !== 'attention';
+  const title = cleanText(raw.title, TITLE_MAX) || KIND_META[raw.kind].name;
   return {
     id: raw.id,
     kind: raw.kind,
     severity: SEVERITIES.includes(raw.severity) ? raw.severity : 'info',
-    title: cleanText(raw.title, TITLE_MAX) || KIND_META[raw.kind].name,
+    title: passed ? title.replace(/^Posture check needs attention/, 'Posture check asked for attention') : title,
     summary: cleanText(raw.summary, SUMMARY_MAX),
     created_at: timeOf(raw.created_at),
     last_at: timeOf(raw.updated_at) || timeOf(raw.created_at),
@@ -115,6 +117,9 @@ export function normalizeNotification(raw) {
     // Round 12: whose doing it is. Attacker-controlled: shown as evidence.
     source: typeof raw.source === 'string' ? raw.source.slice(0, 256) : '',
     before: raw.seen === 'before',
+    // A posture check that has passed since: the notice stays, the matter does
+    // not, so its title must not go on saying so.
+    passed,
   };
 }
 

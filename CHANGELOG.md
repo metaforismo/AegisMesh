@@ -8,6 +8,16 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Added
 
+- Console: a filtered list or a group offers two files, the visits that match and
+  "Everything these visitors did", each with its own count and file name.
+- Console: a visit in which the client changed says so in its title, marks the place in the
+  drawing and the steps, and gives each part its own pace and reading. A visit that
+  contains a campaign's steps says so, apart from being part of one.
+- Console: the digest's count of visits that read as automated opens the list with that many
+  visits. The other readings are counted beside it.
+- Console: revoking a key says before the click how many other keys still work, and offers
+  to disable the account. New keys can last 7 days.
+- Console: an event shows how the client called itself, its prompt and its tool arguments.
 - **Files for other people's tools** (ADR-0033): a filtered export offers the matching
   visits (`include=visits`, as before) or every event of their visitors
   (`include=visitors`), and its scope says which. File names carry scope and window
@@ -329,6 +339,19 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Fixed
 
+- Console: the SIEM file of a group promised every event of its visitors and held only the
+  visits that matched. "Automated" counted 314 visits and opened a list of all of them.
+- Console: an address that never came was said to have aged out. Now: "8.8.8.8 was not seen
+  since Dec 18".
+- Console: the short summary, the notice after opening a case and the list of cases counted
+  signals as events. A signal had "No finding" beside it although its rule has a severity.
+- Console: text typed in the short summary was lost when it was closed. Closing an event
+  opened from the drawing moved the focus far down the page. On phones the "This machine"
+  mark covered the address. A notice asked for attention after its check had recovered.
+- Console: deleting a case asked for the word "delete", which does not guard against
+  deleting the wrong one. It asks for the title.
+- Console: a ninth page that follows events was told "unavailable" and tried again within
+  seconds. It now says which limit was reached and waits minutes.
 - Console: the first-run tour covered the headline, and Return did nothing in it. The
   steps of a visit had no numbers on a phone. "Fix first" listed findings with nothing to
   fix.

@@ -23,7 +23,7 @@ import { seenNote } from '../ui/memory.js';
 import { historyStrip } from '../ui/history.js';
 import { readMemory, visitSeen, visitPlace, rememberedVisits, memoryNotes } from '../lib/memory.js';
 import { classificationMeta } from '../lib/taxonomy.js';
-import { keyOfEntry, readingLine, plantedLine, observationList, stepList, stageLabel, surfaceChips } from '../ui/visit.js';
+import { keyOfEntry, readingLine, mixedView, containedView, plantedLine, observationList, stepList, stageLabel, surfaceChips } from '../ui/visit.js';
 import { downloadActions } from '../ui/downloads.js';
 import { visitCaseActions, visitCaseLine } from '../ui/open-investigation.js';
 import { scopeMeta } from '../lib/address.js';
@@ -41,9 +41,9 @@ const side = (title, ...body) => h('section', { class: 'side' }, h('h2', null, t
 // own label once it answers.
 function campaignLine(ctx, d) {
   if (!isCampaignId(d.campaign_id)) return null;
-  const label = h('span', null, 'Other sources took the same steps.');
+  const label = h('span', null, 'Part of a campaign: other sources took the same steps.');
   ctx.api.campaign?.(d.campaign_id, { signal: ctx.signal }).then((c) => {
-    if (c && typeof c === 'object' && Number(c.source_count) > 1) mount(label, `${plural(Number(c.source_count), 'source')} took the same steps`, typeof c.label === 'string' && c.label ? [': ', evidence(c.label, { max: 80 })] : null, '. Similar steps are not proof of one operator.');
+    if (c && typeof c === 'object' && Number(c.source_count) > 1) mount(label, `Part of a campaign: ${plural(Number(c.source_count), 'source')} took the same steps`, typeof c.label === 'string' && c.label ? [': ', evidence(c.label, { max: 80 })] : null, '. Similar steps are not proof of one operator.');
   }).catch(() => {});
   return h('p', { class: 'joined' }, label, h('a', { href: href('campaigns', d.campaign_id) }, 'Compare them'));
 }
@@ -106,7 +106,7 @@ function paceView(d) {
         h('span', { class: 'cadence__count' }, formatCount(b.count)),
         h('span', { class: 'cadence__label' }, b.label));
     })) : null,
-    h('p', { class: 'note' }, `Measured between ${Number.isInteger(c.interactions) ? plural(c.interactions, 'thing', 'things') : 'the things'} it did, without what AegisMesh wrote about them.${d.timeline_truncated && bins.gaps ? ` The bars cover the first ${formatCount(bins.events)}.` : ''}`)];
+    h('p', { class: 'note' }, `Measured between ${Number.isInteger(c.interactions) ? plural(c.interactions, 'thing', 'things') : 'the things'} it did, without what AegisMesh wrote about them.${d.actor?.mixed ? ' The parts of this visit differ, so this is a mix of their paces.' : ''}${d.timeline_truncated && bins.gaps ? ` The bars cover the first ${formatCount(bins.events)}.` : ''}`)];
 }
 
 export default {
@@ -136,6 +136,9 @@ export default {
     let openKey = '';
     let ctl = null;
     let pushed = false;
+    // Closing gives the focus back to the place the event was opened from.
+    let fromDrawing = false;
+    const inDrawing = (el) => Boolean(el?.closest?.('.visit__step'));
     const mark = (key) => {
       for (const el of storySlot.querySelectorAll('.story__event.is-open')) el.classList.remove('is-open');
       if (key) storySlot.querySelector(`.story__event[data-key="${key}"]`)?.classList.add('is-open');
@@ -151,7 +154,7 @@ export default {
     };
     const open = async (key) => {
       if (!drawer) drawer = createDrawer({ onRequestClose: close, onStep: step, onFull: (e) => { e.preventDefault(); const k = parseEventKey(openKey); location.hash = k.node ? href('events', k.id, { node: k.node }) : href('events', k.id); } });
-      if (!drawer.dialog.open) { drawer.dialog.showModal(); drawer.focusTitle(); }
+      if (!drawer.dialog.open) { fromDrawing = inDrawing(document.activeElement); drawer.dialog.showModal(); drawer.focusTitle(); }
       if (key === openKey) return;
       openKey = key;
       mark(key);
@@ -181,7 +184,9 @@ export default {
       mark('');
       if (drawer?.dialog.open) {
         drawer.dialog.close();
-        if (last) storySlot.querySelector(`.story__summary[data-key="${last}"]`)?.focus({ preventScroll: true });
+        const drawn = fromDrawing && last ? track.el.querySelectorAll('.visit__step')[timeline.findIndex((e) => keyOfEntry(e) === last)] : null;
+        if (drawn) drawn.focus({ preventScroll: true });
+        else if (last) storySlot.querySelector(`.story__summary[data-key="${last}"]`)?.focus({ preventScroll: true });
       }
     };
     const sync = (r) => {
@@ -248,9 +253,10 @@ export default {
         h('div', { class: 'field__bar' },
           h('p', { class: 'field__note' }, d.timeline_truncated ? `First ${formatCount(timeline.length)} of ${formatCount(total)} events drawn. ` : null, 'Ringed steps matched a rule. Short gaps are stretched and long ones cut.'),
           h('div', { class: 'field__tools' }, trackKey()))),
-      h('section', { class: 'reads', 'aria-labelledby': 'reads-title' }, h('h2', { id: 'reads-title', class: 'visually-hidden' }, 'How it reads'), readingLine(d), plantedLine(d)),
+      h('section', { class: 'reads', 'aria-labelledby': 'reads-title' }, h('h2', { id: 'reads-title', class: 'visually-hidden' }, 'How it reads'), mixedView(d), readingLine(d), plantedLine(d)),
       visitCaseLine(d),
       campaignLine(ctx, d),
+      containedView(d),
       // Where the memory cannot place it, the visits still at hand are named.
       history(d, mem) || otherVisits(d),
       h('div', { class: 'story-layout' },

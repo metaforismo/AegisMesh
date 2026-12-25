@@ -12,9 +12,10 @@ import { CLASSIFICATIONS, classificationMeta, surfacesOf } from '../lib/taxonomy
 import { formatClock, formatCount, formatDateTime, formatMoment, formatDurationMs, formatRelative, zoneLabel, timeZone, truncate } from '../lib/format.js';
 import {
   trackDash, railPath, markPath, seedOf, glyphLayout, fieldLanes, fieldRange, fieldLayout, trackOrder, laneRipples, volumeLayout, timeTicks,
-  sessionLayout, roundedPath, campaignLayout, trackWeight, trackTone, trackTexture, fieldTally, strokeOf, scanFloor,
+  sessionLayout, roundedPath, campaignLayout, trackWeight, trackTone, trackTexture, visitParts, fieldTally, strokeOf, scanFloor,
 } from '../lib/track.js';
 import { bucketRange } from '../lib/chart.js';
+import { clientShort } from '../lib/insight.js';
 import { readingOf, surfaceName, visitFacts, visitLabel, tallyText } from '../lib/visit.js';
 import { evidence, sourceName, scopeChip, glyph, sevChip, table, timeEl, anchorPopover } from './components.js';
 import { icon } from './icons.js';
@@ -602,6 +603,9 @@ export function sessionTrackView(d, { stepHref = () => null, onHot = () => {}, s
   if (!timeline.length) return { el, hot() {} };
   const tone = trackTone(d.max_severity);
   const texture = trackTexture(d);
+  // Each part of a visit whose client changed has the texture of its reading.
+  const parts = visitParts(d)?.parts || [];
+  const textureOf = (seg) => (parts.length ? parts[Math.min(seg.part, parts.length - 1)].texture : texture);
   const weight = trackWeight(d.max_severity);
   let groups = [];
   let L = null;
@@ -662,21 +666,25 @@ export function sessionTrackView(d, { stepHref = () => null, onHot = () => {}, s
     const body = svg('g', { class: 'visit__line' });
     for (const seg of L.segments) body.appendChild(seg.quiet
       ? line(roundedPath(seg.points), { tone: 'quiet', texture: 'plain', weight: 1, className: 'tline--pause' })
-      : line(seg.points.length === 2 && seg.points[0][1] === seg.points[1][1] ? railPath(seg.points[0][0], seg.points[1][0], seg.points[0][1], { texture, seed: seedOf(d.id) }) : roundedPath(seg.points), { tone, texture, weight }));
+      : line(seg.points.length === 2 && seg.points[0][1] === seg.points[1][1] ? railPath(seg.points[0][0], seg.points[1][0], seg.points[0][1], { texture: textureOf(seg), seed: seedOf(d.id) }) : roundedPath(seg.points), { tone, texture: textureOf(seg), weight }));
     base.appendChild(body);
-    let lastLabel = -Infinity;
-    for (const b of L.breaks) {
-      const label = `${formatDurationMs(b.ms)} quiet`;
-      const mid = (b.x1 + b.x2) / 2;
-      if (mid - lastLabel < 78) continue;
-      lastLabel = mid;
-      base.appendChild(svg('text', { class: 'field__tick', x: mid, y: L.height + 16, 'text-anchor': 'middle' }, label));
+    // Under the drawing: where the client changed, then the pauses and the
+    // ends, each only where it does not run into one already there.
+    const taken = [];
+    const tick = (x, label, anchor = 'middle') => {
+      const w = label.length * 6.3;
+      const x1 = anchor === 'start' ? x : anchor === 'end' ? x - w : Math.max(left, Math.min(x - w / 2, right - w));
+      if (taken.some((t) => x1 < t[1] + 10 && x1 + w > t[0] - 10)) return;
+      taken.push([x1, x1 + w]);
+      base.appendChild(svg('text', { class: 'field__tick', x: anchor === 'middle' ? x1 + w / 2 : x, y: L.height + 16, 'text-anchor': anchor === 'start' ? null : anchor }, label));
+    };
+    for (const c of L.changes) {
+      base.appendChild(svg('line', { class: 'visit__change', x1: c.x, x2: c.x, y1: L.top + (L.stages.length ? 24 : 0), y2: L.height + 4 }));
+      tick(c.x, c.ms ? `${formatDurationMs(c.ms)} quiet, then ${clientShort(c.client)}` : `then ${clientShort(c.client)}`);
     }
-    const first = clockMs(timeline[0].time);
-    const last = clockMs(timeline[timeline.length - 1].time);
-    const clear = (x, half) => L.breaks.every((b) => Math.abs((b.x1 + b.x2) / 2 - x) > half + 40);
-    if (clear(left + 34, 34)) base.appendChild(svg('text', { class: 'field__tick', x: left, y: L.height + 16 }, first));
-    if (timeline.length > 1 && clear(right - 34, 34)) base.appendChild(svg('text', { class: 'field__tick', x: right, y: L.height + 16, 'text-anchor': 'end' }, last));
+    for (const b of L.breaks) if (!L.changes.some((c) => c.x > b.x1 - 0.1 && c.x < b.x2 + 0.1)) tick((b.x1 + b.x2) / 2, `${formatDurationMs(b.ms)} quiet`);
+    tick(left, clockMs(timeline[0].time), 'start');
+    if (timeline.length > 1) tick(right, clockMs(timeline[timeline.length - 1].time), 'end');
     if (!phone) base.appendChild(svg('text', { class: 'field__tick', x: 0, y: L.height + 16 }, `Times in ${zoneLabel(new Date(timeline[0].time))}`));
 
     L.steps.forEach((s) => {

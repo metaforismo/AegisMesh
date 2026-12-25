@@ -257,6 +257,7 @@ A source's page and row also lay its visits along a time axis
 - **Texture** is the automation reading: even dashes "reads as automated",
   dash-dot "a possible AI agent", a slightly wavering solid line "a person", a
   plain solid line "no clear reading". It is a reading, never a verdict.
+  Where the client changes, each part of the line has the texture of its own.
 - **Shapes** are the classes: circle used a decoy, diamond touched a canary,
   triangle a rule linked several steps. A rule's signal is the console's
   conclusion, not a step, so in a session it sits above the lanes and the line
@@ -273,6 +274,9 @@ why they have different keys:
   for named visits and the one pointed at. The pale band behind a lane is the
   decoy's exact event count per time bucket, drawn visits or not.
 - In a story, one mark per event; long quiet pauses are cut and drawn dotted.
+  A thin upright marks where the client began to call itself something else,
+  with that name below the lanes. It is the only addition for a mixed visit:
+  pace and reading of each part are text under the drawing.
 - A campaign shows the steps every visit took as solid stops and the steps
   only some took as rings. Its visits can be lined up by step or by time.
 
@@ -446,7 +450,7 @@ heading (`failureState`). An endpoint an older server lacks
 | (markup) | `.btn`, `--primary`, `--ghost`, `--quiet`, `--danger`, `--sm`, `--icon` | One primary per view. Destructive actions are never filled |
 | `segmented` | `.segmented` | A choice of a few values (`aria-pressed`) |
 | `inputField`, `selectField` | `.field`, `.input`, `.select` | Always a visible `<label>`; errors use `aria-invalid` |
-| `sevChip` | `.sev` | The only way severity is shown. No severity is an empty meter with "No finding", or "Signal" for correlation rules |
+| `sevChip` | `.sev` | The only way severity is shown. No severity is an empty meter with "No finding". Signals have the severity of their rule; "Signal" stands in only when an older server gives none |
 | `clsChip`, `glyph` | `.cls`, `.glyph` | Shape plus word |
 | `badge` | `.badge--{ok,warn,danger,info,neutral}` | System state; each kind has its own dot shape |
 | `chip`, `chipList` | `.chip`, `.chip-row` | Ids in one line: the first few, then "+N" naming the rest |
@@ -495,7 +499,7 @@ These are behaviour rules that outlive any layout.
   without permission says which one is missing. This is a convenience: the
   server enforces, and every 401 and 403 is answered in place.
 - **Confirmations.** `confirmAction` states the consequence in one sentence,
-  names the target, asks for it typed for keys and accounts, and keeps a
+  names the target, asks for its name typed (a key, an account, a case) and keeps a
   server refusal inside the dialog. Forms report errors inline with a summary
   that takes focus.
 - **What cannot be undone is decided on the record as it is now.** Anything the
@@ -506,6 +510,28 @@ These are behaviour rules that outlive any layout.
   read that is never cached). Skipping a question needs a state that says
   outright that nothing is lost; unknown, missing or unreadable asks or stops.
   The words beside a thing and the decision about it use the same record.
+- **Revoking a key is not ending access.** The dialog counts, at the click, how
+  many other keys of the account work, and offers to disable the account
+  (`revokeKeyFlow`). A count that could not be read is said as that.
+- **Two kinds of client, one visit** (`visitParts` in `lib/track.js`). The title
+  says "as 2 kinds of client", the reading says "mixed", and each part has its
+  own pace and reading. It never says two people: two tools of one person look
+  the same. **Containing** a campaign's steps is not being part of it, and the
+  words never swap (`containedView`).
+- **Events and signals are counted apart** wherever a case or a file is counted
+  (`caseTally`). One number for both is used only when that is all a server
+  gives.
+- **A number that is a link opens as many things as it says.** The digest's
+  readings come from the same count as the filter they open; an older server's
+  "automated" is another measure, so it opens nothing.
+- **What was typed is not lost silently.** The short summary asks once before
+  it is closed with an unsaved conclusion.
+- **What a visitor sent** (`lib/sent.js`): the client's name, the prompt and
+  tool arguments stand under the event as evidence, not only in the envelope.
+- **Never came is not aged out.** A 404 with `not_seen_since` says so; without
+  it neither is claimed.
+- **A refused live stream is not an outage.** One person can follow events in 8
+  pages. The ninth says why and tries again after 1, 2, then every 5 minutes.
 - **A key is shown once.** A new API key or enrollment token is one Text node,
   emptied when dismissed or when the page is left. The panel says where to
   sign in with it, and warns when that address opens only on this machine.
@@ -523,7 +549,7 @@ These are behaviour rules that outlive any layout.
   why, and marks an event only when it is not kept. The last copy of an event
   can be removed only by someone who may delete cases (`last_copy`).
 - **A case is archived before it can be deleted.** Archived is read-only and can
-  be restored. Deleting asks for the word typed and names what is destroyed:
+  be restored. Deleting asks for its title typed and names what is destroyed:
   the page asks the server at the click how many events exist nowhere else
   (`readDeletion`), and says that it could not check when it could not.
 - **What memory allows to be said** (`lib/memory.js`). A first visit always
@@ -550,9 +576,14 @@ These are behaviour rules that outlive any layout.
   The Field, the Guide and every summary say that once, with where to look.
 - **Accepted risk is not fixed.** It stays listed, says who, why and until
   when, and "Still present".
-- **Downloads** use fixed file names chosen by the console,
-  `Content-Disposition` is never read, and they are never cached or
-  prefetched.
+- **Downloads** take their name from the export plan, checked against a fixed
+  pattern (`fileName` in `lib/download.js`); without one the console's own fixed
+  names are used. `Content-Disposition` is never read, and files are never
+  cached or prefetched.
+- **A filter gives two files.** "The visits where it happened" (in a
+  list: "The visits filtered here") and "Everything
+  these visitors did" are a choice in the panel, each with its own count, name
+  and scope.
 - **Copy as Markdown** (digest) wraps every server string in an inline code
   span with control, bidirectional and zero-width characters removed.
 - **Sign-in** shows the methods `GET /meta` offers. A failed single sign-on
@@ -846,6 +877,7 @@ so sign in again after switching mocks. It also serves `site/` read-only under
 | `--round8` | `on`, `off` | `off`: no notifications, assignees or cases from campaigns and sessions; `GET /__mock/notify?kind=…&severity=…` raises one when on |
 | `--round11` | `on`, `off` | `off`: no visit groups, window coverage, server-side filters and order, kept evidence, archive or delete |
 | `--round12` | `on`, `off` | `off`: no memory of visitors, export plans, deletion check, next steps or marks for open cases |
+| `--round13` | `on`, `off` | `off`: no parts of a visit, contained campaigns, second kind of filtered export, severities of signals or counts apart in cases; a revoked key answers 204 |
 | `--memory` | `on`, `unsaved`, `off`, `short` | The state of that memory. `unsaved`: not kept on disk; `short`: it reaches back 60 hours only |
 | `--readable` | full, `short` | `short`: the console's memory starts inside the window, so figures are partial and say from when |
 | `--fail-prefs` | off | Preference saves fail, to see the rollback |
@@ -868,8 +900,9 @@ load on first visit), `track`, `visit`, `fieldscreens` (includes
 label), `loss`, `truth` (numbers that must agree between screens, what they
 cover, and decisions that cannot be undone), `memory` (what may be said about
 an earlier visit), `trust` (what a figure covers, exports before the click,
-refusals), `mocktruth`, `mockmemory` and `mocktrust` (the mock's endpoints agree
-with each other and answer like the server). Each screen render is a User Timing measure
+refusals), `parts` (mixed visits, two files from one filter, counts apart,
+revoking a key), `mocktruth`, `mockmemory`, `mocktrust` and `mockparts` (the mock's
+endpoints agree with each other and answer like the server). Each screen render is a User Timing measure
 `screen:<route>`.
 
 When you change `tokens.css`, `base.css` or `components.css`, copy it to

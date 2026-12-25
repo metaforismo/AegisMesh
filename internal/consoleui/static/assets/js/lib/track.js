@@ -54,6 +54,26 @@ export function trackTexture(s) {
   }
 }
 
+// The parts of a visit whose client changed what it called itself (contract
+// r12, third part): from which step each runs, its pace and its own reading.
+// Null for a visit that has none, and from a server that does not say. A step
+// index is -1 past the steps that are at hand.
+export function visitParts(d) {
+  const list = arr(d?.parts).filter((p) => p && typeof p === 'object' && typeof p.client === 'string' && Number.isFinite(Date.parse(p.first_seen)));
+  if (list.length < 2) return null;
+  const timeline = arr(d.timeline);
+  let from = 0;
+  const parts = list.map((p, i) => {
+    const at = Date.parse(p.first_seen);
+    const start = i ? timeline.findIndex((e, k) => k >= from && e?.classification !== 'correlation_signal' && Date.parse(e?.time) >= at) : 0;
+    if (start >= 0) from = start + (i ? 1 : 0);
+    return { client: p.client, start, end: -1, first: p.first_seen, last: p.last_seen, gap: Number.isFinite(p.gap_before_ms) ? p.gap_before_ms : null, cadence: p.cadence && typeof p.cadence === 'object' ? p.cadence : {}, reading: p.reading && typeof p.reading === 'object' ? p.reading : null, texture: trackTexture({ actor: p.reading }) };
+  });
+  const open = d.parts_truncated === true;
+  parts.forEach((p, i) => { if (p.start >= 0) p.end = i + 1 < parts.length ? (parts[i + 1].start > 0 ? parts[i + 1].start - 1 : timeline.length - 1) : open || d.timeline_truncated ? -1 : timeline.length - 1; });
+  return { changes: Number.isInteger(d.client_changes) && d.client_changes > 0 ? d.client_changes : parts.length - 1, truncated: open, parts };
+}
+
 // Dash pattern for a texture at a line weight (butt caps, SVG units).
 export function trackDash(texture, weight = 1.5) {
   const w = Math.max(1, weight);
@@ -471,6 +491,11 @@ export function sessionLayout(d, { width, gutter = 0, padRight = 18, laneHeight 
   });
   // The line: along a lane until the next step on another decoy, then across
   // to it. Quiet breaks are drawn as gaps in the line.
+  // Where the client changed what it called itself, the line starts anew, so
+  // each part can carry the texture of its own reading.
+  const parts = visitParts(d)?.parts || [];
+  const starts = parts.map((p) => p.start).filter((i) => i > 0);
+  const partOf = (s) => starts.filter((i) => i <= s.i).length;
   const moves = steps.filter((s) => s.lane >= 0);
   const segments = [];
   let points = [];
@@ -479,15 +504,28 @@ export function sessionLayout(d, { width, gutter = 0, padRight = 18, laneHeight 
     const p = moves[k - 1];
     const quiet = breaks.some((b) => b.x1 >= p.x - 0.05 && b.x2 <= s.x + 0.05);
     if (quiet) {
-      segments.push({ points, quiet: false });
-      segments.push({ points: route(p, s), quiet: true });
+      segments.push({ points, quiet: false, part: partOf(p) });
+      segments.push({ points: route(p, s), quiet: true, part: partOf(p) });
+      points = [[s.x, s.y]];
+      return;
+    }
+    if (partOf(p) !== partOf(s)) {
+      segments.push({ points, quiet: false, part: partOf(p) });
+      segments.push({ points: route(p, s), quiet: false, part: partOf(s) });
       points = [[s.x, s.y]];
       return;
     }
     points.push(...route(p, s).slice(1));
   });
-  if (points.length) segments.push({ points, quiet: false });
-  return { width, height, y0, top, plot, lanes, steps, breaks, segments: segments.filter((s) => s.points.length > 1), stages: stageSpans(steps, phases, plot), signals, r };
+  if (points.length) segments.push({ points, quiet: false, part: partOf(moves[moves.length - 1]) });
+  // Between the last step of one part and the first of the next; inside the
+  // quiet when there was one.
+  const changes = parts.filter((p) => p.start > 0 && steps[p.start]).map((p) => {
+    const [a, b] = [steps[p.start - 1].x, steps[p.start].x];
+    const quiet = breaks.find((x) => x.x1 >= a - 0.05 && x.x2 <= b + 0.05);
+    return { x: r1((a + b) / 2), client: p.client, ms: quiet ? quiet.ms : 0 };
+  });
+  return { width, height, y0, top, plot, lanes, steps, breaks, changes, segments: segments.filter((s) => s.points.length > 1), stages: stageSpans(steps, phases, plot), signals, r };
 }
 
 function route(p, s) {

@@ -33,6 +33,7 @@ import { MEMORY_STATES, REMEMBERED_WINDOWS, REMEMBERED_SORTS, remember, publicMe
 import { ruleRecord, decoyCatalog, tokenCatalog, decoysView, honeytokensView, interArrival, digestOf, renderEvents, EXPORT_FORMATS, EXPORT_NAMES, EXPORT_TYPES, CATALOG_WINDOWS, DIGEST_WINDOWS } from './mock-catalogs.mjs';
 import { campaignsOf, campaignDetail, publicCampaign, actorOf, postureOf } from './mock-insight.mjs';
 import { createAccounts, clientFamily } from './mock-accounts.mjs';
+import { SIGNAL_SEVERITY, partsOf, clientChanges, namedClients, mixedActor, containedIn, tallyOf, countText, openedNote, readingCounts, severitiesOf, exportNaming, scopeText, namedPlan, neverCame, mixedVisit, sentFields } from './mock-parts.mjs';
 import { BUILTIN, createAcceptance } from './mock-roles.mjs';
 import { SCALES, LARGE, sourcePool, extraSensors, pickSource, campaignRuns, auditBackfill } from './mock-scale.mjs';
 import { createNotifications, seedNotifications, observationNotice, NOTIFY_KINDS, NOTIFY_SEVERITIES, LINK_ROUTES } from './mock-notify.mjs';
@@ -125,6 +126,12 @@ const memories = new WeakMap();
 const argMemory = process.argv.indexOf('--memory');
 const MEMORY = argMemory > 0 ? process.argv[argMemory + 1] : 'on';
 if (!MEMORY_STATES.includes(MEMORY)) throw new Error(`--memory must be one of ${MEMORY_STATES.join(', ')}`);
+
+// Round 13 (the note's third part): parts of a visit, a campaign's steps in a
+// visit, two kinds of export, events and signals apart, severity of signals.
+// `off` answers like the round-12 server.
+const argRound13 = process.argv.indexOf('--round13');
+const ROUND13 = ROUND12 && (argRound13 > 0 ? process.argv[argRound13 + 1] : (process.env.AEGISMESH_MOCK_ROUND13 || 'on')) !== 'off';
 
 const argTenants = process.argv.indexOf('--tenants');
 const TENANTS = (argTenants > 0 ? process.argv[argTenants + 1] : (process.env.AEGISMESH_MOCK_TENANTS || 'default')).split(',').map((t) => t.trim()).filter(Boolean);
@@ -248,6 +255,7 @@ const CATALOG_RULES = [
   ...CORRELATION_RULES.map((r) => ({ ...r, family: 'correlation', severity: '' })),
   ...AI_RULES,
 ];
+if (ROUND13) for (const r of CATALOG_RULES) if (r.family === 'correlation') r.severity = SIGNAL_SEVERITY[r.id] || 'low';
 const RULE_BY_ID = new Map(CATALOG_RULES.map((r) => [r.id, r]));
 
 const now = Date.now();
@@ -262,13 +270,14 @@ function storyEvents() {
   const out = [];
   const sensorOf = (id) => [...SENSORS, ...AI_SENSORS].find((x) => x.id === id);
   const sevOf = (rules) => rules.map((r) => AI_RULES.find((x) => x.id === r)?.severity || DETECTION_RULES.find((x) => x.id === r)?.severity || '').reduce((m, v) => (['', 'info', 'low', 'medium', 'high', 'critical'].indexOf(v) > ['', 'info', 'low', 'medium', 'high', 'critical'].indexOf(m) ? v : m), '');
-  const add = (label, t, sensorId, summary, rules = [], classification = 'interaction', source, tokens) => {
+  const add = (label, t, sensorId, summary, rules = [], classification = 'interaction', source, tokens, client) => {
     const sn = sensorOf(sensorId) || ENGINE;
     const signal = classification === 'correlation_signal';
     out.push({
       id: createHash('sha256').update(`story:${label}`).digest('hex').slice(0, 32), time: new Date(t).toISOString(), seq: 0,
       sensor: signal ? ENGINE : { id: sn.id, kind: sn.kind, listen: sn.listen },
-      classification, source, summary, severity: signal ? '' : sevOf(rules), rule_ids: rules, action: rules.length ? 'observe' : '', _integrity: true, _story: true,
+      classification, source, summary, severity: signal ? (ROUND13 ? SIGNAL_SEVERITY[rules[0]] : '') : sevOf(rules), rule_ids: rules, action: rules.length ? 'observe' : '', _integrity: true, _story: true,
+      ...(client ? { _client: client } : {}),
       ...(tokens ? { _tokens: tokens } : {}),
     });
   };
@@ -358,6 +367,7 @@ function storyEvents() {
     ['ai-litellm', 'GET /model/info → 200', ['LLM-001']]]);
   run('cmpA3', '2001:db8::77', now - 18 * 3600e3, 720, [...llmOpen,
     ['ai-ollama', 'POST /api/pull name="llama3:70b" → 200 (static)', ['LLM-001', 'LLM-003']]]);
+  if (ROUND13) for (const e of mixedVisit(now, llmOpen)) add(e.label, e.t, e.sensor, e.summary, e.rules, e.signal ? 'correlation_signal' : 'interaction', '192.0.2.242', e.tokens, e.client);
   const mcpOpen = [
     ['ai-workspace', 'initialize client="workspace-agent/0.1"'],
     ['ai-workspace', 'tools/list → 5 environment tools'],
@@ -561,7 +571,7 @@ const tenants = new Map(TENANTS.map((name, i) => [name, buildTenant(name, i === 
 const localTenant = tenants.get(LOCAL_TENANT);
 
 const summaryOf = (e) => {
-  const { _integrity, _cites, _story, _tokens, ...pub } = e;
+  const { _integrity, _cites, _story, _tokens, _client, ...pub } = e;
   return pub;
 };
 
@@ -589,7 +599,7 @@ const IDENTITIES = new Map([
 ]);
 
 const sessions = new Map(); // sid → { name, role, auth_method, tenant, tenants, csrf_token, expires_at, account_id, created_at, last_seen_at, remote, client }
-const accounts = createAccounts({ tenants: TENANTS, localTenant: LOCAL_TENANT, configured: TOKENS, tokenLogin: TOKEN_AUTH, round6: ROUND6, settingsEditing: SETTINGS_EDITING });
+const accounts = createAccounts({ tenants: TENANTS, localTenant: LOCAL_TENANT, configured: TOKENS, tokenLogin: TOKEN_AUTH, round6: ROUND6, round13: ROUND13, settingsEditing: SETTINGS_EDITING });
 // --posture-acceptable off answers like a round-6 server without the r7
 // `acceptable` / `acceptable_reason` fields on posture checks.
 const argAcceptable = process.argv.indexOf('--posture-acceptable');
@@ -627,6 +637,7 @@ for (const T of tenants.values()) {
     events: [...T.events].reverse(),
     campaigns: ROUND4 ? campaignsOf(sessionsOf(T.name, sn.events)).map(publicCampaign) : [],
     posture: T.local ? postureBody(T, T.events, { raw: true }) : null,
+    recovery: ROUND13,
     investigations: [...T.investigations.values()],
     ruleTitle: (id) => RULE_BY_ID.get(id)?.title || '',
     now,
@@ -675,6 +686,8 @@ const invView = (t, inv, detail) => {
     Object.assign(out, { archived_at, archived_by });
     if (detail) { out.evidence = evidence; Object.assign(out.summary, counts); }
     if (detail && ROUND12) Object.assign(out, { visit: caseVisit({ inv, events: indexed, memory: memoryOf(t), sessionAt: sessionAt(t), actor: actorOf }), next_steps: nextStepsOf(out.summary.rule_ids, guidanceOf) });
+    if (ROUND13) Object.assign(detail ? out.summary : out, tallyOf(indexed));
+    if (detail && ROUND13 && out.visit) { const seen = sessionAt(t)(out.visit.source, indexed); if (seen) Object.assign(out.visit, tallyOf(seen._events), { reading: { ...out.visit.reading, mixed: clientChanges(seen) > 0 } }); }
     if (!detail) Object.assign(out, { kept_events: counts.kept_events, indexed_only_events: counts.indexed_only_events, gone_events: counts.gone_events });
   }
   return out;
@@ -852,6 +865,7 @@ function overview(t, w) {
     recent_signals: inWin.filter((e) => e.classification === 'correlation_signal').slice(0, 10).map(summaryOf),
     open_investigations: [...t.investigations.values()].filter((i) => i.status === 'open').length,
     index: indexStats(t),
+    ...(ROUND13 ? { signals_by_severity: severitiesOf(inWin) } : {}),
     ...(ROUND11 ? {
       visitor_events: visitorsIn(inWin), tool_signals: inWin.length - visitorsIn(inWin), previous_visitor_events: visitorsIn(prev),
       window_coverage: coverOf(t, end - span, end), previous_window_coverage: coverOf(t, end - 2 * span, end - span),
@@ -885,7 +899,7 @@ function envelope(e) {
   return {
     schema: 'aegismesh.event/v1', id: e.id, time: e.time, seq: e.seq,
     sensor: e.sensor, classification: e.classification,
-    observation: { remote: e.source, summary: e.summary, payload_preview: `${e.summary}\r\nUser-Agent: Mozilla/5.0 (synthetic)\r\n` },
+    observation: { remote: e.source, summary: e.summary, payload_preview: `${e.summary}\r\nUser-Agent: Mozilla/5.0 (synthetic)\r\n`, ...(ROUND13 ? sentFields(e) : {}) },
     detection: e.rule_ids.length ? { action: e.action, findings: e.rule_ids.map((r) => ({ rule_id: r, severity: e.severity })) } : null,
     payload_sha256: createHash('sha256').update(e.id).digest('hex'),
   };
@@ -1003,7 +1017,8 @@ async function api(req, res, url) {
     if (!principal) {
       // No tenant resolved: multi-tenant servers keep this in a chain the
       // console API cannot read; single-tenant servers in the only chain.
-      if (TENANTS.length === 1) record(localTenant, '', '', 'session.login_failed', '', 'denied', remote);
+      const why = ROUND13 && ROUND5 ? accounts.whyRefused(body.token) : { target: '', detail: '' };
+      if (TENANTS.length === 1) record(localTenant, '', '', 'session.login_failed', why.target, 'denied', remote, why.detail);
       return fail(res, 'unauthenticated', 'invalid token');
     }
     // Token sign-in starts in the first configured membership.
@@ -1034,6 +1049,13 @@ async function api(req, res, url) {
   // its account's current role, so a role change applies on the next
   // request; an older server's session falls back to its built-in role.
   const perms = ROUND5 ? accounts.permissionsOf(s) : [...(BUILTIN[s.role] || [])];
+  // Streams: 8 of one person, 16 in all. The refusal says which it was.
+  const tooMany = (map, what) => {
+    const mine = [...map.values()].filter((x) => x.by === s.account_id).length;
+    if (mine < 8 && map.size < 16) return false;
+    fail(res, 'too_many_requests', mine >= 8 ? `you already have 8 ${what} streams in progress; try again when one has finished` : `this tenant already has 16 ${what} streams in progress; try again when one has finished`, { 'Retry-After': '30' }, 429);
+    return true;
+  };
   const need = (perm, action, target = '') => {
     if (perms.includes(perm)) return true;
     audit(who.name, who.role, 'authz.denied', target, 'denied', remote, action);
@@ -1073,10 +1095,11 @@ async function api(req, res, url) {
       return send(res, 200, { unread });
     }
     if (p === '/notifications/stream' && m === 'GET') {
+      if (ROUND13 && tooMany(notifyStreams, 'notification')) return;
       if (notifyStreams.size >= 32) return fail(res, 'unavailable', 'too many streams');
       res.writeHead(200, securityHeaders({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }));
       res.write(': connected\n\n');
-      notifyStreams.set(res, { tenant: T.name, sid: s.id, who: me, perms });
+      notifyStreams.set(res, { tenant: T.name, sid: s.id, who: me, perms, by: s.account_id });
       sse(res, 'unread', { unread: N.unreadCount(me, perms) });
       req.on('close', () => notifyStreams.delete(res));
       return;
@@ -1169,10 +1192,11 @@ async function api(req, res, url) {
     const nodeRaw = url.searchParams.get('node');
     const node = nodeRaw === null ? '' : normalizeNodeFilter(nodeRaw);
     if (nodeRaw !== null && !node) return fail(res, 'invalid_argument', 'node must be "local" or a 32-hex node id');
+    if (ROUND13 && tooMany(streams, 'event')) return;
     if (streams.size >= 16) return fail(res, 'unavailable', 'too many streams');
     res.writeHead(200, securityHeaders({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }));
     res.write(': connected\n\n');
-    streams.set(res, { tenant: T.name, sid: s.id, node });
+    streams.set(res, { tenant: T.name, sid: s.id, node, by: s.account_id });
     req.on('close', () => streams.delete(res));
     if (AUTO_BURST) setTimeout(() => { if (streams.has(res)) burst(AUTO_BURST); }, 3000).unref();
     return;
@@ -1202,7 +1226,7 @@ async function api(req, res, url) {
       : events.filter((x) => originOf(x) === origin && x._cites?.includes(e.id))).map(summaryOf);
     const findings = e.rule_ids.filter((r) => r.startsWith('CR-') === false).map((r) => {
       const rule = DETECTION_RULES.find((x) => x.id === r);
-      return { rule_id: r, severity: rule?.severity || e.severity, confidence: pick(['low', 'medium', 'high']), reason: `${rule?.title || r} matched (static rule text).` };
+      return { rule_id: r, severity: rule?.severity || (ROUND13 && RULE_BY_ID.get(r)?.severity) || e.severity, confidence: pick(['low', 'medium', 'high']), reason: `${rule?.title || r} matched (static rule text).` };
     });
     const integrity = e._integrity ? { verified: true, algorithm: 'sha256', error: '' } : { verified: false, algorithm: 'sha256', error: 'payload hash mismatch' };
     if (e.node) Object.assign(integrity, { scope: 'hub_payload_hash_consistency', description: 'Verified on the hub against the envelope payload hash; consistency, not provenance.' });
@@ -1293,6 +1317,7 @@ async function api(req, res, url) {
       const kept = rememberedSource(known, key);
       if (kept) return send(res, 200, { ...kept, cases: casesFor([key]), inter_arrival: interArrival([]) });
     }
+    if (!list.length && ROUND13) return send(res, 404, neverCame(key, known));
     if (!list.length) return fail(res, 'not_found', 'source not in index');
     const pg = paginate(list, url);
     if (pg.error) return fail(res, 'invalid_argument', pg.error);
@@ -1344,7 +1369,17 @@ async function api(req, res, url) {
     }
     return index.get(session.id) ?? null;
   };
-  const insightOf = (session, sn) => ({ campaign_id: campaignIdOf(session, sn), actor: actorOf(session) });
+  const definedBy = new WeakMap();
+  const definingOf = (sn) => {
+    if (!definedBy.has(sn)) definedBy.set(sn, campaignsOf(sessionsOf(T.name, sn.events)));
+    return definedBy.get(sn);
+  };
+  const insightOf = (session, sn) => {
+    const own = campaignIdOf(session, sn);
+    return ROUND13
+      ? { campaign_id: own, actor: mixedActor(actorOf(session), session), client_changes: clientChanges(session), contained_campaigns: containedIn(session, definingOf(sn), own) }
+      : { campaign_id: own, actor: actorOf(session) };
+  };
   const withInsight = (session, sn) => ({ ...publicSession(session), ...(ROUND4 ? insightOf(session, sn) : {}) });
   const SESSION_ID = /^[0-9a-f]{32}$/;
   const findSession = (id) => {
@@ -1440,7 +1475,7 @@ async function api(req, res, url) {
   if (m === 'GET' && sessionMatch) {
     if (!strictQuery([])) return;
     const found = findSession(decodeURIComponent(sessionMatch[1]));
-    return found && send(res, 200, { ...(ROUND12 ? trustedVisit(sessionDetail(found.session), { ...found.session, actor: actorOf(found.session) }) : sessionDetail(found.session)), ...(ROUND4 ? insightOf(found.session, found.sn) : {}), bounds: found.sn.bounds, ...(ROUND11 ? relatedTo(found.session, found.sn) : {}),
+    return found && send(res, 200, { ...(ROUND12 ? trustedVisit(sessionDetail(found.session), { ...found.session, actor: actorOf(found.session) }) : sessionDetail(found.session)), ...(ROUND4 ? insightOf(found.session, found.sn) : {}), ...(ROUND13 ? { ...partsOf(found.session), ...(namedClients(found.session).length ? { client_families: namedClients(found.session) } : {}) } : {}), bounds: found.sn.bounds, ...(ROUND11 ? relatedTo(found.session, found.sn) : {}),
       ...(ROUND12 ? { visitor: visitorOf(memoryOf(T), found.session.source, found.session.first_seen), memory: withVisits(memoryOf(T).by.get(found.session.source)), visitor_memory: memoryOf(T).status } : {}) });
   }
 
@@ -1506,11 +1541,11 @@ async function api(req, res, url) {
       kind = 'session';
     }
     const attach = memberEvents(lists, b.max_events || MAX_EVIDENCE);
-    const title = b.title?.trim() || (kind === 'campaign' ? `Campaign: ${d.label || d.id}` : `Session from ${d.source}`);
+    const title = b.title?.trim() || (kind === 'campaign' ? `Campaign: ${d.label || d.id}` : `Session from ${d.source}${ROUND13 ? `: ${countText(lists.flat())}` : ''}`);
     const inv = newInv(T, title, b.priority || 'medium', attach.map((e) => e.id), who.name, 'open', { byId: s.account_id, origin: { kind, id: d.id } });
     for (const e of attach) inv.kept[e.id] = { at: inv.created_at };
-    pushActivity(inv, { at: inv.created_at, actorId: s.account_id, actorName: who.name, kind: 'attach', detail: `${attach.length} events from the ${kind}` });
-    inv.notes.push({ id: hex(8), time: inv.created_at, author: who.name, text: originNote(kind, d, attach.length) });
+    pushActivity(inv, { at: inv.created_at, actorId: s.account_id, actorName: who.name, kind: 'attach', detail: ROUND13 ? `attached ${attach.length} events from ${kind} ${d.id}` : `${attach.length} events from the ${kind}` });
+    inv.notes.push({ id: hex(8), time: inv.created_at, author: who.name, text: ROUND13 ? openedNote(kind, d, lists.flat(), attach) : originNote(kind, d, attach.length) });
     pushActivity(inv, { at: inv.created_at, actorId: s.account_id, actorName: who.name, kind: 'note', detail: '' });
     audit(who.name, who.role, 'investigation.create', inv.id, 'ok', remote, ROUND12 ? `origin=${kind}:${d.id} events=${attach.length}` : `from ${kind} ${d.id}`);
     return send(res, 201, invView(T, inv, true));
@@ -1595,6 +1630,7 @@ async function api(req, res, url) {
         visitor_events: body.totals.events - body.totals.correlation_signal, previous_visitor_events: body.previous_totals.events - body.previous_totals.correlation_signal,
         visit_groups: groupsOf(w, !perms.includes('evidence.read')),
         ...(ROUND12 ? { visitor_memory: memoryOf(T).status, visitors: visitorsOf(T, now - WINDOW_MS[w], now) } : {}),
+        ...(ROUND13 ? (() => { const readings = readingCounts(sessionsOf(T.name, sn.events).filter((x) => Date.parse(x.last_seen) >= now - WINDOW_MS[w]).map((x) => withInsight(x, sn))); return { readings, sessions_consistent_with_automation: readings.likely_automated }; })() : {}),
         window_coverage: coverOf(T, now - WINDOW_MS[w], now, sn), previous_window_coverage: coverOf(T, now - 2 * WINDOW_MS[w], now - WINDOW_MS[w], sn),
       });
     }
@@ -1606,14 +1642,14 @@ async function api(req, res, url) {
   const FILTERS12 = ['severity', 'reading', 'rule', 'group'];
   const exportScope = (action) => {
     const window = url.searchParams.get('window') || '';
-    if (!strictQuery(['session', 'source', 'investigation', ...(ROUND11 ? ['campaign'] : []), 'window', ...(ROUND12 && window ? FILTERS12 : []), ...(action ? ['format'] : [])])) return null;
+    if (!strictQuery(['session', 'source', 'investigation', ...(ROUND11 ? ['campaign'] : []), 'window', ...(ROUND12 && window ? FILTERS12 : []), ...(ROUND13 && window ? ['include'] : []), ...(action ? ['format'] : [])])) return null;
     const scopes = ['session', 'source', 'investigation', 'campaign', 'window'].filter((k) => url.searchParams.has(k));
     if (scopes.length !== 1 || !url.searchParams.get(scopes[0])) { fail(res, 'invalid_argument', 'exactly one scope is required'); return null; }
     if (!need('evidence.export', action || 'export.plan', scopes[0] === 'source' ? '' : url.searchParams.get(scopes[0]))) return null;
     const sn = snap();
     const v = url.searchParams.get(scopes[0]);
     const now = Date.now();
-    const of = (list, scope, target = '', more = {}) => ({ sn, events: list, scope, target, since: 0, until: now, filters: {}, cover: { status: 'full', since: '', until: new Date(now).toISOString() }, ...more });
+    const of = (list, scope, target = '', more = {}) => ({ sn, events: list, scope, target, since: 0, until: now, filters: {}, include: '', kind: scopes[0], cover: { status: 'full', since: '', until: new Date(now).toISOString() }, ...more });
     // What is asked for by name is whole here; a case says how many it lacks.
     if (scopes[0] === 'session') {
       const found = findSession(v);
@@ -1638,14 +1674,19 @@ async function api(req, res, url) {
     if (!WINDOW_MS[v]) { fail(res, 'invalid_argument', 'window must be 1h, 24h or 7d'); return null; }
     const since = now - WINDOW_MS[v];
     const filters = Object.fromEntries(FILTERS12.map((k) => [k, url.searchParams.get(k) || '']).filter(([, x]) => x));
+    const include = url.searchParams.get('include') || '';
+    const filtered = Object.keys(filters).length > 0;
+    if (url.searchParams.has('include') && (!filtered || !['visits', 'visitors'].includes(include))) { fail(res, 'invalid_argument', 'invalid query or cursor'); return null; }
     let list = sn.events.filter((e) => Date.parse(e.time) >= since);
-    if (Object.keys(filters).length) {
+    const whole = list;
+    if (filtered) {
       const matches = sessionFilter(filters, CATALOG_RULES);
       if (typeof matches === 'string') { fail(res, 'invalid_argument', `invalid ${matches}`); return null; }
       list = sessionsOf(T.name, sn.events).filter((x) => Date.parse(x.last_seen) >= since).map((x) => ({ ...withInsight(x, sn), _events: x._events })).filter(matches).flatMap((x) => x._events);
+      if (include === 'visitors') { const who = new Set(list.map((e) => e.source)); list = whole.filter((e) => who.has(e.source)); }
     }
     const said = Object.entries(filters).map(([k, x]) => `${k} ${x}${k === 'severity' && x !== 'critical' ? ' or above' : ''}`).join(', ');
-    return of(list, said ? `visits of the last ${v} with ${said}` : `the last ${v}`, '', { since, window: v, filters, cover: coverOf(T, since, now) });
+    return of(list, ROUND13 ? scopeText(v, said, include) : said ? `visits of the last ${v} with ${said}` : `the last ${v}`, '', { since, window: v, filters, include: filtered ? include || 'visits' : '', cover: coverOf(T, since, now) });
   };
   // The addresses of a scope: those with events at hand and, for a window,
   // those only the memory knows.
@@ -1664,7 +1705,8 @@ async function api(req, res, url) {
     if (!x) return;
     const a = addressesOf(x);
     const reasons = Object.fromEntries(a.left.reasons.split(', ').map((y) => y.split(' ')).filter((y) => y.length === 2).map(([k, n]) => [k, Number(n)]));
-    return send(res, 200, exportPlan({ scope: x.scope, events: x.events, addresses: a.ind.list.length, notAddress: a.ind.skippedSources, reasons, fromMemory: a.more.add.length, undecided: a.more.undecided, period: x.missing || periodOf(x.cover), addressPeriod: a.period }));
+    const plan = exportPlan({ scope: x.scope, events: x.events, addresses: a.ind.list.length, notAddress: a.ind.skippedSources, reasons, fromMemory: a.more.add.length, undecided: a.more.undecided, period: x.missing || periodOf(x.cover), addressPeriod: a.period });
+    return send(res, 200, ROUND13 ? namedPlan(plan, { name: exportNaming(x), include: x.include, onlyRemembered: a.more.add.length, partly: 0 }) : plan);
   }
   const coversHeaders = (x, period) => (ROUND12 ? { 'X-AegisMesh-Scope': x.scope, 'X-AegisMesh-Complete': String(period.complete), 'X-AegisMesh-Covers-Since': period.covers_since, 'X-AegisMesh-Limited-By': period.limited_by } : {});
 
@@ -1674,7 +1716,7 @@ async function api(req, res, url) {
     const x = exportScope('export.events');
     if (!x) return;
     audit(who.name, who.role, 'export.events', x.target, 'ok', remote);
-    return attachment(renderEvents(format, x.events.map(summaryOf)), EXPORT_TYPES[format], EXPORT_NAMES[format], x.sn, coversHeaders(x, x.missing || periodOf(x.cover)));
+    return attachment(renderEvents(format, x.events.map(summaryOf)), EXPORT_TYPES[format], ROUND13 ? exportNaming(x).events(format) : EXPORT_NAMES[format], x.sn, coversHeaders(x, x.missing || periodOf(x.cover)));
   }
 
   if (m === 'GET' && p === '/export/indicators') {
@@ -1689,7 +1731,7 @@ async function api(req, res, url) {
     audit(who.name, who.role, 'export.indicators', x.target, 'ok', remote);
     const name = { stix: 'aegismesh-indicators.json', csv: 'aegismesh-indicators.csv', txt: 'aegismesh-indicators.txt' }[format];
     const type = { stix: 'application/json', csv: 'text/csv; charset=utf-8', txt: 'text/plain; charset=utf-8' }[format];
-    return attachment(renderIndicators(format, ind), type, name, x.sn, {
+    return attachment(renderIndicators(format, ind), type, ROUND13 ? exportNaming(x).addresses(format) : name, x.sn, {
       'X-AegisMesh-Skipped-Non-IP-Sources': String(ind.skippedSources), 'X-AegisMesh-Skipped-Non-IP-Events': String(ind.skippedEvents),
       ...(ROUND11 ? { 'X-AegisMesh-Indicators': String(ind.list.length), 'X-AegisMesh-Excluded-Addresses': String(left.addresses), 'X-AegisMesh-Excluded-Events': String(left.events), 'X-AegisMesh-Excluded-Reasons': left.reasons } : {}),
       ...coversHeaders(x, period), ...(ROUND12 ? { 'X-AegisMesh-Source-Keys': String(keys), 'X-AegisMesh-Indicators-From-Memory': String(more.add.length), 'X-AegisMesh-Undecided-Addresses': String(more.undecided) } : {}),
@@ -1781,7 +1823,7 @@ async function api(req, res, url) {
     const inv = T.investigations.get(mm[1]);
     if (!inv) return fail(res, 'not_found', 'no such investigation');
     const others = new Set([...T.investigations.values()].filter((i) => i.id !== inv.id).flatMap((i) => Object.keys(i.kept)));
-    return send(res, 200, deletionOf(inv, { stored: (id) => Boolean(T.localById(id)) || others.has(id) }));
+    return send(res, 200, { ...deletionOf(inv, { stored: (id) => Boolean(T.localById(id)) || others.has(id) }), ...(ROUND13 ? tallyOf(inv.event_ids.map((id) => T.localById(id)).filter(Boolean)) : {}) });
   }
   // Round 11: archive, restore and, for an archived case only, delete.
   if (ROUND11 && (mm = /^\/investigations\/([A-Za-z0-9_.-]+)(\/archive|\/restore)?$/.exec(p)) && m === (mm[2] ? 'POST' : 'DELETE')) {
@@ -1791,7 +1833,7 @@ async function api(req, res, url) {
     if (!need(verb === 'delete' ? 'investigations.delete' : 'investigations.write', `investigation.${verb}`, inv.id)) return;
     if (verb === 'archive' && inv.archived_at) return refuse(res, 409, 'archived', 'investigation is archived');
     if (verb !== 'archive' && !inv.archived_at) return refuse(res, 409, 'not_archived', 'investigation is not archived');
-    audit(who.name, who.role, `investigation.${verb}`, inv.id, 'ok', remote, ROUND12 && verb === 'delete' ? deletedDetail(inv, inv.event_ids.map((id) => T.localById(id)).filter(Boolean)) : '');
+    audit(who.name, who.role, `investigation.${verb}`, inv.id, 'ok', remote, ROUND12 && verb === 'delete' ? deletedDetail(inv, inv.event_ids.map((id) => T.localById(id)).filter(Boolean), ROUND13) : '');
     if (verb === 'delete') {
       T.investigations.delete(inv.id);
       const n = Object.keys(inv.kept).length;
@@ -1819,9 +1861,13 @@ async function api(req, res, url) {
       for (const k of ['status', 'priority', 'title']) if (b[k] !== undefined && b[k] !== inv[k]) act(k, `${inv[k]} → ${b[k]}`);
       const assigned = 'assignee' in b && b.assignee !== inv.assignee;
       if (assigned) act('assignee', `${principalName(inv.assignee) || 'unassigned'} → ${principalName(b.assignee) || 'unassigned'}`);
+      const was = { status: inv.status, priority: inv.priority };
+      const changed = ['title', 'status', 'priority'].filter((k) => b[k] !== undefined && b[k] !== inv[k]);
       Object.assign(inv, b);
       touch();
-      audit(who.name, who.role, 'investigation.update', inv.id, 'ok', remote, Object.keys(b).join(','));
+      audit(who.name, who.role, 'investigation.update', inv.id, 'ok', remote, ROUND13
+        ? [`fields=${changed.join(',') || 'none'}`, ...['status', 'priority'].filter((k) => was[k] !== inv[k]).map((k) => `${k}=${inv[k]} ${k}_was=${was[k]}`)].join(' ')
+        : Object.keys(b).join(','));
       if (assigned && b.assignee && b.assignee !== s.account_id) {
         notify(T, { kind: 'assignment', severity: 'medium', for: b.assignee, title: 'You were assigned an investigation', summary: `${who.name} assigned you "${inv.title}".`, link: { route: 'investigation', id: inv.id } });
       }
