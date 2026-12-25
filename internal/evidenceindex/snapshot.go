@@ -74,6 +74,7 @@ func (index *Index) analysisLocked() Snapshot {
 		summary := index.resolved(element.Value.(*entry).summary)
 		summary.RuleIDs = summary.RuleIDs[:len(summary.RuleIDs):len(summary.RuleIDs)]
 		summary.TokenIDs = summary.TokenIDs[:len(summary.TokenIDs):len(summary.TokenIDs)]
+		summary.InstructionIDs = summary.InstructionIDs[:len(summary.InstructionIDs):len(summary.InstructionIDs)]
 		out.Events = append(out.Events, summary)
 	}
 	out.Scanned = len(out.Events)

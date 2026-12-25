@@ -2,6 +2,7 @@ package evidenceview
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,7 @@ type interaction struct {
 	tool   string // MCP tool name for tools/call
 	status int    // HTTP decoy response status, or 0
 	stage  string
+	rules  []string // catalog rules of the event; shared with the index entry
 	client string
 }
 
@@ -42,8 +44,12 @@ type interaction struct {
 type step struct {
 	kind  string
 	shape string
-	stage string
-	at    time.Time // first event of the collapsed run
+	stage string    // of the first event of the collapsed run
+	at    time.Time // of the first event of the collapsed run
+	// reached is the last stage, in stage order, any event of the run has and
+	// rules what any of them matched: repeats of a request can add to it.
+	reached string
+	rules   []string
 }
 
 // Shape normalises one stored observation summary into a bounded, scrubbed,
@@ -253,7 +259,7 @@ func interactions(events []evidenceindex.Summary) []interaction {
 		out = append(out, interaction{
 			at: Time(e), sensor: e.Sensor.ID, kind: e.Sensor.Kind, shape: shape,
 			method: method, path: path, tool: tool, status: e.HTTPStatus,
-			stage: eventStage(e), client: e.ClientFamily,
+			stage: eventStage(e), rules: e.RuleIDs, client: e.ClientFamily,
 		})
 	}
 	return out
@@ -264,12 +270,21 @@ func collapse(items []interaction) ([]step, bool) {
 	out := []step{}
 	for _, item := range items {
 		if n := len(out); n > 0 && out[n-1].kind == item.kind && out[n-1].shape == item.shape {
+			run := &out[n-1]
+			if slices.Index(stageOrder, item.stage) > slices.Index(stageOrder, run.reached) {
+				run.reached = item.stage
+			}
+			for _, id := range item.rules {
+				if !slices.Contains(run.rules, id) {
+					run.rules = append(slices.Clone(run.rules), id) // the index entry owns the first slice
+				}
+			}
 			continue
 		}
 		if len(out) == MaxShapeSteps {
 			return out, true
 		}
-		out = append(out, step{kind: item.kind, shape: item.shape, stage: item.stage, at: item.at})
+		out = append(out, step{kind: item.kind, shape: item.shape, stage: item.stage, at: item.at, reached: item.stage, rules: item.rules})
 	}
 	return out, false
 }

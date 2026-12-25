@@ -106,6 +106,7 @@ func clone(envelope event.Envelope) event.Envelope {
 func copySummary(summary Summary) Summary {
 	summary.RuleIDs = append([]string{}, summary.RuleIDs...)
 	summary.TokenIDs = append([]string{}, summary.TokenIDs...)
+	summary.InstructionIDs = append([]string{}, summary.InstructionIDs...)
 	if summary.Node != nil {
 		node := *summary.Node
 		summary.Node = &node

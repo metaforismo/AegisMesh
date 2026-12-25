@@ -158,6 +158,17 @@ func writeCampaignDetailHuman(w io.Writer, d evidenceview.CampaignDetail) {
 	for _, s := range d.Steps {
 		fmt.Fprintf(w, "  %2d  %-4s %-26s %d/%d  %s\n", s.Index, s.SensorKind, s.Stage, s.Sessions, d.SessionCount, s.Shape)
 	}
+	fmt.Fprintf(w, "\nhow many of the %d sessions have each:\n", d.SessionCount)
+	for _, list := range []struct {
+		name  string
+		items []evidenceview.ItemCount
+	}{{"rules", d.Shared.RuleIDs}, {"stages", d.Shared.Stages}, {"clients", d.Shared.ClientFamilies}} {
+		parts := []string{}
+		for _, item := range list.items {
+			parts = append(parts, fmt.Sprintf("%s %d", item.Value, item.Sessions))
+		}
+		fmt.Fprintf(w, "  %-8s %s\n", list.name, dash(strings.Join(parts, ", ")))
+	}
 	fmt.Fprintln(w, "\nsessions:")
 	for _, s := range d.Sessions {
 		fmt.Fprintf(w, "  %s  %-15s %d events  actor: %s\n", s.ID, s.Source, s.EventCount, s.Actor.Assessment)

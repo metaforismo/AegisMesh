@@ -244,6 +244,7 @@ func (s *Server) rememberedCampaign(remembered visitormemory.Campaign) evidencev
 			SessionCount: remembered.Visits, SessionIDs: []string{}, SessionIDsTruncated: true, EventCount: remembered.Events,
 			FirstSeen: remembered.FirstSeen, LastSeen: remembered.LastSeen, SensorKinds: remembered.SensorKinds, RuleIDs: remembered.RuleIDs,
 			MaxSeverity: remembered.MaxSeverity, Stages: remembered.Stages, ClientFamilies: []string{}, AutomationCounts: remembered.AutomationCount,
+			Shared: evidenceview.NoShared(),
 		},
 		Steps: []evidenceview.CampaignStep{}, StepsTruncated: true, Sessions: []evidenceview.CampaignSession{}, SessionsTruncated: true,
 		Caveats: []string{evidenceview.CampaignCaveats[0], evidenceview.CampaignCaveats[3],
