@@ -16,6 +16,27 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-12-25 — console round 12: seen before, dated figures, exports before the click (local branch `feat/console-r12`, UI only)
+
+A second operator's session on the seeded demo (notes kept outside the
+repository) was repeated on this branch. Host: macOS, in-app Chromium. The Go
+code is that of `feat/operator-second-pass`, merged and not edited here.
+
+| Check | Result |
+|---|---|
+| `make ui-test` | **PASS**, 573 tests, including `memory`, `trust`, `mockmemory` and `mocktrust` |
+| `go build ./...`, `go test ./internal/console/... ./internal/consoleui/...` (non-race) | **PASS** |
+| `make lint` | **PASS**; golangci-lint **BLOCKED** (not installed), vet+fmt fallback ran |
+| `make secrets-scan` | **PASS** |
+| Go race suite (`make test`) | **NOT RUN**: no Go file was edited here |
+| Real server, `demo --console --seed large`: events, visitors and visits on the Field, the digest, the sources and the visits, for 24 hours and 7 days, against the API | **PASS** after a fix: the 7-day digest counted first visits although the memory began with the week |
+| The same against a round-11 server: no memory, no export plan | **PASS** for the Field, sources, a visit, remembered visitors and the tour, by eye |
+| 27 screens for sideways scroll, one `h1`, heading order, unnamed controls and stray `undefined` (by script), real server as administrator at 390 and 1024 px; two campaigns at 390 and 1440 px | **PASS** |
+| Screens looked at by eye, light and dark | A selection at 390, 1024 and 1440 px on the real server; the mock with `--scale large --worst on` at 390 and 1440 px, and as a viewer |
+| First-run tour: Return goes on, Escape ends it, the headline stays visible | **PASS** at 390 and 1440 px |
+| 413 and 429 answers | **PASS** in tests only: not provoked on a running server |
+| Screen readers, Firefox, Safari, a real phone, printing | **NOT RUN** |
+
 ## 2026-12-25 — console race tests split over CI jobs
 
 | Check | Result |

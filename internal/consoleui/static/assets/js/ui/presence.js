@@ -4,7 +4,7 @@
 import { h, svg, mount } from '../lib/dom.js';
 import { isSessionId } from '../lib/route.js';
 import { formatBucketLabel, formatDateTime, formatRelative, timeZone, zoneLabel } from '../lib/format.js';
-import { markPath, railPath, seedOf, timeTicks, trackDash } from '../lib/track.js';
+import { markPath, railPath, seedOf, strokeOf, timeTicks, trackDash } from '../lib/track.js';
 import { stripVisits, visitsLayout } from '../lib/presence.js';
 import { surfaceName, visitFacts, visitLabel, readingOf } from '../lib/visit.js';
 import { sevChip } from './components.js';
@@ -15,7 +15,8 @@ const px = (n) => `${Math.round(n * 10) / 10}px`;
 
 // `first`/`last`: when the server says the source was first and last seen in
 // this window, drawn as a hairline under the visits that are known.
-export function visitStrip(visits, { start, end, first, last } = {}) {
+// `ends` marks the two moments, where nothing between them is known.
+export function visitStrip(visits, { start, end, first, last, ends = false } = {}) {
   const H = 20;
   const list = stripVisits(visits, start, end);
   const at = (t) => Math.max(0, Math.min(1, (Date.parse(t) - start) / Math.max(1, end - start)));
@@ -24,6 +25,7 @@ export function visitStrip(visits, { start, end, first, last } = {}) {
     svg('rect', { class: 'field__lane', x: 0, y: 0, width: '100%', height: H, rx: 3 }),
     svg('svg', { class: 'vstrip__in', x: 5, y: 0, width: '97%', height: H },
       known ? svg('line', { class: 'vstrip__span', x1: pc(at(first)), x2: pc(at(last)), y1: H / 2, y2: H / 2 }) : null,
+      known && ends ? [first, last].map((t) => svg('line', { class: 'vstrip__end', x1: pc(at(t)), x2: pc(at(t)), y1: 5, y2: H - 5 })) : null,
       list.map((v) => {
         const rail = svg('line', { class: ['tline', `tline--${v.tone}`], x1: pc(v.x1), x2: pc(v.x2), y1: H / 2, y2: H / 2 });
         rail.style.strokeWidth = String(v.weight);
@@ -32,6 +34,10 @@ export function visitStrip(visits, { start, end, first, last } = {}) {
         return [v.x2 - v.x1 > 0.004 ? rail : null, svg('svg', { class: 'vstrip__mark', x: pc(v.x2), y: H / 2 }, svg('path', { class: ['tmark', `tmark--${v.mark || 'interaction'}`], d: markPath(v.mark || 'interaction', 0, 0, 3.2) }))];
       })));
 }
+
+// A clock time, or the day where one begins: over several days "00:00" says
+// nothing.
+export const tickLabel = (t, off = 0) => formatBucketLabel(new Date(t.t).toISOString(), t.step >= 86400e3 || (t.t + off) % 86400e3 === 0 ? '7d' : '24h');
 
 // Every visit of one source on one time axis. `sessionHref(id)` where a
 // visit leads. One tab stop; arrows move between visits.
@@ -67,7 +73,7 @@ export function visitsView(visits, { start, end, sessionHref }) {
     for (const t of timeTicks(start, end, Math.max(3, Math.floor(L.plot.w / 100)), off)) {
       const x = L.x(t.t);
       base.appendChild(svg('line', { class: 'field__grid', x1: x, x2: x, y1: 0, y2: L.height }));
-      if (x < right - 60 && x > gutter + 14) base.appendChild(svg('text', { class: 'field__tick', x, y: L.height + 16, 'text-anchor': 'middle' }, formatBucketLabel(new Date(t.t).toISOString(), t.step >= 86400e3 ? '7d' : '24h')));
+      if (x < right - 60 && x > gutter + 14) base.appendChild(svg('text', { class: 'field__tick', x, y: L.height + 16, 'text-anchor': 'middle' }, tickLabel(t, off)));
     }
     if (!phone) base.appendChild(svg('text', { class: 'field__tick', x: 0, y: L.height + 16 }, `Times in ${zoneLabel(new Date(end))}`));
     base.appendChild(svg('text', { class: 'field__tick', x: right, y: L.height + 16, 'text-anchor': 'end' }, end >= Date.now() - 120e3 ? 'now' : formatRelative(new Date(end).toISOString())));
@@ -83,6 +89,13 @@ export function visitsView(visits, { start, end, sessionHref }) {
           const dash = trackDash(t.texture, t.weight);
           if (dash) rail.style.strokeDasharray = dash;
           return rail;
+        }),
+        // A visit is minutes on an axis of days: the stroke is what is seen.
+        t.ys.map((y) => {
+          const [sw, tall] = strokeOf(t.tone, 1.2);
+          const stroke = svg('path', { class: ['tline', `tline--${t.tone}`], d: `M${t.x1} ${y - tall / 2}V${y + tall / 2}` });
+          stroke.style.strokeWidth = String(sw);
+          return stroke;
         }),
         t.ys.map((y) => svg('path', { class: ['tmark', `tmark--${t.mark}`], d: markPath(t.mark, t.x2, y, 4) }))];
       const label = visitLabel(s, { from: formatDateTime(s.first_seen), to: formatDateTime(s.last_seen) });

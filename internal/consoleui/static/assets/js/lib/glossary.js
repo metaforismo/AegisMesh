@@ -60,6 +60,7 @@ export const GLOSSARY = Object.freeze([
     short: 'The highest severity among an event\'s findings, or "No finding". Shown as a five-step meter plus a word.',
     body: [
       'Severity belongs to findings, not to events: an event takes the highest severity of the detection findings it carries. Most events carry no finding at all, which is normal for decoy traffic.',
+      'Severity is not priority. Severity goes up to critical and comes from the rules. Priority goes up to high and is what your team chose for a case.',
       'The minimum-severity filter keeps events at that level or above; it cannot select "No finding".',
     ],
     see: ['finding', 'rule'],
@@ -114,9 +115,22 @@ export const GLOSSARY = Object.freeze([
     short: 'The address an event came from, as the decoy recorded it. “Visitor” means the same, where people are counted.',
     body: [
       'Addresses can be spoofed, shared or relayed, so a source is a lead, not an attribution. Its page shows everything it did, its visits over time, and the gaps between its events.',
-      '“This machine” beside an address (“Local” in the event log) means it is a loopback address: the connection came from the machine AegisMesh runs on. A local test, a health check or a proxy in front of the decoy looks like this, and so does a process on that machine. “Private network” means it came from inside a network. Neither is ever written into an address file.',
+      '“This machine” beside an address (“Machine” in the event log) means it is a loopback address: the connection came from the machine AegisMesh runs on. A local test, a health check or a proxy in front of the decoy looks like this, and so does a process on that machine. “Private network” means it came from inside a network. Neither is ever written into an address file.',
     ],
-    see: ['cadence', 'evidence'],
+    see: ['seenbefore', 'cadence', 'evidence'],
+  },
+  {
+    id: 'seenbefore',
+    term: 'Seen before, or a first visit',
+    group: 'Reading events',
+    short: 'Whether an address had been here before, as far back as visits are remembered.',
+    body: [
+      'The console keeps a short summary of each address for longer than its events: when it came, how often, what it touched and how its visits read. “Seen before, first on Dec 20, 5 visits” comes from there. “First visit since Dec 18” means that the memory reaches back to Dec 18 and holds no earlier visit. It does not mean that the address never came.',
+      'When the memory cannot tell, for example for a visit from before it began, nothing is said. Sources, “All remembered” lists every address it holds, also those whose events are gone.',
+      'It has limits: a set number of addresses, visits for each, and days. When it is full, the addresses seen longest ago are dropped and the date moves forward. With evidence encrypted at rest it is lost when the process stops. The configuration check POS-017 says when something is wrong with it.',
+      'It knows addresses, not people. One person can return from another address, and many people can share one.',
+    ],
+    see: ['source', 'index', 'posture'],
   },
   {
     id: 'cadence',
@@ -173,7 +187,7 @@ export const GLOSSARY = Object.freeze([
     short: 'The console reads the newest events from memory. Older evidence stays on disk.',
     body: [
       'The copy in memory holds up to a set number of events (50,000 by default) and at most 64 MiB, whichever comes first. When it is full the oldest make room for the newest. System, Node says where it starts and which limit was met. That is not a loss: the evidence is still on disk.',
-      'Visits, campaigns and the groups under “Worth a look” are rebuilt from the newest 8,192 of those events, so they can start later than the counts do. Where a window cannot be read from its beginning, the page says from when it can.',
+      'Visits, campaigns and the groups under “Worth a look” are rebuilt from the newest of those events, so they can start later than the counts do. Visitors are the exception: the console remembers them for longer than their events, so their number covers the whole window. Where a window cannot be read from its beginning, the page says from when it can.',
       'With evidence encrypted at rest the console cannot read stored history, so everything starts when the process did.',
     ],
     cli: 'aegismesh inspect list --data-dir DIR --verify',
@@ -205,7 +219,7 @@ export const GLOSSARY = Object.freeze([
     group: 'Visits and AI decoys',
     short: 'What one source did, until it was quiet for more than 30 minutes. The API calls it a session.',
     body: [
-      'Visits are rebuilt on request from the newest 8,192 events; nothing is stored. Correlation signals and forwarded copies with the same source are included. The timeline shows the first 200 events.',
+      'Visits are rebuilt on request from the newest events. What a visitor did and the correlation signals AegisMesh wrote about it are counted apart. Forwarded copies with the same source are included. The timeline shows the first 200 events.',
       'A source key is not an actor identity: NAT and proxies can combine clients, and one client can change address. A visit’s id is derived from its first retained event, so it can change when that event ages out or the process restarts.',
       'Stages (discovery, credential access, AI service use, planted credential used) name which rules fired in a run of events. They can recur in any order and do not infer intent.',
     ],
@@ -355,7 +369,7 @@ export const GLOSSARY = Object.freeze([
     group: 'Decoys and planted bait',
     short: 'CEF, RFC 5424 syslog, OTLP JSON and ECS files of the observations, for import into your own tools. AegisMesh sends nothing.',
     body: [
-      'Analysts can download one visit, source, campaign, case or window as a file. The server reads at most the newest 8,192 events, caps the output at 2 MiB (a busy day does not fit), records the download in the audit trail and uses a fixed file name.',
+      'Analysts can download one visit, source, campaign, case or window as a file. Before you choose, the menu says how many events a file would hold, how large it is, what is left out, and which format does not fit. A filtered list of visits can be downloaded as it is filtered. Each download is recorded in the audit trail.',
       'OTLP JSON is a file format only: AegisMesh ships no exporter or collector client. Severity in each file is the rule catalog’s, not an incident rating. No external SIEM was tested.',
     ],
     cli: 'aegismesh export events --data-dir ./data --format cef',
@@ -377,10 +391,10 @@ export const GLOSSARY = Object.freeze([
     id: 'actor',
     term: 'How a visit reads',
     group: 'Patterns across sources',
-    short: 'A careful reading of whether a visit looks automated, agent-like or human, with what it rests on and every signal that was checked.',
+    short: 'A careful reading of whether a visit looks automated, agent-like or human, with what it rests on and every sign that was checked.',
     body: [
-      'The server checks a fixed list of signals on each visit: steady rhythm, sub-second bursts, a fast or steady run, many credentials tried, a planted instruction followed, a planted credential presented, chained tool calls, an AI library or a web browser as the client, a quick change after an error, thinking pauses, typing corrections and several services swept. Each is observed or not, with a strength and the measurement behind it. The page names the ones the reading rests on.',
-      'The reading (likely automated, possibly an AI agent, likely a person, inconclusive) is a summary of those signals, not a score: there is no percentage because the signals are not calibrated probabilities. A throttled script can look human, and a person can paste an agent’s steps.',
+      'The server checks a fixed list of signs on each visit: steady rhythm, sub-second bursts, a fast or steady run, many credentials tried, a planted instruction followed, a planted credential presented, chained tool calls, an AI library or a web browser as the client, a quick change after an error, thinking pauses, typing corrections and several services swept. Each is seen or not, with a strength and the measurement behind it. The page names the ones the reading rests on.',
+      'The reading (likely automated, possibly an AI agent, likely a person, inconclusive) is a summary of those signs, not a score: there is no percentage because the signs are not calibrated probabilities. A throttled script can look human, and a person can paste an agent’s steps.',
     ],
     see: ['automation', 'agentcanary', 'regularity'],
   },

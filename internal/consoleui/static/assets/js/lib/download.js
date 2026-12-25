@@ -32,8 +32,11 @@ const int = (v) => {
 const REASONS = { loopback: 'of this machine', private: 'on private networks', link_local: 'on the local link', shared_address_space: 'in shared carrier ranges', multicast: 'for multicast', unspecified: 'unspecified', reserved: 'in reserved ranges' };
 export function exclusionWords(text) {
   const parts = String(text ?? '').split(',').map((x) => /^\s*([a-z][a-z_]{1,30}) (\d{1,9})\s*$/.exec(x)).filter(Boolean);
-  return parts.map(([, why, n]) => `${n} ${REASONS[why] || `(${why.replace(/_/g, ' ')})`}`).join(', ');
+  return parts.map(([, why, n]) => reasonText(why, n)).join(', ');
 }
+const reasonText = (why, n) => `${n} ${Object.hasOwn(REASONS, why) ? REASONS[why] : `(${why.replace(/_/g, ' ')})`}`;
+// The same from the counts of an export plan: { loopback: 1 }.
+export const reasonWords = (counts) => Object.entries(counts || {}).filter(([why, n]) => /^[a-z][a-z_]{1,30}$/.test(why) && Number.isInteger(n) && n > 0).map(([why, n]) => reasonText(why, n)).join(', ');
 
 // The bounds and skip counts the server attaches to every download.
 export function downloadFacts(headers) {
@@ -48,6 +51,13 @@ export function downloadFacts(headers) {
     scanned: int(get('X-AegisMesh-Scanned-Events')),
     scanLimit: int(get('X-AegisMesh-Scan-Limit')),
     truncated: get('X-AegisMesh-Scan-Truncated') === 'true',
+    // Round 12: what the file covers. `complete` is null from a server that
+    // does not say.
+    complete: { true: true, false: false }[get('X-AegisMesh-Complete')] ?? null,
+    coversSince: get('X-AegisMesh-Covers-Since') || '',
+    sourceKeys: int(get('X-AegisMesh-Source-Keys')),
+    undecided: int(get('X-AegisMesh-Undecided-Addresses')),
+    fromMemory: int(get('X-AegisMesh-Indicators-From-Memory')),
     history: ['complete', 'truncated', 'unavailable'].includes(get('X-AegisMesh-Index-History')) ? get('X-AegisMesh-Index-History') : '',
   };
 }

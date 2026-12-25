@@ -75,6 +75,7 @@ test('notifications over HTTP: list, filters, read, preferences', async () => {
   for (const it of items) {
     assert.match(it.id, /^ntf_[0-9a-f]{16}$/);
     assert.ok(['critical_observation', 'honeytoken_replay', 'agent_canary', 'new_campaign', 'posture_attention', 'account_security', 'assignment'].includes(it.kind));
+    if (it.overflow) assert.ok(it.events.count > 1 && it.link.id, 'the events it counts, and the newest of them');
     assert.ok(['session', 'campaign', 'event', 'posture', 'settings', 'investigation'].includes(it.link.route));
   }
   const kinds = new Set(items.map((x) => x.kind));

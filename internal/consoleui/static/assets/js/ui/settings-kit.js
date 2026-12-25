@@ -150,7 +150,7 @@ export function keyReveal(minted, { onDone, owner = '' } = {}) {
     h('dl', { class: 'reveal__facts' },
       h('div', null, h('dt', null, 'Prefix'), h('dd', null, h('code', null, key.prefix || '—'))),
       h('div', null, h('dt', null, 'Expires'), h('dd', null, key.expires_at ? timeEl(key.expires_at) : '—')),
-      h('div', null, h('dt', null, 'To sign in'), h('dd', null, 'Open ', h('code', null, globalThis.location?.origin || 'this console'), ' and paste it into “Key or token”.', addressScope(String(globalThis.location?.hostname || '').replace('localhost', '127.0.0.1')) === 'loopback' ? ' This address opens only on the machine the console runs on.' : '')),
+      h('div', null, h('dt', null, 'To sign in'), h('dd', null, 'Open ', h('code', null, globalThis.location?.origin || 'this console'), ' and paste it into “Key or token”.', addressScope(String(globalThis.location?.hostname || '').replace('localhost', '127.0.0.1')) === 'loopback' ? ' That address opens only on the machine the console runs on. For somebody on another machine, an administrator can give the console a network address with TLS in the configuration file (console.listen), or the colleague can reach this machine through an SSH tunnel.' : '')),
       h('div', null, h('dt', null, 'In a script'), h('dd', null, 'Send it as ', h('code', null, 'Authorization: Bearer <key>'), '.'))),
     h('div', { class: ['btn-row', 'reveal__actions'] }, copy, done, status));
   let destroyed = false;

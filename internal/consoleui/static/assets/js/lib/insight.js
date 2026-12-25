@@ -55,7 +55,7 @@ export const ACTORS = Object.freeze({
   likely_automated: { label: 'Likely automated', short: 'Likely automated', mark: 'auto', lean: 'A script or tool is the simpler explanation.' },
   possibly_ai_agent: { label: 'Possibly an AI agent', short: 'Possibly an agent', mark: 'agent', lean: 'Machine pace plus signs of acting on what the decoy said.' },
   likely_human: { label: 'Likely a person', short: 'Likely a person', mark: 'human', lean: 'Pauses and corrections that people make.' },
-  inconclusive: { label: 'Inconclusive', short: 'Inconclusive', mark: 'none', lean: 'Too few or too mixed signals to lean either way.' },
+  inconclusive: { label: 'Inconclusive', short: 'Inconclusive', mark: 'none', lean: 'Too few or too mixed signs to lean either way.' },
 });
 export const ACTOR_ORDER = Object.freeze(['possibly_ai_agent', 'likely_automated', 'likely_human', 'inconclusive']);
 
@@ -88,7 +88,7 @@ export const STRENGTHS = Object.freeze({ strong: { label: 'Strong', bars: 3 }, m
 export const strengthMeta = (s) => (STRENGTHS[s] ? { key: s, ...STRENGTHS[s] } : { key: 'unknown', label: 'Not rated', bars: 0 });
 
 export function signalMeta(code) {
-  return SIGNALS[code] || { title: humanize(code) || 'Signal', looked: '', leans: 'context', because: '' };
+  return SIGNALS[code] || { title: humanize(code) || 'Sign', looked: '', leans: 'context', because: '' };
 }
 
 // What a reading rests on, in words: "it followed an instruction planted for
@@ -100,7 +100,8 @@ export function basisWords(actor) {
   return listJoin(arr(actor?.basis).map((c) => signalMeta(c).because).filter(Boolean));
 }
 
-// Normalise an actor object from the API. Signals keep the server's order
+// Normalise an actor object from the API. It calls them signals; the screens
+// say "signs", because a signal here is what AegisMesh writes. They keep the server's order
 // within each group; present ones come first, strongest first.
 export function actorProfile(actor) {
   if (!actor || typeof actor !== 'object') return null;
@@ -124,7 +125,7 @@ export function actorProfile(actor) {
     summary: typeof actor.summary === 'string' ? actor.summary : '',
     present, absent,
     checked: signals.length,
-    tally: signals.length ? `${formatCount(present.length)} of ${plural(signals.length, 'signal')} observed` : 'No signals were reported',
+    tally: signals.length ? `${formatCount(present.length)} of ${plural(signals.length, 'sign')} seen` : 'No signs were reported',
   };
 }
 
@@ -192,12 +193,28 @@ export function normalizeCampaign(c) {
     mix: automationMix(o.automation_counts),
     steps: arr(o.steps).filter((s) => s && typeof s === 'object').map((s, i) => ({
       index: num(s.index) ?? i, kind: String(s.sensor_kind ?? ''), shape: String(s.shape ?? ''), stage: String(s.stage ?? ''), sessions: num(s.sessions),
+      // Round 12: visits that went on past the steps the server keeps, so
+      // this one may have come later; and the rules seen in it.
+      unknown: num(s.sessions_unknown) ?? 0, rules: counted(s.rules),
     })).sort((a, b) => a.index - b.index),
     stepsTruncated: o.steps_truncated === true,
     sessions: arr(o.sessions).filter((s) => s && typeof s === 'object'),
     caveats: arr(o.caveats).filter((s) => typeof s === 'string' && s),
+    shared: o.shared && typeof o.shared === 'object' ? { rules: counted(o.shared.rule_ids), clients: counted(o.shared.client_families) } : null,
   };
 }
+
+// Values the server counted over the visits: how many have each.
+const counted = (list) => arr(list).filter((x) => x && typeof x.value === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(x.value) && num(x.sessions) !== null).map((x) => ({ value: x.value, sessions: x.sessions }));
+
+// What a client called itself, in our words. It is what the visitor's
+// software claims, not what it is.
+const CLIENTS = Object.freeze({
+  openai_sdk: 'OpenAI library', anthropic_sdk: 'Anthropic library', langchain: 'LangChain', llamaindex: 'LlamaIndex', litellm: 'LiteLLM',
+  ollama_client: 'Ollama client', mcp_client: 'MCP client', scanner: 'a known scanner', browser: 'web browser', cli_http: 'curl, wget or HTTPie',
+  http_library: 'a programming library for HTTP', other: 'something else',
+});
+export const clientName = (f) => (Object.hasOwn(CLIENTS, f) ? CLIENTS[f] : humanize(f));
 
 // The score: one lane per session, one column per shared step. A cell is
 // "performed" (with its offset from the session's start when known),
@@ -216,7 +233,7 @@ export function campaignScore(c) {
     const byIndex = new Map();
     if (marks) for (const m of marks) if (Number.isInteger(m?.index)) byIndex.set(m.index, num(m.offset_ms));
     const cells = steps.map((st) => {
-      if (marks) return byIndex.has(st.index) ? { state: 'performed', offset: byIndex.get(st.index) } : { state: 'absent', offset: null };
+      if (marks) return byIndex.has(st.index) ? { state: 'performed', offset: byIndex.get(st.index) } : { state: st.unknown ? 'later' : 'absent', offset: null };
       if (total && st.sessions === total) return { state: 'performed', offset: null };
       return { state: 'unknown', offset: null };
     });

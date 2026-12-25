@@ -84,7 +84,7 @@ function detail(ctx, r, signal, { heading = true } = {}) {
       r.operator_review ? h('p', null, r.operator_review) : null,
       next.length ? h('ol', { class: 'todo' }, next.map((t) => h('li', null, t))) : null) : null,
     nothing.length ? h('section', { class: 'evsec' }, h('h3', null, 'When it is nothing'), nothing.map((t) => h('p', null, t))) : null,
-    conflicts.length ? h('section', { class: 'evsec' }, h('h3', null, 'Signals that disagree'),
+    conflicts.length ? h('section', { class: 'evsec' }, h('h3', null, 'What speaks against it'),
       h('ul', { class: 'plain-list' }, conflicts.map((c) => h('li', null, chip(String(c.code ?? ''), { mono: true }), ` ${labelFor(c.resolution)}. `, c.note, ' ', (c.rule_ids || []).length ? ruleChips(c.rule_ids) : null)))) : null,
     evidenceSection(ctx, r, signal),
     r.source_resolution ? h('p', { class: 'note' }, `Source events: ${formatCount(r.source_resolution.resolved)} can still be read here, ${formatCount(r.source_resolution.unresolved)} cannot.`) : null);

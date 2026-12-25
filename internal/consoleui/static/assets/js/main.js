@@ -13,7 +13,7 @@
 //   refreshes it. Any write clears the cache.
 
 import { createApi, ApiError, screenFailure, describeError } from './lib/api.js';
-import { parseHash, viewKey } from './lib/route.js';
+import { parseHash, viewKey, carryWindow, forgetWindow, pageAfterSignIn } from './lib/route.js';
 import { permissionsOf, toCan, ROUTE_PERMS, BUILTIN_PERMS, principalRoleName } from './lib/perms.js';
 import { h, clear, mount } from './lib/dom.js';
 import { createSwr, abortable } from './lib/swr.js';
@@ -56,6 +56,7 @@ const state = {
   cleanup: null,
   current: null, // { screen, key, update, hash }
   returnTo: '',
+  returnFor: '', // whose page it is; '' when nobody was signed in
   notice: '',
   firstRender: true,
 };
@@ -167,8 +168,8 @@ const CURSOR_ARG = { events: 1, source: 1, sources: 1, sessions: 1 }; // later p
 // Account and administration reads are never cached either: they change
 // with every write on the settings screens and must show the server's state.
 const PASS = new Set(['request', 'hasCsrf', 'forgetSession', 'meta', 'session', 'switchTenant', 'audit', 'verifyAudit', 'enrollmentTokens',
-  'investigationNow', 'postureNow',
-  'exportIndicators', 'sessionReport', 'investigationReport', 'exportEvents',
+  'investigationNow', 'investigationDeletion', 'postureNow',
+  'exportPlan', 'exportIndicators', 'sessionReport', 'investigationReport', 'exportEvents',
   'me', 'preferences', 'mySessions', 'myKeys', 'accounts', 'account', 'allSessions', 'adminSettings', 'system', 'exportAudit',
   'permissions', 'roles', 'role', 'settingsHistory',
   // Round 8: the inbox and its read state are per principal and change
@@ -248,7 +249,7 @@ const { api, prefetch: prefetchApi } = buildApis(rawApi);
 
 function prefetchRoute(hash) {
   if (!state.session) return;
-  const route = parseHash(hash);
+  const route = parseHash(carryWindow(hash));
   const screen = SCREENS[route.name];
   if (!screen || (ROUTE_PERMS[route.name] && !state.can(ROUTE_PERMS[route.name]))) return;
   screen.load().catch(() => {});
@@ -357,7 +358,10 @@ function stopBell() {
   setFeature('notifications', false);
 }
 
-function endSession(notice) {
+// `back` keeps the page for the next sign-in: a session that ran out leaves
+// you where you were, one you ended yourself does not.
+function endSession(notice, { back = true } = {}) {
+  const who = state.session?.principal?.name || '';
   teardownScreen();
   stopBell();
   swr.invalidate();
@@ -367,8 +371,10 @@ function endSession(notice) {
   state.can = () => false;
   state.notice = notice || '';
   prefs.reset();
+  forgetWindow();
   rawApi.forgetSession();
-  if (parseHash(location.hash).name !== 'login') state.returnTo = location.hash;
+  if (!back) state.returnTo = '';
+  else if (parseHash(location.hash).name !== 'login') { state.returnTo = location.hash; state.returnFor = who; }
   if (location.hash !== '#/login') location.hash = '#/login';
   else render();
 }
@@ -379,8 +385,7 @@ async function logout() {
   } catch {
     // The session may already be gone server-side; the local state is cleared regardless.
   }
-  state.returnTo = '';
-  endSession('You signed out.');
+  endSession('You signed out.', { back: false });
 }
 
 async function onLogin(session) {
@@ -391,8 +396,9 @@ async function onLogin(session) {
   } catch {
     return; // 401: the session ended between sign-in and /me.
   }
-  const target = state.returnTo && parseHash(state.returnTo).name !== 'login' ? state.returnTo : '#/overview';
+  const target = pageAfterSignIn(state.returnTo, state.returnFor, session?.principal?.name);
   state.returnTo = '';
+  state.returnFor = '';
   state.firstRender = true;
   if (location.hash === target) render();
   else location.hash = target;
@@ -489,12 +495,15 @@ function normalizeResult(result) {
 }
 
 async function render({ soft = false } = {}) {
+  const carried = state.session ? carryWindow(location.hash, { note: true }) : location.hash;
+  if (carried !== location.hash) history.replaceState(null, '', carried);
   const route = parseHash(location.hash);
 
   if (!state.session) {
     teardownScreen();
     if (route.name !== 'login') {
       state.returnTo = location.hash;
+      state.returnFor = '';
       location.replace('#/login');
       return;
     }
@@ -607,8 +616,7 @@ async function render({ soft = false } = {}) {
     // The operator revoked this browser's own session: it is already gone
     // on the server, so only the local state is cleared.
     signedOut: () => {
-      state.returnTo = '';
-      endSession('You revoked this session, so you are signed out.');
+      endSession('You revoked this session, so you are signed out.', { back: false });
     },
     // A detail screen names itself in the tab ("<name> · Session"). Text
     // only, with control and bidi characters removed and the length capped.

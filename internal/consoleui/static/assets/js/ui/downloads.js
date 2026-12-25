@@ -4,12 +4,13 @@
 // The server enforces the permissions and audits each download; a role
 // without them sees why, instead of buttons that fail.
 
-import { h } from '../lib/dom.js';
+import { h, mount } from '../lib/dom.js';
 import { saveResponse, exclusionWords } from '../lib/download.js';
 import { describeError } from '../lib/api.js';
-import { formatCount } from '../lib/format.js';
+import { formatCount, formatMoment } from '../lib/format.js';
 import { plural } from '../lib/insight.js';
 import { scopeMeta } from '../lib/address.js';
+import { readPlan, addressPlan, eventPlan, sizeText, whyNot } from '../lib/exportplan.js';
 import { toast } from './components.js';
 import { icon } from './icons.js';
 import { EVENT_FORMATS } from '../lib/catalogs.js';
@@ -27,56 +28,120 @@ export function savedText(facts, kind) {
   if (facts.excludedSources) parts.push(`Left out: ${exclusionWords(facts.excludedReasons) || plural(facts.excludedSources, 'address', 'addresses')}.`);
   if (facts.skippedSources) parts.push(`${plural(facts.skippedSources, 'source')} without an IP address ${facts.skippedSources === 1 ? 'was' : 'were'} skipped.`);
   if (facts.caseUnavailable) parts.push(`${plural(facts.caseUnavailable, 'attached event')} could not be read and ${facts.caseUnavailable === 1 ? 'is' : 'are'} missing.`);
-  if (facts.truncated) parts.push(`It covers the newest ${formatCount(facts.scanned)} events.`);
+  if (list && facts.undecided) parts.push(`${formatCount(facts.undecided)} more could not be judged by the filter and ${facts.undecided === 1 ? 'is' : 'are'} missing.`);
+  if (facts.complete === false) parts.push(`It is not complete: ${facts.coversSince ? `it starts ${formatMoment(facts.coversSince)}` : 'older evidence is out of reach'}.`);
+  else if (facts.complete === null && facts.truncated) parts.push(`It covers the newest ${formatCount(facts.scanned)} events.`);
   return parts.join(' ');
 }
 
 // scope: exactly one of { session | source | campaign | investigation |
-// window }. `covers` completes "the addresses of …" and "every event of …".
-// `source` when the scope is one source. `wide` for a window: files can be
-// refused as too large, and the panel then says what does work.
-export function downloadActions(ctx, { scope, report = null, covers = 'this visit', source = '', wide = false }) {
+// window }. A window can be narrowed by `filters` (severity, reading, rule,
+// group); `covers` completes "the addresses of …" for that, and `coversAll`
+// for an older server, which can only do the whole window. `source` when the
+// scope is one source.
+export function downloadActions(ctx, { scope, filters = null, report = null, covers = 'this visit', coversAll = covers, source = '' }) {
   const canReport = Boolean(report) && ctx.can('reports.download');
   const canExport = ctx.can('evidence.export');
   if (!canReport && !canExport) {
     return h('p', { class: ['muted', 'downloads__none'] }, icon('info', { size: 'sm' }), ' Your role cannot download files. Each download is a recorded read of the evidence, so it needs its own permission.');
   }
-  const status = h('p', { class: ['downloads__status', 'muted'], role: 'status' });
+  let asked = { ...scope, ...filters };
+  const status = h('div', { class: ['downloads__status', 'muted'], role: 'status' });
+  const say = (text, again = null) => {
+    const btn = again ? h('button', { class: ['btn', 'btn--sm'], type: 'button' }, 'Try again') : null;
+    btn?.addEventListener('click', again);
+    mount(status, h('p', null, text), btn);
+  };
   const run = async (btn, fetcher, kind, label) => {
     btn.disabled = true;
-    status.textContent = `Preparing ${label}…`;
+    say(`Preparing ${label}…`);
     try {
       const facts = await saveResponse(await fetcher(), kind);
-      status.textContent = savedText(facts, kind);
+      say(savedText(facts, kind));
       toast('ok', `Saved ${facts.name}. The download was recorded in the audit trail.`);
     } catch (err) {
-      const large = err?.status === 503;
-      status.textContent = large && kind === 'stix' ? 'Too many addresses for one STIX file, so nothing was saved. The address list and the CSV hold the same addresses.'
-        : large && EVENT_FORMATS.some((f) => f.format === kind) ? `Too many events for one file, so nothing was saved. ${wide ? 'Choose a shorter window, or one visitor.' : 'Choose one visit or one source.'}`
-          : err?.status === 404 ? 'It is no longer held in memory, so no file could be made.'
-            : err?.status === 400 ? 'This server cannot make a file for this selection. A newer one can.'
-              : `Could not prepare ${label}. ${describeError(err).detail}`;
+      const busy = err?.code === 'too_many_requests' || (err?.status === 503 && err.retryAfter > 0);
+      say(err?.status === 404 ? 'It is no longer held in memory, so no file could be made.'
+        : err?.status === 400 ? 'This server cannot make a file for this selection. A newer one can.'
+          : err?.status === 413 || err?.status === 503 && !err.retryAfter ? (kind === 'stix' ? 'It does not fit in one STIX file, so nothing was saved. The address list and the CSV hold the same addresses.' : 'It does not fit in one file, so nothing was saved. Choose a shorter window, or filter the visits first.')
+            : busy ? `Nothing was saved. ${describeError(err).detail}` : `Could not prepare ${label}. ${describeError(err).detail}`,
+      busy ? () => run(btn, fetcher, kind, label) : null);
     } finally {
       btn.disabled = false;
     }
   };
   const button = (label, onClick, hint) => {
-    const b = h('button', { class: ['btn', 'btn--sm'], type: 'button', title: hint || null }, icon('download', { size: 'sm' }), label);
+    const size = h('span', { class: 'downloads__size' });
+    const b = h('button', { class: ['btn', 'btn--sm'], type: 'button', title: hint || null }, icon('download', { size: 'sm' }), label, size);
     b.addEventListener('click', () => onClick(b));
-    return b;
+    return { b, size, label };
   };
-  const group = (title, note, buttons) => h('div', { class: 'downloads__group' }, h('p', { class: 'downloads__title' }, title), note ? h('p', { class: ['muted', 'downloads__note'] }, note) : null, h('div', { class: 'btn-row' }, buttons));
+  const group = (title, note, buttons) => {
+    const facts = h('p', { class: 'downloads__facts' });
+    const refused = h('p', { class: ['muted', 'downloads__note'] });
+    const held = h('p', { class: ['muted', 'downloads__note'] }, note);
+    return { el: h('div', { class: 'downloads__group' }, h('p', { class: 'downloads__title' }, title), facts, held, h('div', { class: 'btn-row' }, buttons.map((x) => x[1].b)), refused), facts, held, refused, buttons };
+  };
   const own = scopeMeta(source);
-  const addresses = canExport ? (own
-    ? h('div', { class: 'downloads__group' }, h('p', { class: 'downloads__title' }, 'Addresses'), h('p', { class: ['muted', 'downloads__note'] }, `There is no address to list: ${own.key === 'loopback' ? 'this one is the machine’s own' : 'this one is not on the internet'}, and blocking it would hit you.`))
-    : group('Addresses', `The public addresses of ${covers}. Those of this machine and of private networks are left out. Contact with a decoy is a weak signal: 15 of 100 in the file.`,
-      FORMATS.map(([fmt, label, hint]) => button(label, (b) => run(b, () => ctx.api.exportIndicators(scope, fmt), fmt, `the ${label.toLowerCase().replace('csv', 'CSV').replace('stix', 'STIX')} file`), hint)))) : null;
+  // What is left out is said by rule until the server has counted it.
+  const LEFT_OUT = ' Those of this machine and of private networks are left out: blocking them would hit you.';
+  const addressNote = (who, counted = false) => `The public addresses of ${who}. Contact with a decoy is a weak sign: 15 of 100 in the file.${counted ? '' : LEFT_OUT}`;
+  const eventNote = (who) => `Every recorded event of ${who}. You import the file: AegisMesh sends nothing.`;
+  const addresses = canExport && !own ? group('Addresses', addressNote(covers),
+    FORMATS.map(([fmt, label, hint]) => [fmt, button(label, (b) => run(b, () => ctx.api.exportIndicators(asked, fmt), fmt, `the ${label.toLowerCase().replace('csv', 'CSV').replace('stix', 'STIX')} file`), hint)])) : null;
   // Older servers without the route answer 404, which the status line says.
-  const events = canExport && ctx.api.exportEvents ? group('Events, for a SIEM', `Every recorded event of ${covers}, up to 2 MiB. You import it: AegisMesh sends nothing.`,
-    EVENT_FORMATS.map((f) => button(f.label, (b) => run(b, () => ctx.api.exportEvents(scope, f.format), f.format, `the ${f.label} file`), f.hint))) : null;
-  return h('div', { class: 'downloads' },
-    canReport ? group('Report', 'Markdown, with every step or note. Long: for the record, not for a message.', button('Full report', (b) => run(b, report, 'report', 'the report'))) : null,
-    addresses, events,
+  const events = canExport && ctx.api.exportEvents ? group('Events, for a SIEM', eventNote(covers),
+    EVENT_FORMATS.map((f) => [f.format, button(f.label, (b) => run(b, () => ctx.api.exportEvents(asked, f.format), f.format, `the ${f.label} file`), f.hint)])) : null;
+
+  // What each file would hold: counted by the server, which takes a moment,
+  // so the buttons are there first and the numbers join them.
+  const fill = (g, text, files, plan) => {
+    if (!g) return;
+    mount(g.facts, text);
+    const no = [];
+    for (const [fmt, x] of g.buttons) {
+      const f = files.get(fmt);
+      mount(x.size, f?.fits ? sizeText(f) : '');
+      x.b.disabled = f ? !f.fits : false;
+      if (f && !f.fits) no.push(`${x.label}: ${whyNot(f, plan)}`);
+    }
+    mount(g.refused, no.join(' '));
+  };
+  let counted = false;
+  const count = () => {
+    if (counted || !canExport || !ctx.api.exportPlan) return;
+    counted = true;
+    for (const g of [addresses, events]) if (g) mount(g.facts, 'Counting…');
+    ctx.api.exportPlan(asked, { signal: ctx.signal }).then((raw) => {
+      const plan = readPlan(raw);
+      if (!plan) throw new Error('no plan');
+      fill(addresses, addressPlan(plan), plan.addresses.files, plan);
+      if (addresses) mount(addresses.held, addressNote(covers, true));
+      fill(events, eventPlan(plan), plan.events.files, plan);
+    }).catch((err) => {
+      if (err?.name === 'AbortError') return;
+      for (const g of [addresses, events]) if (g) mount(g.facts, err?.code === 'too_many_requests' ? 'What the files hold was not counted: the console is busy.' : '');
+      // An older server has no plan and knows no filters: the files are
+      // then those of the whole window, and the panel says so.
+      if (err?.status === 404 && filters) {
+        asked = { ...scope };
+        if (addresses) mount(addresses.held, addressNote(coversAll));
+        if (events) mount(events.held, eventNote(coversAll));
+      }
+    });
+  };
+
+  const el = h('div', { class: 'downloads' },
+    canReport ? group('Report', 'Markdown, with every step or note. Long: for the record, not for a message.', [['report', button('Full report', (b) => run(b, report, 'report', 'the report'))]]).el : null,
+    canExport && own ? h('div', { class: 'downloads__group' }, h('p', { class: 'downloads__title' }, 'Addresses'), h('p', { class: ['muted', 'downloads__note'] }, `There is no address to list: ${own.key === 'loopback' ? 'this one is the machine’s own' : 'this one is not on the internet'}, and blocking it would hit you.`)) : null,
+    addresses?.el, events?.el,
     canExport ? null : h('p', { class: ['muted', 'downloads__note'] }, 'Address and event files need the export permission, which your role does not include.'),
     status);
+  // Counted when the panel can be seen, not for everybody who opens the page.
+  if (globalThis.IntersectionObserver) {
+    const io = new IntersectionObserver((seen) => { if (seen.some((e) => e.isIntersecting)) { io.disconnect(); count(); } });
+    io.observe(el);
+    ctx.signal?.addEventListener('abort', () => io.disconnect(), { once: true });
+  } else count();
+  return el;
 }

@@ -8,6 +8,8 @@
 import { h, mount } from '../lib/dom.js';
 import { href, normalizeAuditFilters } from '../lib/route.js';
 import { AUDIT_ACTIONS } from '../lib/taxonomy.js';
+import { plural } from '../lib/insight.js';
+import { onDay } from '../lib/memory.js';
 import { tenantInfo } from '../lib/tenant.js';
 import { formatCount, formatRelative, formatClock, shortId, dayKey, dayLabel } from '../lib/format.js';
 import { pageHead, badge, seal, empty, pager, banner, labelFor, copyable, evidence, timeEl, kv, filterChip } from '../ui/components.js';
@@ -19,8 +21,8 @@ import { permissionLabel, isRoleId, roleNameOf } from '../lib/perms.js';
 export const ACTION_GROUPS = [
   ['Sign-in and sessions', { 'session.login': 'Signed in', 'session.login_failed': 'Sign-in failed', 'session.logout': 'Signed out', 'session.oidc_login': 'Signed in with single sign-on', 'session.oidc_denied': 'Single sign-on refused', 'session.tenant_switch': 'Switched tenant', 'session.revoke': 'Revoked a session' }],
   ['Access', { 'account.create': 'Created an account', 'account.update': 'Changed an account', 'key.create': 'Created an API key', 'key.revoke': 'Revoked an API key', 'role.create': 'Created a role', 'role.update': 'Changed a role', 'role.delete': 'Deleted a role', 'authz.denied': 'Refused: not permitted' }],
-  ['Settings and posture', { 'settings.update': 'Changed a setting', 'settings.revert': 'Reverted a setting', 'posture.accept': 'Accepted a posture risk', 'posture.unaccept': 'Revoked a risk acceptance', 'preferences.update': 'Changed own preferences' }],
-  ['Cases', { 'investigation.create': 'Opened a case', 'investigation.update': 'Changed a case', 'investigation.note': 'Added a note', 'investigation.attach': 'Attached evidence', 'investigation.detach': 'Detached evidence', 'investigation.archive': 'Archived a case', 'investigation.restore': 'Restored a case', 'investigation.delete': 'Deleted a case' }],
+  ['Settings and posture', { 'settings.update': 'Changed a setting', 'settings.revert': 'Reverted a setting', 'posture.accept': 'Accepted a posture risk', 'posture.unaccept': 'Revoked a risk acceptance', 'preferences.update': 'Changed own preferences', 'notification.preferences': 'Changed inbox settings', 'notification.read': 'Marked notices as read' }],
+  ['Cases', { 'investigation.create': 'Opened a case', 'investigation.update': 'Changed a case', 'investigation.assign': 'Assigned a case', 'investigation.note': 'Added a note', 'investigation.attach': 'Attached evidence', 'investigation.detach': 'Detached evidence', 'investigation.archive': 'Archived a case', 'investigation.restore': 'Restored a case', 'investigation.delete': 'Deleted a case' }],
   ['Evidence out', { 'event.read': 'Read an event', 'export.indicators': 'Downloaded addresses', 'export.events': 'Downloaded event files', 'session.report': 'Downloaded a visit report', 'investigation.report': 'Downloaded a case report' }],
   ['Audit', { 'audit.read': 'Read the audit trail', 'audit.verify': 'Verified the chain', 'audit.export': 'Exported the audit trail' }],
   ['Fleet', { 'fleet.token.create': 'Created an enrollment token', 'fleet.token.delete': 'Deleted an enrollment token', 'fleet.node.enroll': 'Enrolled a node', 'fleet.node.revoke': 'Revoked a node', 'fleet.node.rejected': 'Refused a node' }],
@@ -45,6 +47,19 @@ export function structuredDetail(r) {
       d.reason ? h('p', { class: 'change__reason' }, h('span', { class: 'caps' }, 'Reason'), ' ', d.reason) : null,
       item.key ? h('a', { class: 'audit-change__link', href: href('settings', 'history', { key: item.key }) }, 'Change history') : null);
   }
+  if ((r.action === 'investigation.delete' || r.action === 'investigation.create') && 'events' in d) {
+    // The title and the addresses are never here: the trail cannot be erased.
+    const from = /^(session|campaign):([A-Za-z0-9_-]{8,64})$/.exec(d.origin || '');
+    const origin = from ? [' from ', h('a', { href: from[1] === 'campaign' ? href('campaigns', from[2]) : href('sessions', from[2]) }, from[1] === 'campaign' ? 'this campaign' : 'this visit')] : null;
+    const n = plural(Number(d.events) || 0, 'event');
+    if (r.action === 'investigation.create') return h('div', { class: 'audit-change' }, h('p', null, `With ${n}`, origin, '.'));
+    const day = (v) => (Number.isFinite(Date.parse(v)) ? onDay(v) : '');
+    const [a, b] = [day(d.first_event), day(d.last_event)];
+    const when = !a || !b ? '' : a === b ? ` ${a}` : `, the first ${a}, the last ${b},`;
+    return h('div', { class: 'audit-change' },
+      h('p', null, `It held ${n}${when} and ${plural(Number(d.notes) || 0, 'note')}.${d.severity ? ` Highest severity ${d.severity}.` : ''}${d.priority ? ` Priority ${d.priority}.` : ''}`),
+      h('p', null, `Opened ${day(d.created)}`.trim(), origin, '.'));
+  }
   if (r.action?.startsWith('role.') && ('name' in d || 'permissions' in d)) {
     const perms = typeof d.permissions === 'string' && d.permissions ? d.permissions.split(',') : [];
     return h('div', { class: 'audit-change' },
@@ -66,7 +81,8 @@ const STATE_WORD = { ok: 'Consistent', broken: 'First inconsistent record', beyo
 // "ada changed a setting": the actor and the action in words; an action the
 // console does not know is shown by its code.
 const lower = (t) => t.charAt(0).toLowerCase() + t.slice(1);
-const wordsOf = (r) => (ACTION_WORDS[r.action] ? lower(ACTION_WORDS[r.action]) : '');
+// The server's own words come first: they also say when it was only tried.
+const wordsOf = (r) => (typeof r.label === 'string' && r.label ? lower(r.label.slice(0, 160)) : ACTION_WORDS[r.action] ? lower(ACTION_WORDS[r.action]) : '');
 
 // OIDC records carry the provider's stable identity: issuer and subject.
 // Both are claims from an external identity provider, so they are shown as
@@ -83,7 +99,7 @@ function recordRow(r) {
       h('summary', { class: 'arow__sum' },
         h('time', { class: 'arow__when', datetime: r.time }, formatClock(r.time)),
         h('span', { class: 'arow__what' }, h('strong', null, r.actor || 'someone'), ' ', known || h('code', null, r.action),
-          r.target && !structured ? [' ', h('code', { class: 'arow__target' }, r.target)] : null),
+          r.target && (!structured || r.action.startsWith('investigation.')) ? [' ', h('code', { class: 'arow__target' }, r.target)] : null),
         r.outcome && r.outcome !== 'ok' ? badge(OUTCOME[r.outcome] || 'neutral', labelFor(r.outcome)) : null),
       h('div', { class: 'arow__more' }, state, kv([
         ['Record', String(r.seq)],
@@ -205,7 +221,7 @@ export default {
 
     // Opening this page writes an `audit.read` record, so the newest record
     // is usually the reader: the answer is the last one that is not a read.
-    const last = records.find((r) => r.action !== 'audit.read' && ACTION_WORDS[r.action]);
+    const last = records.find((r) => r.action !== 'audit.read' && wordsOf(r));
     mount(root,
       pageHead({
         title: filtered ? (rows.length ? `${formatCount(rows.length)}${cursor ? ' or more' : ''} ${rows.length === 1 ? 'record matches' : 'records match'}` : 'No record matches')

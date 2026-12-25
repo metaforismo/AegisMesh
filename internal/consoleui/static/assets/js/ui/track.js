@@ -630,7 +630,14 @@ export function sessionTrackView(d, { stepHref = () => null, onHot = () => {}, s
     const lanesIn = new Set(timeline.filter((e) => e.classification !== 'correlation_signal').map((e) => e.sensor)).size;
     L = sessionLayout(d, { width, gutter, drop: phone ? 10 : 0, laneHeight: phone ? 54 : compact ? 34 : lanesIn <= 2 ? 64 : lanesIn <= 4 ? 52 : 42, padRight: 16 });
     // Steps carry the number they have in the list while there is room.
-    const numbered = !compact && !phone && L.steps.length > 1 && L.steps.every((s, i) => !i || s.x - L.steps[i - 1].x >= 19);
+    // On a phone the ones that fit are numbered, and the first always.
+    const roomy = L.steps.length > 1 && L.steps.every((s, i) => !i || s.x - L.steps[i - 1].x >= 19);
+    let lastNumber = -Infinity;
+    const numberFits = (s) => {
+      if (compact || s.signal || L.steps.length < 2 || !(roomy || (phone && s.x - lastNumber >= 19))) return false;
+      lastNumber = s.x;
+      return true;
+    };
     const H = L.height + 24;
     base.setAttribute('viewBox', `0 0 ${width} ${H}`);
     base.setAttribute('width', String(width));
@@ -681,7 +688,7 @@ export function sessionTrackView(d, { stepHref = () => null, onHot = () => {}, s
         svg('rect', { class: 'visit__hit', x: s.x - Math.max(6, s.r + 2), y: s.y - 16, width: Math.max(12, s.r * 2 + 4), height: 32 }),
         rules.length && !s.signal ? svg('circle', { class: 'visit__ring', cx: s.x, cy: s.y, r: s.r + 3.5 }) : null,
         mark(ev.classification, s.x, s.y, s.r),
-        numbered && !s.signal ? svg('text', { class: 'visit__n', x: s.x, y: s.y + s.r + 14, 'text-anchor': 'middle' }, String(s.i + 1)) : null];
+        numberFits(s) ? svg('text', { class: 'visit__n', x: s.x, y: s.y + s.r + 14, 'text-anchor': 'middle' }, String(s.i + 1)) : null];
       const g = to
         ? svg('a', { class: 'visit__step', href: to, tabindex: s.i === 0 ? '0' : '-1', 'aria-label': label, 'data-step': '' }, inner)
         : svg('g', { class: 'visit__step', tabindex: s.i === 0 ? '0' : '-1', role: 'img', 'aria-label': label }, inner);

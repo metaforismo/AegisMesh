@@ -411,6 +411,12 @@ mount(root,
   title then says "since Dec 24 02:59 UTC", not "in the last 7 days". "Nothing
   was lost on the way in" and "what can be read here starts at" are two
   different sentences and stay apart.
+- **Visitors are one number** on every screen that names them. The server's
+  `visitors` counts them from its memory over the whole window
+  (`readVisitors()` in `lib/coverage.js`); a list that can open fewer says how
+  many. Memory figures and figures from the analysis sample are never added.
+- **Every figure of a longer window carries its start** when it does not cover
+  all of it, beside the figure and not only in the title.
 - **Comparisons** with the window before are made only when both windows can be
   read in full (`mayCompare()` in `lib/coverage.js`).
 - **Events** in a title are what visitors did (`visitor_events`). Signals the
@@ -460,10 +466,15 @@ heading (`failureState`). An endpoint an older server lacks
 | `aboutData`, `pageHead`, `breadcrumbs` | `.about`, `.page-head`, `.crumbs` | See [page skeleton](#page-skeleton) |
 | `empty`, `errorState`, `failureState`, `loading` | `.state` | An empty state can draw the lanes with nobody in them |
 | `toast` | `.toast` | Confirms an action; never the only place an error is shown |
-| `openDialog`; `confirmAction` (`ui/settings-kit.js`) | `.dialog` | Native `<dialog>` |
+| `seenNote` (`ui/memory.js`) | `.seen` | "First visit since Dec 18" or "Seen before, first on Dec 20, 5 visits", with one stroke or one after others. The words come from `lib/memory.js`; nothing is drawn when the memory cannot tell |
+| `visitStrip` (`ui/presence.js`), `historyStrip` (`ui/history.js`) | `.vstrip`, `.history` | When a visitor was here: over the window in a list, over the time the memory covers on its pages |
+| `caseMark`, `caseLines` (`ui/case-mark.js`) | `.casemark`, `.incase` | "Open case: …" beside an address that already has one. `cases: null` says nothing, which is not "no case" |
+| (markup, `screens/overview.js`) | `.begin` | "Begin here" on the Field, above the first group under "Worth a look": what to do about it, and the address file it takes |
+| (markup, `screens/sources.js`) | `.near` | This machine and private networks, listed apart from the visitors and still counted |
+| `openDialog`; `confirmAction` (`ui/settings-kit.js`) | `.dialog` | Native `<dialog>`. One that only informs has its close button in the head (`.dialog__head--close`) |
 | `createDrawer` (`ui/event-drawer.js`) | `.drawer` | One event over the story that listed it |
 | `anchorPopover`, `helpTip` | `.menu`, `.tip-pop` | Native popovers growing from their button |
-| `downloadMenu` (`ui/download-menu.js`) | `.exportpop` | Files for one visitor, campaign, case or window. Says what the file covers and leaves out before, and what was saved after. A refusal names what works instead |
+| `downloadMenu` (`ui/download-menu.js`) | `.exportpop` | Files for one visitor, campaign, case, window or filtered list. Before the click it says how many events or addresses each file holds, its size, what is left out and which format does not fit (`lib/exportplan.js`); after it, what was saved. A refusal names what works instead |
 | `openSummary` (`ui/summary.js`) | `.dialog` | A few lines for someone else: the operator's last conclusion first, then facts, then what was not checked |
 | `installPeek` | `.peek` | The full value of truncated evidence, on hover and focus |
 | (shell) | `.shell__top`, `.subbar`, `.tabbar`, `.loss-bar`, `.notice-bar` | The frame |
@@ -512,7 +523,29 @@ These are behaviour rules that outlive any layout.
   why, and marks an event only when it is not kept. The last copy of an event
   can be removed only by someone who may delete cases (`last_copy`).
 - **A case is archived before it can be deleted.** Archived is read-only and can
-  be restored. Deleting asks for the word typed and names what is destroyed.
+  be restored. Deleting asks for the word typed and names what is destroyed:
+  the page asks the server at the click how many events exist nowhere else
+  (`readDeletion`), and says that it could not check when it could not.
+- **What memory allows to be said** (`lib/memory.js`). A first visit always
+  names the date the memory reaches back to. An unknown says nothing, on the
+  screen and to assistive technology. The first of several visits says that its
+  visitor came back. A visitor whose events are gone still has a page, which
+  says what is left of it.
+- **Where to begin** (`whereToBegin`) is one sentence of what to do about the
+  most telling group, never a verdict on it. Groups that ask for nothing get
+  none.
+- **"Fix first"** lists only findings that can be acted on now.
+- **The tour never covers the headline.** `tourPlacement` in `lib/viz.js`
+  weighs what the box would hide; Return goes on, Escape ends it.
+- **The chosen window is kept** from page to page, until sign-out. Signing in
+  as somebody else opens that person's first page, not the last one of the
+  person before.
+- **At most six reads run at once** (`AT_ONCE` in `lib/api.js`), so that a full
+  page stays under the server's limit for one session. Nothing is retried by
+  itself.
+- **Refusals say what to do next.** 409 "busy", 413 "too large" and 429 "too
+  many requests" each get a sentence with the wait or the smaller thing to ask
+  for (`describeError` in `lib/api.js`, the export menu for files).
 - **Real systems.** AegisMesh cannot say whether anything real was reached.
   The Field, the Guide and every summary say that once, with where to look.
 - **Accepted risk is not fixed.** It stays listed, says who, why and until
@@ -553,6 +586,11 @@ These are behaviour rules that outlive any layout.
   | decoy tool call | A call to a tool no honest task needs | `canary_invocation` |
   | protocol | HTTP, SSH, MCP, TCP | surface, sensor kind |
   | session | A browser that is signed in, and nothing else | console session |
+  | signal | An event AegisMesh wrote about others. Counted apart from what visitors did | `correlation_signal` |
+  | sign | One of the things a reading looks for | `actor.signals` |
+  | first visit since …, seen before | What the memory of visitors allows to be said. Never "new" or "never seen" | `seen` |
+- Dates are written "Dec 18", in every sentence and on every axis, with a time
+  where it matters: "Dec 23 15:44 UTC".
 - Counted words use `plural()`; comparisons use `compareWords()`.
 
 ## Motion
@@ -807,6 +845,8 @@ so sign in again after switching mocks. It also serves `site/` read-only under
 | `--posture-acceptable` | `on`, `off` | `off`: posture checks without the `acceptable` fields |
 | `--round8` | `on`, `off` | `off`: no notifications, assignees or cases from campaigns and sessions; `GET /__mock/notify?kind=…&severity=…` raises one when on |
 | `--round11` | `on`, `off` | `off`: no visit groups, window coverage, server-side filters and order, kept evidence, archive or delete |
+| `--round12` | `on`, `off` | `off`: no memory of visitors, export plans, deletion check, next steps or marks for open cases |
+| `--memory` | `on`, `unsaved`, `off`, `short` | The state of that memory. `unsaved`: not kept on disk; `short`: it reaches back 60 hours only |
 | `--readable` | full, `short` | `short`: the console's memory starts inside the window, so figures are partial and say from when |
 | `--fail-prefs` | off | Preference saves fail, to see the rollback |
 
@@ -826,8 +866,10 @@ Tests worth knowing when changing the UI: `style` (the visual rules),
 load on first visit), `track`, `visit`, `fieldscreens` (includes
 `assertEvidence()`, which fails when received text is outside an evidence
 label), `loss`, `truth` (numbers that must agree between screens, what they
-cover, and decisions that cannot be undone), `mocktruth` (the mock's endpoints
-agree with each other). Each screen render is a User Timing measure
+cover, and decisions that cannot be undone), `memory` (what may be said about
+an earlier visit), `trust` (what a figure covers, exports before the click,
+refusals), `mocktruth`, `mockmemory` and `mocktrust` (the mock's endpoints agree
+with each other and answer like the server). Each screen render is a User Timing measure
 `screen:<route>`.
 
 When you change `tokens.css`, `base.css` or `components.css`, copy it to

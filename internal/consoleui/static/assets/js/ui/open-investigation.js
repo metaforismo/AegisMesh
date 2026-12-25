@@ -17,6 +17,7 @@ import { openDialog, inputField, selectField, labelFor, toast } from './componen
 import { isEventId } from '../lib/route.js';
 import { plural } from '../lib/insight.js';
 import { STATUS_WORDS } from '../lib/workspace.js';
+import { visitCounts } from '../lib/visit.js';
 import { icon } from './icons.js';
 
 export function suggestedPriority(maxSeverity) {
@@ -25,8 +26,8 @@ export function suggestedPriority(maxSeverity) {
 
 // Returns the created investigation (or null when cancelled). `open` is the
 // dialog function (tests pass a stand-in).
-export async function openInvestigationFrom(ctx, { kind, id, label = '', source = '', eventCount = null, maxSeverity = '', fallbackIds = [] }, { open = openDialog } = {}) {
-  const draft = investigationDraft({ kind, label, source, id, eventCount });
+export async function openInvestigationFrom(ctx, { kind, id, label = '', source = '', eventCount = null, maxSeverity = '', signals = 0, fallbackIds = [] }, { open = openDialog } = {}) {
+  const draft = investigationDraft({ kind, label, source, id, eventCount, signals });
   const guard = createSubmitGuard();
   const create = async (title, priority) => {
     const body = { title, priority, max_events: MAX_EVIDENCE };
@@ -89,7 +90,7 @@ export function visitCaseActions(ctx, d, { primary = true } = {}) {
   // Round 8 attaches the visit's events on the server (newest first, at
   // most 200); an older server gets the story's local ids.
   open.addEventListener('click', () => openInvestigationFrom(ctx, {
-    kind: 'session', id: d.id, source: String(d.source ?? ''), eventCount: Number(d.event_count) || localIds.length, maxSeverity: d.max_severity, fallbackIds: localIds,
+    kind: 'session', id: d.id, source: String(d.source ?? ''), eventCount: Number(d.event_count) || localIds.length, maxSeverity: d.max_severity, signals: visitCounts(d).signals || 0, fallbackIds: localIds,
   }));
   return [go, open];
 }

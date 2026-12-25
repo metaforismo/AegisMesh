@@ -106,7 +106,7 @@ test('actor profile: present first by strength, unknown codes and strengths kept
   assert.deepEqual(p.absent.map((s) => s.code), ['human_think_time']);
   assert.equal(p.present[2].strength.label, 'Not rated');
   assert.equal(p.present[2].meta.title, 'Brand new signal');
-  assert.equal(p.tally, '3 of 4 signals observed');
+  assert.equal(p.tally, '3 of 4 signs seen');
   assert.equal(I.actorProfile(null), null);
   assert.equal(I.actorMeta('verdict_bot').label, 'Not assessed');
   for (const a of Object.values(I.ACTORS)) assert.doesNotMatch(`${a.label} ${a.lean}`, /%|\bbot\b|attacker|confirmed/i);
@@ -118,7 +118,7 @@ test('actor profile view: checklist with observed and not-observed, server text 
   const rows = all(view, hasClass('signal'));
   assert.equal(rows.length, 4);
   assert.equal(all(view, hasClass('signal--present')).length, 3);
-  assert.match(text(view), /Not observed/);
+  assert.match(text(view), /Not seen/);
   assert.match(text(view), /not a score/);
   assert.doesNotMatch(text(view), /\d+%/);
   assert.equal(all(actorProfileView(ACTOR, { lead: false }), hasClass('profile__summary')).length, 0);
@@ -187,13 +187,16 @@ test('posture screen: header disclaims a guarantee, attention first, filter, old
   assert.match(t, /configuration review, not a security guarantee/);
   assert.ok(t.indexOf('No honeytokens configured') < t.indexOf('Loopback'), 'what to fix comes before the rest');
   assert.match(all(root, (el) => el.tagName === 'h1')[0].textContent, /^\d+ things? to fix/);
-  assert.equal(all(root, hasClass('pfix')).length, POSTURE.checks.filter((c) => c.status === 'attention').length);
+  const raised = POSTURE.checks.filter((c) => c.status === 'attention');
+  assert.equal(all(root, hasClass('pfix')).length, raised.filter((c) => c.recommendation).length, 'only what says how to fix it');
+  assert.match(t, /Worth knowing, nothing to fix/);
+  for (const c of raised) assert.ok(t.includes(c.title), 'none is dropped');
   const links = all(root, (el) => el.tagName === 'a' && String(el.getAttribute('href')).startsWith('https://'));
   assert.deepEqual(links.map((a) => a.getAttribute('href')), ['https://github.com/metaforismo/AegisMesh/blob/master/docs/ai-threat-detection.md#honeytokens', 'https://github.com/metaforismo/AegisMesh/blob/master/docs/configuration.md#sensors']);
   const only = document.createElement('div');
   await posture.render(only, ctx({ posture: async () => POSTURE }, { query: { show: 'attention' } }));
   assert.equal(all(only, hasClass('pquiet')).length, 0);
-  assert.match(text(only), /2 other checks hidden/);
+  assert.match(text(only), /3 other checks hidden/);
   const old = document.createElement('div');
   await posture.render(old, ctx({ posture: async () => { throw new ApiError(404, 'not_found'); } }));
   assert.match(text(old), /does not provide a posture review yet/);

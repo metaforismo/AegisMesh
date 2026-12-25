@@ -17,7 +17,7 @@ async function login(base, token = 'dev-viewer') {
 }
 const get = (base, cookie, path) => fetch(`${base}/api/v1${path}`, { headers: { cookie } });
 
-const ITEM_KEYS = ['automation_counts', 'basis', 'event_count', 'first_seen', 'id', 'label', 'last_seen', 'max_severity', 'rule_ids', 'sensor_kinds', 'session_count', 'session_ids', 'source_count', 'sources', 'sources_truncated', 'stages'].sort();
+const ITEM_KEYS = ['automation_counts', 'basis', 'event_count', 'first_seen', 'id', 'label', 'last_seen', 'max_severity', 'rule_ids', 'sensor_kinds', 'session_count', 'session_ids', 'source_count', 'sources', 'sources_truncated', 'stages', 'before_sample', 'memory'].sort();
 
 test('step shapes are normalised and never carry query strings or ids', () => {
   const ev = (kind, summary, classification = 'interaction') => ({ sensor: { kind }, summary, classification });
@@ -32,7 +32,7 @@ test('step shapes are normalised and never carry query strings or ids', () => {
 test('campaigns: contract keys, at least two sources each, scripted playbooks present', async () => {
   const c = await login(on.base);
   const body = await (await get(on.base, c, '/campaigns')).json();
-  assert.deepEqual(Object.keys(body).sort(), ['generated_at', 'items', 'scanned_sessions', 'truncated']);
+  assert.deepEqual(Object.keys(body).sort(), ['generated_at', 'items', 'remembered', 'scanned_sessions', 'total_campaigns', 'total_remembered', 'truncated', 'visitor_memory']);
   assert.ok(body.items.length >= 3);
   for (const item of body.items) {
     assert.deepEqual(Object.keys(item).sort(), ITEM_KEYS);

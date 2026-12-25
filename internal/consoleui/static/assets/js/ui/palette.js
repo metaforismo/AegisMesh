@@ -393,7 +393,7 @@ export function toggleShortcuts(who = 'admin') {
   const mod = isApple() ? '⌘' : 'Ctrl';
   const close = h('button', { class: ['btn', 'btn--ghost', 'btn--icon', 'btn--sm'], type: 'button', 'aria-label': 'Close' }, icon('close'));
   const dialog = h('dialog', { class: ['dialog', 'dialog--wide'], 'aria-labelledby': 'keys-title' },
-    h('div', { class: 'dialog__head' }, h('h2', { id: 'keys-title' }, 'Keyboard shortcuts'), close),
+    h('div', { class: ['dialog__head', 'dialog__head--close'] }, h('h2', { id: 'keys-title' }, 'Keyboard shortcuts'), close),
     h('div', { class: ['dialog__body', 'keys'] }, shortcutGroups(who).map((s) => h('section', null,
       h('h3', null, s.title),
       h('dl', null, s.keys.map(([combo, what]) => [

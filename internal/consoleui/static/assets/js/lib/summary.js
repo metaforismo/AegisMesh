@@ -8,8 +8,8 @@
 
 import { formatCount, formatMoment } from './format.js';
 import { plural, listJoin } from './insight.js';
-import { groupClause, readGroups, tellingClause, visitorEvents } from './visit.js';
-import { readCoverage, coveredWhen } from './coverage.js';
+import { groupClause, digestGroups, tellingClause, visitorEvents } from './visit.js';
+import { readCoverage, coveredWhen, isPartial, readVisitors, localWords, sinceText } from './coverage.js';
 import { severityLabel, isSeverity } from './taxonomy.js';
 import { eventCountOf, summaryOf, isOpeningNote } from './workspace.js';
 
@@ -28,15 +28,21 @@ export function digestSummary(d, { conclusion = '', cases = [] } = {}) {
   const out = [];
   if (own(conclusion)) out.push(own(conclusion), '');
   const n = visitorEvents(d);
-  const who = d?.totals?.sources;
+  const all = readVisitors(d?.visitors);
   const c = readCoverage(d?.window_coverage);
+  // Who came is known for longer than what they sent: then it is its own
+  // sentence, with its own date.
+  const apart = all && isPartial(c);
+  const who = all ? all.total : d?.totals?.sources;
+  const mine = localWords(all?.local);
   const from = coveredWhen(c, WHEN[d?.window] || WHEN['24h']);
   const head = from[0].toUpperCase() + from.slice(1);
   if (!isCount(n)) out.push(`${head}: the number of events was not reported.`);
   else if (n === 0) out.push(`${head} nobody touched our decoys.`);
-  else out.push(`${head} our decoys recorded ${plural(n, 'event')}${isCount(who) ? ` from ${plural(who, 'address', 'addresses')}` : ''}.`);
-  const groups = (readGroups(d?.visit_groups)?.groups || []).filter((g) => g.adds).slice(0, 3);
-  for (const g of groups) out.push(`- ${formatCount(g.visitors)} ${line(groupClause(g.code), 120)}.`);
+  else out.push(`${head} our decoys recorded ${plural(n, 'event')}${isCount(who) && !apart ? ` from ${plural(who, 'address', 'addresses')}${mine ? `, ${mine}` : ''}` : ''}.`);
+  if (apart && who) out.push(`${plural(who, 'address', 'addresses')} came ${sinceText(all.period?.from)}${mine ? `, ${mine}` : ''}.`);
+  const groups = (digestGroups(d)?.groups || []).filter((g) => g.adds).slice(0, 3);
+  for (const g of groups) out.push(`- ${formatCount(g.whole?.visitors ?? g.visitors)} ${line(groupClause(g.code), 120)}${apart ? ` ${g.whole ? sinceText(all.period?.from) : from}` : ''}.`);
   const open = (Array.isArray(cases) ? cases : []).filter((i) => i?.status === 'open' || i?.status === 'monitoring');
   if (open.length) out.push(`Being looked into: ${open.slice(0, 3).map((i) => `“${line(i.title, 90)}”`).join(', ')}${open.length > 3 ? ` and ${formatCount(open.length - 3)} more` : ''}.`);
   else if (d?.open_investigations === 0) out.push('No case is open.');
