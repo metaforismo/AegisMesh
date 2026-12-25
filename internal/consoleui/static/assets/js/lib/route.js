@@ -25,7 +25,9 @@ export const isSessionId = (v) => typeof v === 'string' && EVENT_ID.test(v);
 // group of the visit groups ("planted_credential_reused", "rule:PI-001").
 export const READINGS = Object.freeze(['possibly_ai_agent', 'likely_automated', 'likely_human', 'inconclusive']);
 const GROUP = /^([a-z][a-z_]{2,48}|rule:[A-Za-z0-9_.-]{1,64})$/;
-export const SESSION_FILTER_KEYS = Object.freeze(['severity', 'reading', 'rule', 'group']);
+export const SESSION_FILTER_KEYS = Object.freeze(['severity', 'reading', 'rule', 'group', 'seen']);
+// Whether a visitor had been here before (contract r12, visitor memory).
+export const SEEN_FILTERS = Object.freeze(['first_time', 'before']);
 export function normalizeSessionFilters(query) {
   const out = { window: normalizeWindow(query?.window) };
   if (isSourceKey(query?.source)) out.source = query.source;
@@ -33,12 +35,30 @@ export function normalizeSessionFilters(query) {
   if (READINGS.includes(query?.reading)) out.reading = query.reading;
   if (typeof query?.rule === 'string' && RULE_ID.test(query.rule)) out.rule = query.rule;
   if (typeof query?.group === 'string' && GROUP.test(query.group)) out.group = query.group;
+  if (SEEN_FILTERS.includes(query?.seen)) out.seen = query.seen;
   return out;
 }
 
 // Order of the list of sources. The server orders the whole list (round 11).
 export const SOURCE_SORTS = Object.freeze(['severity', 'events', 'last_seen', 'canary_touches']);
 export const normalizeSourceSort = (v) => (SOURCE_SORTS.includes(v) ? v : SOURCE_SORTS[0]);
+
+// The two lists of sources: who came in a window, and everybody the console
+// remembers. The second has its own periods (by last visit) and orders.
+export const REMEMBERED_WINDOWS = Object.freeze(['24h', '7d', '30d', '90d', 'all']);
+export const REMEMBERED_SORTS = Object.freeze(['last_seen', 'first_seen', 'visits', 'severity', 'events']);
+export function normalizeSourceQuery(query) {
+  if (query?.scope === 'remembered') {
+    return {
+      scope: 'remembered',
+      window: REMEMBERED_WINDOWS.includes(query.window) ? query.window : 'all',
+      sort: REMEMBERED_SORTS.includes(query.sort) ? query.sort : REMEMBERED_SORTS[0],
+    };
+  }
+  const out = { window: normalizeWindow(query?.window), sort: normalizeSourceSort(query?.sort) };
+  if (SEEN_FILTERS.includes(query?.seen)) out.seen = query.seen;
+  return out;
+}
 
 export const TECHNIQUE_FRAMEWORKS = Object.freeze(['mitre-attack', 'mitre-atlas', 'owasp-llm-2025']);
 export function normalizeFramework(value) {
@@ -170,6 +190,24 @@ export function setDefaultWindow(value) {
   return defaultWindow;
 }
 
+// The window chosen on one screen goes along to the next one that has a
+// window. `carryWindow` returns the address with it written in, so what the
+// address bar says is what the page shows, also to whoever gets the link.
+// Only a page that opens (`note`) sets the choice; a prefetch just reads it.
+const WINDOWED = Object.freeze({ overview: WINDOWS, sources: WINDOWS, sessions: WINDOWS, digest: ['24h', '7d'], techniques: WINDOWS, honeytokens: WINDOWS, decoys: WINDOWS });
+let chosenWindow = '';
+export const forgetWindow = () => { chosenWindow = ''; };
+export function carryWindow(hash, { note = false } = {}) {
+  const route = parseHash(hash);
+  const allowed = WINDOWED[route.name];
+  if (!allowed || route.query.scope === 'remembered') return hash;
+  const asked = route.query.window;
+  if (allowed.includes(asked)) { if (note) chosenWindow = asked; return hash; }
+  const own = route.name === 'digest' ? '24h' : defaultWindow;
+  if (asked || !chosenWindow || chosenWindow === own || !allowed.includes(chosenWindow)) return hash;
+  return withQuery(route, { window: chosenWindow });
+}
+
 // The digest's windows (lib/catalogs.js re-exports them).
 export const DIGEST_WINDOWS = Object.freeze(['24h', '7d']);
 export const normalizeDigestWindow = (w) => (DIGEST_WINDOWS.includes(w) ? w : '24h');
@@ -280,4 +318,12 @@ export function withQuery(route, patch) {
   const path = route?.path ? `#/${route.path}` : '#/';
   const qs = toQuery(q);
   return qs ? `${path}?${qs}` : path;
+}
+
+// Where a sign-in lands: the page that was asked for, unless it was open for
+// somebody else. A link opened before anyone was signed in (`openedFor` is
+// '') is the reader's to follow.
+export function pageAfterSignIn(page, openedFor, name) {
+  if (!page || parseHash(page).name === 'login' || (openedFor && openedFor !== name)) return '#/overview';
+  return page;
 }
