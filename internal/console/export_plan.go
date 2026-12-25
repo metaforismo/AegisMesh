@@ -129,10 +129,18 @@ func (s *Server) exportPlan(w http.ResponseWriter, r *http.Request, credentials 
 		}
 	}
 	records, err := s.records(selected)
+	var evidence *eventexport.Evidence
+	var invalid error
+	if err == nil {
+		evidence, invalid = eventexport.Check(records)
+	}
 	for _, format := range eventexport.Formats() {
 		file := PlannedFile{Format: format, Reason: "unavailable"}
 		if err == nil {
-			export, err := eventexport.Prepare(records, format, selected.notice())
+			export, err := (*eventexport.Export)(nil), invalid
+			if err == nil {
+				export, err = evidence.Prepare(format, selected.notice())
+			}
 			file = planned(format, export, err)
 		}
 		file.Name, _ = selected.eventFile(format)

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/metaforismo/aegismesh/internal/ecsexport"
 	"github.com/metaforismo/aegismesh/internal/event"
 )
 
@@ -316,5 +317,32 @@ func TestWriteStopsAtTheFirstError(t *testing.T) {
 	}
 	if n, err := export.WriteTo(&failing{left: 10}); err == nil || n >= export.Size() {
 		t.Fatal(n, err)
+	}
+}
+
+// TestECSRecordKeepsItsBytes: the node id used to be added by decoding the
+// finished document and encoding it again; the result must be the same.
+func TestECSRecordKeepsItsBytes(t *testing.T) {
+	seen := 0
+	for _, record := range []Record{fixture(), sourced("[2001:db8::4]", `,"detection":{"action":"tag","findings":[{"rule_id":"HT-001"}]}`), sourced("<&>", "")} {
+		single, err := ecsexport.Marshal(record.Envelope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]json.RawMessage
+		if err := json.Unmarshal(single, &doc); err != nil {
+			t.Fatal(err)
+		}
+		doc["aegismesh.node_id"] = json.RawMessage(`"local"`)
+		want, _ := json.Marshal(doc)
+		record.NodeID = ""
+		got, err := Render([]Record{record}, "ecs")
+		if err != nil || string(got) != string(want)+"\n" {
+			t.Errorf("%v\n%s\n%s", err, got, want)
+		}
+		seen++
+	}
+	if seen == 0 {
+		t.Fatal("nothing compared")
 	}
 }

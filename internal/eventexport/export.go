@@ -50,19 +50,34 @@ type Notice struct {
 	Text   string
 }
 
-// Export is a validated file that has not been written yet. It refers to the
-// records given to Prepare, which must not change.
+// Evidence is a set of records that passed every check, read once for all
+// formats. It refers to the records given to Check, which must not change.
+type Evidence struct {
+	records   []Record
+	summaries []evidenceindex.Summary // of the same event as records
+}
+
+// Export is a validated file that has not been written yet.
 type Export struct {
-	records []Record
-	format  string
-	notice  *Notice
-	size    int64
+	*Evidence
+	format string
+	notice *Notice
+	size   int64
 }
 
 // Prepare is Open that also measures the file. It keeps no output: the memory
 // needed does not grow with the size of the file.
 func Prepare(records []Record, format string, notice *Notice) (*Export, error) {
-	out, err := Open(records, format, notice)
+	evidence, err := Check(records)
+	if err != nil {
+		return nil, err
+	}
+	return evidence.Prepare(format, notice)
+}
+
+// Prepare measures the file these records make in one format.
+func (v *Evidence) Prepare(format string, notice *Notice) (*Export, error) {
+	out, err := v.open(format, notice)
 	if err != nil {
 		return nil, err
 	}
@@ -76,6 +91,30 @@ func Open(records []Record, format string, notice *Notice) (*Export, error) {
 	if !ValidFormat(format) {
 		return nil, errors.New("unsupported event format")
 	}
+	evidence, err := Check(records)
+	if err != nil {
+		return nil, err
+	}
+	return evidence.open(format, notice)
+}
+
+func (v *Evidence) open(format string, notice *Notice) (*Export, error) {
+	if !ValidFormat(format) {
+		return nil, errors.New("unsupported event format")
+	}
+	if format == "otlp-json" {
+		for _, record := range v.records {
+			if at := record.Envelope.Time; at.Before(time.Unix(0, 0)) || at.After(time.Unix(0, math.MaxInt64)) {
+				return nil, errors.New("event timestamp outside supported OTLP nanosecond range")
+			}
+		}
+	}
+	return &Export{Evidence: v, format: format, notice: notice}, nil
+}
+
+// Check validates and reads every record once. The formats of one selection
+// share the result.
+func Check(records []Record) (*Evidence, error) {
 	if len(records) > MaxEvents {
 		return nil, fmt.Errorf("event export exceeds %d events", MaxEvents)
 	}
@@ -83,16 +122,15 @@ func Open(records []Record, format string, notice *Notice) (*Export, error) {
 	slices.SortFunc(records, func(a, b Record) int {
 		return cmp.Or(a.Envelope.Time.Compare(b.Envelope.Time), strings.Compare(a.NodeID, b.NodeID), strings.Compare(a.Envelope.ID, b.Envelope.ID))
 	})
-	for _, record := range records {
+	summaries := make([]evidenceindex.Summary, len(records))
+	for i, record := range records {
 		e := record.Envelope
 		if e.Validate() != nil || e.VerifyIntegrity() != nil || !evidenceindex.ValidID(e.ID) || record.NodeID != "" && record.NodeID != "local" && !evidenceindex.ValidID(record.NodeID) {
 			return nil, errors.New("invalid event export evidence")
 		}
-		if format == "otlp-json" && (e.Time.Before(time.Unix(0, 0)) || e.Time.After(time.Unix(0, math.MaxInt64))) {
-			return nil, errors.New("event timestamp outside supported OTLP nanosecond range")
-		}
+		summaries[i], _, _ = evidenceindex.Project(e)
 	}
-	return &Export{records: records, format: format, notice: notice}, nil
+	return &Evidence{records: records, summaries: summaries}, nil
 }
 
 // Size is the exact length of a file from Prepare.
@@ -135,7 +173,7 @@ func (x *Export) WriteTo(w io.Writer) (int64, error) {
 		return size, err
 	}
 	for i, record := range x.records {
-		body, err := x.record(record)
+		body, err := x.record(record, x.summaries[i])
 		if err != nil {
 			return size, err
 		}
@@ -189,9 +227,8 @@ func (x *Export) head() ([]byte, error) {
 
 const syslogTime = "2006-01-02T15:04:05.000000Z07:00"
 
-func (x *Export) record(record Record) ([]byte, error) {
+func (x *Export) record(record Record, summary evidenceindex.Summary) ([]byte, error) {
 	e := record.Envelope
-	summary, _, _ := evidenceindex.Project(e)
 	node := record.NodeID
 	if node == "" {
 		node = "local"
@@ -203,15 +240,7 @@ func (x *Export) record(record Record) ([]byte, error) {
 	case "syslog-rfc5424":
 		return fmt.Appendf(nil, "<%d>1 %s - AegisMesh - observation [aegismesh@32473 event_id=\"%s\" node_id=\"%s\" sensor_id=\"%s\" source=\"%s\" severity=\"%s\" rule_ids=\"%s\"] %s\n", 128+syslog, e.Time.UTC().Format(syslogTime), structured(e.ID), structured(node), structured(e.Sensor.ID), structured(summary.Source), severity, structured(strings.Join(summary.RuleIDs, ",")), line(summary.Summary)), nil
 	case "ecs":
-		body, err := ecsexport.Marshal(e)
-		if err != nil {
-			return nil, err
-		}
-		var doc map[string]json.RawMessage
-		_ = json.Unmarshal(body, &doc)
-		origin, _ := json.Marshal(node)
-		doc["aegismesh.node_id"] = origin
-		body, err = json.Marshal(doc)
+		body, err := ecsexport.MarshalNode(e, summary, node)
 		return append(body, '\n'), err
 	default:
 		attributes := []any{}

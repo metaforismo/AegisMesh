@@ -36,6 +36,24 @@ type document struct {
 	Native      nativeFields       `json:"aegismesh"`
 }
 
+// nodeDocument is document with the node that recorded the event. Its fields are
+// in the order of their names.
+type nodeDocument struct {
+	Timestamp   time.Time          `json:"@timestamp"`
+	Native      nativeFields       `json:"aegismesh"`
+	NodeID      string             `json:"aegismesh.node_id"`
+	Destination *destinationFields `json:"destination,omitempty"`
+	ECS         ecsFields          `json:"ecs"`
+	Event       eventFields        `json:"event"`
+	Log         *logFields         `json:"log,omitempty"`
+	Network     *networkFields     `json:"network,omitempty"`
+	Observer    observerFields     `json:"observer"`
+	Related     *relatedFields     `json:"related,omitempty"`
+	Rule        *ruleFields        `json:"rule,omitempty"`
+	Service     serviceFields      `json:"service"`
+	Source      *sourceFields      `json:"source,omitempty"`
+}
+
 // sourceFields keeps the raw source key in address, as ECS asks, and copies
 // it to ip only when it is one. Sensors do not record the peer's port.
 type sourceFields struct {
@@ -152,6 +170,20 @@ func Marshal(e event.Envelope) ([]byte, error) {
 		return nil, fmt.Errorf("map ECS-compatible evidence: %w", err)
 	}
 	summary, _, _ := evidenceindex.Project(e)
+	return json.Marshal(mapped(e, summary))
+}
+
+// MarshalNode maps an envelope that was already validated and projected, and
+// names the node that recorded it.
+func MarshalNode(e event.Envelope, summary evidenceindex.Summary, node string) ([]byte, error) {
+	d := mapped(e, summary)
+	return json.Marshal(nodeDocument{
+		Timestamp: d.Timestamp, Native: d.Native, NodeID: node, Destination: d.Destination, ECS: d.ECS, Event: d.Event, Log: d.Log,
+		Network: d.Network, Observer: d.Observer, Related: d.Related, Rule: d.Rule, Service: d.Service, Source: d.Source,
+	})
+}
+
+func mapped(e event.Envelope, summary evidenceindex.Summary) document {
 	doc := document{
 		Timestamp: e.Time,
 		ECS:       ecsFields{Version: TargetECSVersion},
@@ -189,5 +221,5 @@ func Marshal(e event.Envelope) ([]byte, error) {
 	case "http", "mcp", "ssh", "tcp":
 		doc.Network = &networkFields{Protocol: e.Sensor.Kind, Transport: "tcp"}
 	}
-	return json.Marshal(doc)
+	return doc
 }
