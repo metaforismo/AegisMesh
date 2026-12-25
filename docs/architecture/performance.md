@@ -198,3 +198,11 @@ Full method and before/after table: [docs/performance/2026-11-30](../performance
 - Per-request regex detection costs roughly 7 ms per 2 KiB POST
   single-client on the loaded host; detection input stays capped at
   `detection.max_input_bytes`.
+
+## Visitor memory — 2026-12-25 (ADR-0031)
+
+Remembering every address of the large seed adds about 0.27 s to a first start of
+1.1 s and 0.06 s to later ones, up to 1 µs per event, and 0.65 MiB on disk. At its
+limits the memory takes 14 MiB of heap and 9.4 MiB on disk per tenant and is written
+at 32 KiB/s on average at most. Method and tables:
+[performance/2026-12-25](../performance/2026-12-25/README.md#visitor-memory).

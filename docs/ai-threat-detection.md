@@ -363,6 +363,11 @@ campaign (`campaign_id`, otherwise `null`). Bounds: newest 4096 sessions of
 the newest-8192-event sample, 100 campaigns per list, 20 sources and 50
 session references per campaign, 32 steps.
 
+Campaigns older than the sample are remembered by their ID, times and counts, not
+by their steps; see [visitor memory](architecture/console-api.md#visitor-memory-adr-0031).
+The rules for readings and shapes have one version number,
+`evidenceview.AnalysisVersion`, kept with every remembered reading and ID.
+
 Limits. A five-step session does not join a campaign whose members share
 eight steps; similarity scoring was rejected for explainability (ADR-0024).
 Public scanners and common tools produce identical sequences, so a campaign is
@@ -396,7 +401,7 @@ other than `local_tenant`, only POS-017 is evaluated (`scope: evidence_only`).
 | POS-014 | detection | attention: correlation disabled; info: rules disabled |
 | POS-015 | detection | info: a severity maps to throttle/isolate/refuse (decoy-only, but observable) |
 | POS-016 | evidence | info: a configured sensor has no local observations in the sample |
-| POS-017 | evidence | attention: the newest-8192 analysis sample is saturated, so visits, campaigns and readings describe only the newest events. The advice is to keep the evidence and read those figures with the period they cover |
+| POS-017 | evidence | attention: the visitor memory could not be read, saved or, when turned off, deleted. Info: the newest-8192 analysis sample is full and older visits are not remembered (turned off, encrypted evidence, offline review), or the memory is full. A full sample alone needs no attention |
 | POS-018 | evidence | info: evidence encryption at rest is off, or its recipient is a classic X25519 key rather than a post-quantum one |
 | POS-019 | access | info: no config-file admin token can sign in, so recovery depends on managed accounts or OIDC (the CLI review cannot see managed accounts) |
 | POS-020 | access | info: `console.settings_editing` is `console`; names the roles holding `settings.manage` and what they can change |

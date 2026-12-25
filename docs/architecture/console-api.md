@@ -212,7 +212,7 @@ Authenticated (`viewer` and above unless noted):
 | GET | `/api/v1/events` | `{ "events": [EventSummary], "next_cursor": "", "total_matched": 120 }` |
 | GET | `/api/v1/events/{id}` | `EventDetail` |
 | GET | `/api/v1/events/stream` | `text/event-stream`, see below |
-| GET | `/api/v1/sources?window=&sort=&limit=&cursor=` | `{ "sources": [SourceSummary], "total", "by_severity", "sort", "window", "as_of", "next_cursor", "window_coverage" }` — `window` is `1h\|24h\|7d` (default `24h`), `sort` is `events` (default), `severity`, `last_seen` or `canary_touches`, `limit` default 50, max 200. See [round 11](#round-11-numbers-that-agree-and-say-what-they-cover) |
+| GET | `/api/v1/sources?window=&scope=&seen=&sort=&limit=&cursor=` | `{ "sources": [SourceSummary], "total", "by_severity", "sort", "window", "as_of", "next_cursor", "window_coverage" }` — `window` is `1h\|24h\|7d` (default `24h`), `sort` is `events` (default), `severity`, `last_seen` or `canary_touches`, `limit` default 50, max 200. See [round 11](#round-11-numbers-that-agree-and-say-what-they-cover) and, for `scope` and `seen`, [visitor memory](#visitor-memory-adr-0031) |
 | GET | `/api/v1/sources/{source}` | `{ "source": SourceSummary, "events": [EventSummary], "next_cursor": "" }` (accepts `cursor`, `limit`). `{source}` is one percent-encoded path segment (IPv6 literals and keys containing `/` included), ≤255 bytes decoded |
 | GET | `/api/v1/sensors` | `{ "sensors": [Sensor] }` |
 | GET | `/api/v1/rules` | `{ "rules": [Rule] }` |
@@ -550,7 +550,7 @@ field or dependency is introduced. UI and dev mock support are separate work.
 
 | GET route | Role | Selection and response |
 |---|---|---|
-| `/api/v1/sessions` | viewer | `window=1h\|24h\|7d` (default 24h), exact `source` (<=255 bytes), `severity` (minimum), `reading`, `rule`, `group`, `limit` (default 50, 1..200), `cursor`; `{sessions:[Session],total_matched,next_cursor,as_of,window,bounds,window_coverage}`. Filters: [round 11](#round-11-numbers-that-agree-and-say-what-they-cover) |
+| `/api/v1/sessions` | viewer | `window=1h\|24h\|7d` (default 24h), exact `source` (<=255 bytes), `severity` (minimum), `reading`, `rule`, `group`, `seen`, `limit` (default 50, 1..200), `cursor`; `{sessions:[Session],total_matched,next_cursor,as_of,window,bounds,window_coverage}`. Filters: [round 11](#round-11-numbers-that-agree-and-say-what-they-cover) |
 | `/api/v1/sessions/{id}` | viewer | No query; `Session` fields plus `{timeline:[TimelineEvent],phases:[Phase],timeline_truncated,other_visits,cases,bounds}`; `cases` is `null` without `investigations.read` |
 | `/api/v1/coverage` | viewer | `window` as above; `{frameworks:[{framework,techniques:[{id,name,rule_ids,observed_event_count,last_seen}]}],since,until,interpretation,bounds}` |
 | `/api/v1/export/indicators` | analyst | Exactly one of `session=<id>`, `source=<key>`, `investigation=<id>`, `campaign=<id>`, `window=<window>`; required `format=stix\|csv\|txt`; attachment |
@@ -942,7 +942,7 @@ model or enforcement is added. Rules and limits:
 | GET route | Result |
 |---|---|
 | `/api/v1/campaigns` | `{items:[Campaign],scanned_sessions,truncated,session_limit:4096,campaign_limit:100,total_campaigns,generated_at,bounds}` |
-| `/api/v1/campaigns/{id}` | Campaign plus `{steps,steps_truncated,sessions,sessions_truncated,caveats,generated_at,bounds}`; malformed ID (not `cmp_` + 12 lowercase hex) 400; unknown, foreign-tenant or no longer sampled 404 |
+| `/api/v1/campaigns/{id}` | Campaign plus `{steps,steps_truncated,sessions,sessions_truncated,caveats,generated_at,bounds}`; malformed ID (not `cmp_` + 12 lowercase hex) 400; unknown, foreign-tenant, or neither sampled nor [remembered](#visitor-memory-adr-0031) 404 |
 | `/api/v1/posture` | `{generated_at,scope,summary:{attention,ok,info},checks:[Check],disclaimer}`; every console check also carries `acceptable` and `acceptable_reason` (below) |
 
 `truncated` is true when more than 4096 sessions existed or more than 100
@@ -1666,3 +1666,177 @@ that are neither closed nor archived and hold events of this visit,
 `[{"id":"inv_…","title":"Session from 192.0.2.157: 16 events","status":"open","events":16}]`,
 or `null` when the caller lacks `investigations.read`. `null` means withheld,
 `[]` means none.
+
+## Visitor memory (ADR-0031)
+
+The console remembers a summary of every address that reached a decoy, beyond the
+sample, the index and possibly the stored evidence. Everything here is additive.
+
+**Two kinds of figures.** A figure comes from the sample or index, as before, or from
+the memory. The memory counts every stored event once, so its figures *include*
+those of the sample: never add the two. Memory figures are always inside an object
+named `memory`, `remembered` or `visitor`, or in a response whose `figures_from`
+is `memory`. All of them cover everything counted, not the window.
+
+**`seen`** answers "was this address here before?" about one moment:
+
+| Value | Meaning |
+|---|---|
+| `before` | an earlier visit is known |
+| `first_time` | none is known, and every address since `visitor_memory.complete_since` is remembered |
+| `unknown` | none is known, but there may have been one: the moment is before `complete_since`, the address is no address, or there is no memory |
+
+In lists over a window (`/sources`, `/overview`, `/visit-groups`, `/digest`) the
+moment is the start of the window; on a visit and in the inbox it is the start of
+that visit. Say "first visit since 18 December", not "never seen": the date is
+`complete_since`.
+
+### What the memory covers
+
+`visitor_memory` accompanies every response below:
+
+```json
+{"state":"on","reason":"","counting_since":"2026-12-18T04:21:18.859555000Z",
+ "complete_since":"2026-12-18T04:21:18.859555000Z","limited_by":"counting_start",
+ "built_at":"2026-12-25T04:14:13.310852000Z","built_from_evidence":true,"saved_at":"2026-12-25T04:14:13.311524000Z",
+ "max_age_days":30,"sources":1075,"sources_matched_rule":1063,"source_limit":10000,"visits_per_source":16,
+ "evicted_sources":0,"refused_events":0,"unattributed_events":0,"unreadable_records":0,"gap":null,"analysis_version":1}
+```
+
+| Field | Meaning |
+|---|---|
+| `state`, `reason` | `on`: counting and kept across restarts; `reason` is `""`, or `disk_low` / `write_failed` when the last save did not work. `unsaved`: counting, lost with the process: `encryption`, `file_damaged`, `file_newer`, `files_not_deleted`. `off`: `disabled`, `files_not_deleted` or `""` (no memory was supplied) |
+| `counting_since` | first event counted, or when counting began |
+| `complete_since`, `limited_by` | every address with a stored event after this time is remembered. The limit is `counting_start`, `gap`, `evictions` or `age_limit` |
+| `built_at`, `built_from_evidence` | when the memory was started, and whether it was filled from the evidence stored then |
+| `evicted_sources` | addresses dropped for a limit |
+| `refused_events` | events of new addresses in an IPv6 /64 that already has 512 |
+| `unattributed_events` | events whose source is not an address |
+| `unreadable_records` | stored records that could not be read |
+| `gap` | latest period with stored events that may not have been counted, `{"from","to"}`, or `null`; `from` is `""` when unknown |
+
+### Sources
+
+`GET /api/v1/sources` accepts two more parameters:
+
+- `seen=first_time|before|unknown` keeps only those.
+- `scope=indexed` (default) lists what the index has in the window, as before.
+  `scope=remembered` lists addresses from the memory, indexed or not. There
+  `window` is `1h|24h|7d|30d|90d|all` (default `all`) and selects by last sighting,
+  `sort` also takes `first_seen` (newest first) and `visits`, and defaults to
+  `last_seen`. For `all`, `seen` is about the last 24 hours.
+
+The response adds `scope`, `figures_from` (`index` or `memory`), `by_seen` (before
+the `seen` filter), `seen_reference` (the moment) and `visitor_memory`;
+`window_coverage` is `null` for the remembered list. Each source adds `seen`,
+`indexed_events` (0 means nothing is left to open in the event list) and `memory`:
+
+```json
+{"sources":[{"source":"192.0.2.157","events":60,"first_seen":"2026-12-24T21:27:44.052555000Z","last_seen":"2026-12-25T03:53:01.975555000Z",
+   "sensors":["correlate","demo-http","demo-mcp","demo-ssh","demo-tcp"],"kinds":["correlation","http","mcp","ssh","tcp"],
+   "canary_invocations":4,"signals":9,"max_severity":"critical","seen":"before","indexed_events":60,
+   "memory":{"source":"192.0.2.157","first_seen":"2026-12-21T21:01:47.992555000Z","last_seen":"2026-12-25T03:53:01.975555000Z",
+     "events":72,"signals":11,"canary_invocations":6,"visits":3,"visits_approximate":false,"max_severity":"critical",
+     "sensors":["correlate","demo-http","demo-mcp","demo-ssh","demo-tcp"],"sensors_truncated":false,"kinds":["correlation","http","mcp","ssh","tcp"],
+     "rule_ids":["AGT-001","COR-002","COR-003","COR-004","COR-005","COR-006","COR-008","EXF-001","HT-001","LLM-001","LLM-004","MCP-001","MCP-002","PRB-001"]}}],
+ "total":306,"by_seen":{"first_time":53,"before":306,"unknown":0},"scope":"indexed","figures_from":"index",
+ "seen_reference":"2026-12-24T04:14:13.556165Z","sort":"severity","window":"24h"}
+```
+
+`GET /api/v1/sources/{source}` answers for a remembered address without indexed
+events, which used to be 404. Then `figures_from` is `memory`, `source` holds the
+memory's figures, `events` is `[]` and `indexed_events` is 0. `latest_visit` places
+the newest visit and `memory.visit_list` has up to 16 visits, newest first:
+
+```json
+{"figures_from":"memory","indexed_events":0,"events":[],"next_cursor":"",
+ "source":{"source":"192.0.2.83","events":62,"first_seen":"2026-12-20T11:02:11.951555000Z","last_seen":"2026-12-23T11:52:03.149555000Z",
+   "sensors":["correlate","demo-http","demo-mcp","demo-tcp"],"kinds":["correlation","http","mcp","tcp"],"canary_invocations":8,"signals":10,"max_severity":"critical"},
+ "latest_visit":{"seen":"before","first_seen":"2026-12-20T11:02:11.951555000Z","visits":3,"earlier_visits":2,
+   "previous_visit":"2026-12-22T02:55:24.860555000Z","started_at":"2026-12-23T11:30:33.219555000Z"},
+ "memory":{"source":"192.0.2.83","visits":3,"events":62,"…":"…","visit_list":[
+   {"first_seen":"2026-12-20T11:02:11.951555000Z","last_seen":"2026-12-20T11:02:38.939555000Z","event_count":14,"max_severity":"critical",
+    "sensors":["correlate","demo-http","demo-mcp"],"sensor_kinds":["correlation","http","mcp"],
+    "rule_ids":["COR-003","COR-004","COR-006","COR-008","HT-001","LLM-001","LLM-004","MCP-001","MCP-002","PRB-001"],
+    "reading":{"assessment":"likely_automated","version":1,"current":true},"campaign_id":"cmp_a8dae168afe0","session_id":null}]}}
+```
+
+- `reading` is `null` while a visit may still be going on, and when its events were
+  not all at hand when it ended. `version` is the version of the rules that made it;
+  `current` is `false` for an old one, which is shown as it was made.
+- `session_id` opens the visit under `/sessions/{id}`; `null` means it left the
+  sample. `campaign_id` opens `/campaigns/{id}`.
+- `visits` can exceed the list: the oldest are only added up.
+  `visits_approximate` is `true` when a late event fell among those.
+
+### Sessions
+
+Each session adds `visitor`, and `seen=` filters by it. `GET /sessions/{id}` adds
+`visitor` and `memory` (as for a source); `other_visits` stays what the sample has.
+
+```json
+{"visitor":{"seen":"before","first_seen":"2026-12-18T21:32:06.212555000Z","visits":5,"earlier_visits":4,
+  "previous_visit":"2026-12-23T09:49:20.550555000Z","started_at":"2026-12-25T04:07:16.990555000Z"}}
+```
+
+This is visit 5 of 5, though `other_visits.count` is 0. `started_at` can be before
+the session's `first_seen` when the sample cuts the visit. `earlier_visits` is `null`
+when it cannot be told.
+
+### Campaigns
+
+Each item adds `memory` and `before_sample` (`true`: it was a campaign before the
+sample begins). `remembered` lists up to 100 campaigns that only the memory shows,
+because the sample has at most one of their addresses; `total_remembered` counts them.
+
+```json
+{"items":[{"id":"cmp_a8dae168afe0","source_count":70,"session_count":71,"first_seen":"2026-12-24T03:39:54.775555000Z","…":"…","before_sample":true,
+   "memory":{"id":"cmp_a8dae168afe0","first_seen":"2026-12-18T04:22:50.658555000Z","last_seen":"2026-12-25T03:53:01.975555000Z",
+     "shared_since":"2026-12-18T04:33:53.987555000Z","visits":476,"source_count":373,"event_count":6793,"max_severity":"critical",
+     "sensor_kinds":["correlation","http","mcp","ssh","tcp"],"rule_ids":["AGT-001","…"],
+     "stages":["discovery","ai_service_abuse","credential_access","decoy_credential_replay"],"fingerprint_steps":8,
+     "automation_counts":{"inconclusive":0,"likely_automated":251,"likely_human":0,"possibly_ai_agent":225}}}],
+ "total_campaigns":28,"remembered":[{"id":"cmp_eb07fee3a901","visits":20,"source_count":20,"…":"…"}],"total_remembered":12}
+```
+
+`shared_since` is when a second address made the same first steps.
+`automation_counts` covers the visits kept one by one.
+
+`GET /campaigns/{id}` adds `figures_from` (`sample` or `memory`), `memory`,
+`before_sample` and `remembered_visits`: up to 50 visits, newest first, each with
+`source` and the fields of `visit_list`. For a campaign only the memory shows, `label`
+is `""` and `steps`, `sessions` and `session_ids` are empty with their `…_truncated`
+flags `true`: the steps were never stored, only their digest. Exports and
+"open an investigation" still need events in the sample and answer 404 for it.
+
+### Counts by window
+
+`/overview` adds `sources_seen`, which adds up to `totals.sources`. `/visit-groups`
+and the digest's `visit_groups` add `seen` to the whole and to each group, adding up
+to `visitors`; each example has `seen`. In the CLI digest it is `null`.
+
+```json
+{"sources_seen":{"first_time":53,"before":306,"unknown":0}}
+```
+
+With `window=7d` the same history answers `{"first_time":0,"before":0,"unknown":530}`:
+it begins inside that window, so nothing can be said about who came before. The
+older fields `new_visitors` (nobody an earlier group in the list has) and the digest's
+`new_sources` (absent from the preceding sampled window) keep their meanings and do
+not say that an address is new.
+
+### Inbox
+
+An item that names a source has `seen`, and one fixed sentence in `summary`: "This is
+the first visit from this source since 18 December 2026, as far back as visits are
+remembered." or "This source was seen before, first on 20 December 2026." It is looked
+up when the item is read. A campaign that was one before the sample begins is no
+longer announced as new; one whose second address came just now is, even if the first
+one left the sample.
+
+### Permissions and state
+
+Nothing new is needed: whatever names an address or campaign requires
+`evidence.read`; `/digest` and `/posture` show counts and dates to `analysis.read`.
+`/system` has a component `visitor_memory` and `/admin/settings` the setting
+`console.visitor_memory_days`. Files are described in ADR-0031.

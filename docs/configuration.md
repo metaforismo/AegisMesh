@@ -457,6 +457,7 @@ console:
   session_idle_seconds: 1800     # 0 disables, otherwise 300..86400
   index_max_events: 50000        # 1000..500000
   case_evidence_max_bytes: 268435456  # evidence kept with investigations, per tenant; -1 keeps none
+  visitor_memory_days: 0         # days an address is remembered after its last event; 0 = storage.retention.max_age_days, -1 = off
   tls_cert_file: ""              # certificate and key together
   tls_key_file: ""
   operators: []                  # 1..32 required when enabled
@@ -583,6 +584,28 @@ the state directory's file system below `storage.min_free_bytes`. `-1` stores no
 new copies: use it when retention must also delete what investigations refer to.
 Existing copies are never removed by lowering the limit; delete the case instead.
 With `storage.encryption` enabled no copies are stored at all (ADR-0029).
+
+**Visitor memory.** The console keeps a summary of every address that reached a
+decoy, so that it can say whether an address was seen before when its events are
+no longer indexed or stored (ADR-0031). It holds the address, times, counts,
+severities, sensor ids, catalog rule ids, readings and a digest of each visit's
+first steps; no request text. `visitor_memory_days` is how long an address stays
+after its last event: 1..3650, or `0` (default) for the value of
+`storage.retention.max_age_days`. Raise it to recognise visitors that come back
+after their evidence is gone. Lowering it takes effect at the next start. `-1` keeps
+no memory and deletes the files of an existing one when the service starts. If the
+law requires that nothing about an address outlives its evidence, use `-1`: events
+can be deleted earlier by `max_events` or `max_bytes`, and an address that keeps
+coming back keeps its first sighting and totals.
+
+With `storage.encryption` enabled the memory is never written and lasts as long as
+the process; files from before are deleted at the next start. Its limits are fixed: 10,000
+addresses and 16 MiB per tenant, 16 visits listed per address, one write a minute at
+most, and none that would cross `storage.min_free_bytes`. It lives in
+`<state_dir>/tenants/<tenant>/visitors/`, so backups of the state directory contain
+addresses. A damaged or newer file does not stop the start: the memory is rebuilt
+from stored evidence in the process, and nothing is saved until that directory is
+moved away.
 Audit rotates at 4 MiB to at most 128 segments, preserving the hash chain and
 failing closed at quota; archive/export and restart with a deliberately managed
 state directory when full. There is no automatic deletion or audit repair.
@@ -816,7 +839,8 @@ Removing a tenant from configuration leaves its retained state on disk.
 
 Sessions are bounded to 1024 per active tenant/32768 globally, with tenant-local eviction.
 Quotas are independent per tenant: 1000 active and 2000 archived investigations/64 MiB
-of cases plus `case_evidence_max_bytes` of evidence copies,
+of cases plus `case_evidence_max_bytes` of evidence copies, 10,000 remembered
+addresses/16 MiB (on disk and again in memory),
 100 outstanding tokens, 1000 nodes including tombstones, 256 MiB forwarded
 retention, 64 MiB accounted index bytes and existing audit segment bounds.
 The 32-tenant cap bounds aggregate nodes and active investigations to 32000 each, outstanding

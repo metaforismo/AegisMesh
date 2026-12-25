@@ -685,3 +685,17 @@ index eviction and retention, and makes some console actions able to destroy it.
 | Copies fill the disk | 8 MiB per case, 256 MiB per tenant store by default, and none that would cross `storage.min_free_bytes` | Copies are not counted by `storage.retention.max_bytes` |
 | Copies keep data past a deletion duty | `console.case_evidence_max_bytes: -1`, or delete the case | Copies outlive `max_age_days` by design; files are unlinked, not overwritten |
 | Cross-tenant or cross-permission reads | Copies live in the tenant's store and are served by the event route with `evidence.read` and an `event.read` record | Case details show event summaries to holders of `investigations.read`, as before |
+
+## Visitor memory (ADR-0031)
+
+A summary per address now outlives the index, the sample and possibly the evidence.
+
+| Threat | Mitigation | Residual |
+|---|---|---|
+| Addresses kept longer than allowed | Its own age limit, by default that of the evidence; `-1` deletes it; nothing written while evidence is encrypted | An address whose evidence went early (`max_events`, `max_bytes`) stays until the age limit; one that keeps returning keeps its first sighting; files are unlinked, not overwritten; backups keep what they have |
+| A flood makes the console forget | Addresses that matched a rule cannot be displaced by ones that did not; the least severe go first; one IPv6 /64 has a fixed share | An attacker with thousands of IPv4 addresses, or of /64 networks, can displace unmatched visitors, and with rule matches the less severe ones. `complete_since` then moves forward and "first time" becomes "unknown" |
+| "First time" said about someone who was here before | Said only about moments after `complete_since`; evictions, unreadable records, lost segments and crashes of a hub move it | Events that were never stored (shed or dropped) leave no trace. An address is not a person: NAT and address changes merge and split visitors |
+| Counting twice after a crash, a restart or a rebuild | The stored position is saved with the summary; compared with a full computation on both seeds and on random histories with crashes | A segment copied under another name counts again. A forwarding agent that resends after a hub restart stores, and counts, an event twice |
+| Attacker text reaches the file or the console through it | Addresses must parse, sensor ids match their grammar, rules come from the catalog, steps are a digest | The digest confirms a guess of a visit's first steps, like the campaign ids it equals |
+| Tampered file | Strict decoding with closed vocabularies and limits, fuzzed; parts must match the manifest's hashes; nothing in it selects a path or an action | A same-UID local writer who changes parts and manifest together is not detected. The memory is a derived aid, not evidence |
+| Cross-tenant or cross-permission reads | One memory per tenant, bound to its name; `evidence.read` for anything that names an address or campaign; tested with roles holding one permission each | Counts are visible with `analysis.read`, `settings.read` and `system.read` |

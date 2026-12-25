@@ -212,9 +212,20 @@ export/delivery or new runtime network destination exists.
 - Not done: attaching forwarded events; copies under evidence encryption (the
   runtime holds no identity); looking in stored segments for an event attached
   after it left the index without a restart.
-- Proposed, measured, not built: a bounded summary per source, because the
-  8,192-event sample misses 66% of the sources of the large demo seed
-  ([numbers](performance/2026-12-25/README.md)).
+- Proposed and measured then, built since: a bounded summary per source
+  (ADR-0031, below).
+
+## Round 12 backend — a memory of visitors (ADR-0031)
+
+- [x] A bounded, durable summary per address and campaign that counts every stored
+  event once across restarts, crashes, late events and rebuilds; first sightings,
+  earlier visits and campaigns beyond the sample; sources without indexed events;
+  "first time" only where it is known; its own age limit, off switch and deletion;
+  POS-017 no longer in attention on every busy node.
+- Not done: reading forwarded evidence back at start-up (after a hub crash, and
+  at the first start with a memory, its claim of completeness begins anew); a memory under evidence encryption;
+  deleting a single address; the steps of a campaign that left the sample; saying in
+  the exports and reports whether an address was seen before.
 
 ## Round 9 backend — stress hardening (ADR-0028)
 
@@ -254,8 +265,8 @@ export/delivery or new runtime network destination exists.
   campaign exports, server-side visit groups, session filters, ordered and paged
   sources, stated coverage, POS-006 with managed accounts, related visits.
 - Not done: the peer's source port (sensors do not record it, so exports have
-  none), recognising the operator's own public addresses in a blocklist, visits
-  and groups beyond the newest 8,192 events, how much on-disk retention already
+  none), recognising the operator's own public addresses in a blocklist, visit groups
+  beyond the newest 8,192 events (single visits: ADR-0031), how much on-disk retention already
   deleted, and any evaluation of readings on field data.
 
 ## Round 6 backend — permissions, custom roles, editable settings (ADR-0026)
