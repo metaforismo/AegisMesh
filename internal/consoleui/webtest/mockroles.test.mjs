@@ -35,18 +35,18 @@ const call = async (base, who, method, path, body) => {
 const ROLE_KEYS = ['assigned', 'builtin', 'created_at', 'created_by', 'description', 'id', 'name', 'permissions', 'updated_at'].sort();
 const inDays = (d) => new Date(Date.now() + d * 86400e3).toISOString().replace(/\.\d+Z$/, 'Z');
 
-test('catalogue: 18 stable ids, groups, labels, risk; high-risk ids as the contract lists them', async () => {
+test('catalogue: 19 stable ids, groups, labels, risk; high-risk ids as the contract lists them', async () => {
   const a = await login(on.base, 'dev-viewer');
   const r = await call(on.base, a, 'GET', '/permissions');
   assert.equal(r.status, 200, 'any principal reads the catalogue');
-  assert.equal(r.json.version, 1);
+  assert.equal(r.json.version, 2);
   assert.deepEqual(r.json.items.map((x) => x.id), PERMISSION_IDS);
-  assert.equal(PERMISSION_IDS.length, 18);
+  assert.equal(PERMISSION_IDS.length, 19);
   for (const x of r.json.items) {
     assert.deepEqual(Object.keys(x).sort(), ['group', 'id', 'label', 'risk']);
     assert.ok(['low', 'elevated', 'high'].includes(x.risk));
   }
-  assert.deepEqual(PERMISSIONS.filter((x) => x.risk === 'high').map((x) => x.id).sort(), ['accounts.manage', 'fleet.manage', 'roles.manage', 'sessions.manage', 'settings.manage']);
+  assert.deepEqual(PERMISSIONS.filter((x) => x.risk === 'high').map((x) => x.id).sort(), ['accounts.manage', 'fleet.manage', 'investigations.delete', 'roles.manage', 'sessions.manage', 'settings.manage']);
 });
 
 test('built-ins: the agreed sets; /me carries sorted permissions and role_name', async () => {

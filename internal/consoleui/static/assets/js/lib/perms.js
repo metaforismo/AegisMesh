@@ -12,16 +12,17 @@ export const isPermissionId = (v) => typeof v === 'string' && v.length <= 40 && 
 export const isRoleId = (v) => typeof v === 'string' && /^(viewer|analyst|admin|role_[0-9a-f]{12})$/.test(v);
 export const BUILTIN_ROLES = Object.freeze(['viewer', 'analyst', 'admin']);
 
-// The contract's catalogue, version 1. The server's GET /permissions wins
+// The contract's catalogue, version 2, in the console's own words. The server's GET /permissions wins
 // when it answers; this copy labels permissions on older servers and when
 // the catalogue could not be read.
 export const CATALOGUE = Object.freeze([
-  { id: 'evidence.read', group: 'Evidence', label: 'Read events, sources, sessions, campaigns, decoys, honeytokens and rules', risk: 'low' },
+  { id: 'evidence.read', group: 'Evidence', label: 'Read events, visits, sources, campaigns, decoys, planted bait and rules', risk: 'low' },
   { id: 'analysis.read', group: 'Evidence', label: 'Read the digest, posture, coverage and techniques', risk: 'low' },
-  { id: 'evidence.export', group: 'Evidence', label: 'Download event and indicator exports', risk: 'elevated' },
-  { id: 'reports.download', group: 'Evidence', label: 'Download session and investigation reports', risk: 'elevated' },
-  { id: 'investigations.read', group: 'Investigations', label: 'Read investigations and their notes', risk: 'low' },
-  { id: 'investigations.write', group: 'Investigations', label: 'Open, update and annotate investigations, attach evidence', risk: 'elevated' },
+  { id: 'evidence.export', group: 'Evidence', label: 'Download address and event files', risk: 'elevated' },
+  { id: 'reports.download', group: 'Evidence', label: 'Download visit and case reports', risk: 'elevated' },
+  { id: 'investigations.read', group: 'Cases', label: 'Read cases and their notes', risk: 'low' },
+  { id: 'investigations.write', group: 'Cases', label: 'Open, change, annotate and archive cases, attach evidence', risk: 'elevated' },
+  { id: 'investigations.delete', group: 'Cases', label: 'Delete archived cases for good, with the evidence kept in them', risk: 'high' },
   { id: 'audit.read', group: 'Audit', label: 'Read and verify the audit trail', risk: 'elevated' },
   { id: 'audit.export', group: 'Audit', label: 'Export the audit trail as a file', risk: 'elevated' },
   { id: 'fleet.read', group: 'Fleet', label: 'Read fleet nodes and their status', risk: 'low' },

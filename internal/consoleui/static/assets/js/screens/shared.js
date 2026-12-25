@@ -12,7 +12,7 @@ import { banner, link, chip, openDialog, inputField, selectField, labelFor, badg
 export function notFoundInTenant(info) {
   return empty(
     `Not found in tenant ${info.active}`,
-    `This session acts in tenant ${info.active} only. The link may point at something in another tenant, which answers exactly like something that does not exist, or the item aged out of the in-memory index.${info.canSwitch ? ' To look elsewhere, switch tenant from the top bar.' : ''}`,
+    `You are acting in tenant ${info.active} only. The link may point at something in another tenant, which answers exactly like something that does not exist, or it can no longer be read here.${info.canSwitch ? ' To look elsewhere, switch tenant from the top bar.' : ''}`,
     link(href('overview'), 'Go to the field'),
     { icon: 'tenant' });
 }
@@ -25,12 +25,12 @@ export function historyBanner(node, { accepting = false } = {}) {
   const history = node?.index?.history;
   if (history === 'unavailable' && accepting && node?.storage?.encrypted !== true) return null;
   if (history === 'truncated') {
-    return banner('warn', 'Index history is truncated',
-      h('p', null, 'The in-memory index holds the newest events only. Older evidence is still on disk; use ', h('code', null, 'aegismesh inspect'), ' to read it.'));
+    return banner('warn', 'Only the newest events can be read here',
+      h('p', null, 'Older evidence is still on disk; use ', h('code', null, 'aegismesh inspect'), ' to read it.'));
   }
   if (history === 'unavailable') {
     return banner('warn', 'Showing events since process start only',
-      'Evidence at rest is encrypted and the runtime holds no read identity, so stored history cannot be indexed.');
+      'Evidence at rest is encrypted and the runtime holds no read identity, so stored history cannot be read.');
   }
   return null;
 }
@@ -91,8 +91,8 @@ export function priorityChip(priority) {
 
 export async function newInvestigationDialog(ctx, { eventIds = [] } = {}) {
   return openDialog({
-    title: eventIds.length ? 'New investigation with this evidence' : 'New investigation',
-    submitLabel: 'Create',
+    title: eventIds.length ? 'New case with this evidence' : 'New case',
+    submitLabel: 'Open the case',
     build: () => [
       inputField({ label: 'Title', name: 'title', maxlength: 200, required: true, hint: 'Operator text. Avoid pasting secrets: titles appear in lists for every viewer.' }),
       selectField({ label: 'Priority', name: 'priority', value: 'medium', options: PRIORITIES.map((p) => [p, labelFor(p)]) }),
@@ -112,14 +112,14 @@ export async function attachDialog(ctx, eventId) {
   const candidates = (list.investigations || []).filter((i) => i.status !== 'closed');
   if (!candidates.length) return newInvestigationDialog(ctx, { eventIds: [eventId] });
   return openDialog({
-    title: 'Add to investigation',
+    title: 'Add to a case',
     submitLabel: 'Attach',
     build: () => [
       selectField({
-        label: 'Investigation', name: 'inv', value: candidates[0].id,
+        label: 'Case', name: 'inv', value: candidates[0].id,
         options: candidates.map((i) => [i.id, `${i.title} (${labelFor(i.status)})`]),
       }),
-      h('p', { class: 'muted' }, 'Closed investigations are not listed. Attaching records an audit entry.'),
+      h('p', { class: 'muted' }, 'Closed cases are not listed. Attaching is recorded in the audit trail.'),
     ],
     onSubmit: (form) => ctx.api.attachEvent(form.elements.inv.value, eventId),
   });

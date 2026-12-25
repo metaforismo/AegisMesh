@@ -28,20 +28,20 @@ export const NAV = [
     { route: 'digest', label: 'Digest', href: '#/digest', icon: 'digest', keys: 'g b' },
   ] },
   { group: 'Visitors', icon: 'users', items: [
-    { route: 'sessions', label: 'Sessions', href: '#/sessions', also: ['attack_session'], icon: 'story', keys: 'g c' },
+    { route: 'sessions', label: 'Visits', href: '#/sessions', also: ['attack_session'], icon: 'story', keys: 'g c' },
     { route: 'sources', label: 'Sources', href: '#/sources', also: ['source'], icon: 'sources', keys: 'g s' },
     { route: 'campaigns', label: 'Campaigns', href: '#/campaigns', also: ['campaign'], icon: 'campaign', keys: 'g m' },
     { route: 'techniques', label: 'Techniques', href: '#/techniques', icon: 'matrix', keys: 'g t' },
   ] },
   { group: 'Cases', icon: 'investigations', items: [
-    { route: 'investigations', label: 'Investigations', href: '#/investigations', also: ['investigation'], icon: 'investigations', keys: 'g i' },
+    { route: 'investigations', label: 'Cases', href: '#/investigations', also: ['investigation'], icon: 'investigations', keys: 'g i' },
     { route: 'recommendations', label: 'Recommendations', href: '#/recommendations', icon: 'recommendations', keys: 'g r' },
     // Listed only when the server has the inbox.
     { route: 'inbox', label: 'Inbox', href: '#/inbox', icon: 'inbox', keys: 'g y', feature: 'notifications' },
   ] },
   { group: 'Decoys', icon: 'decoy', items: [
     { route: 'decoys', label: 'Decoys', href: '#/decoys', icon: 'decoy', keys: 'g d' },
-    { route: 'honeytokens', label: 'Honeytokens', href: '#/honeytokens', icon: 'key', keys: 'g k' },
+    { route: 'honeytokens', label: 'Planted bait', href: '#/honeytokens', icon: 'key', keys: 'g k' },
     { route: 'sensors', label: 'Sensors', href: '#/sensors', icon: 'sensors', keys: 'g n' },
     { route: 'rules', label: 'Rules', href: '#/rules', icon: 'rules', keys: 'g u' },
   ] },
@@ -245,7 +245,7 @@ function tenantControl(session, onSwitchTenant) {
   const menu = h('div', { class: 'menu', id: 'tenant-menu', popover: 'auto', tabindex: '-1', 'aria-labelledby': 'tenant-menu-title' },
     h('p', { class: 'menu__title', id: 'tenant-menu-title' }, 'Switch tenant'),
     h('ul', { class: 'menu__list' }, items),
-    h('p', { class: 'menu__note' }, 'This session acts in one tenant at a time. Switching reloads the current view and closes live streams. Isolation between tenants is logical: one process, one disk.'));
+    h('p', { class: 'menu__note' }, 'You act in one tenant at a time. Switching reloads the current view and closes live streams. Isolation between tenants is logical: one process, one disk.'));
   anchoredMenu(menu, button, { focusOnOpen: () => menu.querySelector('.menu__item[aria-current="true"]') });
   return [button, menu];
 }
@@ -266,7 +266,7 @@ function accountControl(session, meta, onLogout, me) {
   const rows = [
     ['Signed in with', authMethodLabel(p.auth_method || 'token', meta)],
     info.show ? ['Tenant', info.active] : null,
-    session?.expires_at ? ['Session expires', formatDateTime(session.expires_at)] : null,
+    session?.expires_at ? ['Signed in until', formatDateTime(session.expires_at)] : null,
   ].filter(Boolean);
   const menu = h('div', { class: 'menu', id: 'account-menu', popover: 'auto', tabindex: '-1', 'aria-labelledby': 'account-menu-title' },
     h('div', { class: 'menu__head' }, initial(),
@@ -276,7 +276,7 @@ function accountControl(session, meta, onLogout, me) {
     h('ul', { class: 'menu__list' },
       go('#/settings/profile', 'user', 'Your profile'),
       go('#/settings/preferences', 'settings', 'Preferences'),
-      go('#/settings/sessions', 'devices', 'Sessions'),
+      go('#/settings/sessions', 'devices', 'Your sign-ins'),
       go('#/settings/keys', 'key', 'API keys')),
     h('div', { class: 'menu__group' }, themeRow(), densityRow()),
     h('dl', { class: 'menu__kv' }, rows.map(([k, v]) => [h('dt', null, k), h('dd', null, v)])),

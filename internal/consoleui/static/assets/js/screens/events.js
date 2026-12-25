@@ -6,7 +6,7 @@
 import { h, mount } from '../lib/dom.js';
 import { href, normalizeEventFilters, matchesEventFilters, EVENT_FILTER_KEYS, isEventId } from '../lib/route.js';
 import { CLASSIFICATIONS, SENSOR_KINDS, SEVERITIES, classificationMeta, severityLabel } from '../lib/taxonomy.js';
-import { formatCount, localInputToRfc3339, rfc3339ToLocalInput } from '../lib/format.js';
+import { formatCount, formatMoment, localInputToRfc3339, rfc3339ToLocalInput } from '../lib/format.js';
 import { RingBuffer, createLiveStream } from '../lib/stream.js';
 import { createBatcher } from '../lib/batch.js';
 import { pageHead, selectField, inputField, empty, banner, pager, filterChip, anchorPopover, openDialog, toast } from '../ui/components.js';
@@ -30,7 +30,7 @@ const MAX_ROWS = 300;
 const PER_FRAME = 40;
 
 // The questions asked most, one press away.
-const QUICK = [['severity', 'high', 'High and above'], ['classification', 'canary_invocation', 'Canaries'], ['classification', 'correlation_signal', 'Linked by a rule']];
+const QUICK = [['severity', 'high', 'High and above'], ['classification', 'canary_invocation', 'Decoy tool calls'], ['classification', 'correlation_signal', 'Linked by a rule']];
 
 // Everything about the filters on one line: search, the full set behind one
 // button, what is active as chips, then saved views.
@@ -41,7 +41,7 @@ function filterLine(filters, sensors, onApply, { showOrigin = false, nodes = [],
       selectField({ label: 'Severity', name: 'severity', value: filters.severity || '', options: [['', 'Any, or no finding'], ...SEVERITIES.map((s) => [s, `${severityLabel(s)} or higher`])] }),
       selectField({ label: 'Class', name: 'classification', value: filters.classification || '', options: [['', 'Any'], ...CLASSIFICATIONS.map((c) => [c, classificationMeta(c).label])] }),
       selectField({ label: 'Decoy', name: 'sensor', value: filters.sensor || '', options: [['', 'Any'], ...sensors.map((s) => [s.id, `${s.id}, ${String(s.kind).toUpperCase()}`]), ...(filters.sensor && !sensors.some((s) => s.id === filters.sensor) ? [[filters.sensor, filters.sensor]] : [])] }),
-      selectField({ label: 'Surface', name: 'kind', value: filters.kind || '', options: [['', 'Any'], ...SENSOR_KINDS.map((k) => [k, k.toUpperCase()])] }),
+      selectField({ label: 'Protocol', name: 'kind', value: filters.kind || '', options: [['', 'Any'], ...SENSOR_KINDS.map((k) => [k, k.toUpperCase()])] }),
       inputField({ label: 'Source', name: 'source', value: filters.source || '', mono: true, placeholder: 'Exact', maxlength: 255 }),
       inputField({ label: 'Rule', name: 'rule', value: filters.rule || '', mono: true, placeholder: 'PI-001', maxlength: 64 }),
       inputField({ label: 'Since, UTC', name: 'since', type: 'datetime-local', value: rfc3339ToLocalInput(filters.since) }),
@@ -187,8 +187,8 @@ export default {
     const seededNote = h('span', { class: 'page-head__qual', hidden: true }, ' Every event listed is seeded demo data.');
     const paintTitle = () => {
       titleText.textContent = total
-        ? active.length ? `${plural(total, 'event')} ${total === 1 ? 'matches' : 'match'}` : `${plural(total, 'event')} stored`
-        : active.length ? 'No events match these filters' : 'No events stored yet';
+        ? active.length ? `${plural(total, 'event')} ${total === 1 ? 'matches' : 'match'}` : `${plural(total, 'event')} to read`
+        : active.length ? 'No events match these filters' : 'No events yet';
     };
     paintTitle();
 
@@ -220,7 +220,7 @@ export default {
       },
       gone: () => {
         const tenants = tenantInfo(ctx.session);
-        return tenants.show ? notFoundInTenant(tenants) : empty('This event is no longer in the index', 'Older evidence stays on disk; aegismesh inspect reads it.');
+        return tenants.show ? notFoundInTenant(tenants) : empty('This event can no longer be read here', 'Older evidence stays on disk; aegismesh inspect reads it.');
       },
     });
     split.refresh();
@@ -256,7 +256,7 @@ export default {
     const paintBody = () => {
       if (!log.size && !live) {
         mount(bodySlot, h('div', { class: 'area' }, active.length
-          ? empty('Nothing in the index matches all of them', '', h('a', { class: ['btn', 'btn--primary'], href: href('events') }, 'Clear all'), { art: true })
+          ? empty('Nothing matches all of them', '', h('a', { class: ['btn', 'btn--primary'], href: href('events') }, 'Clear all'), { art: true })
           : empty('Decoys have no legitimate users', 'An empty log is normal. Events appear here as decoys record them.', h('div', { class: 'btn-row' }, h('a', { class: ['btn', 'btn--primary'], href: href('events', { live: '1' }) }, 'Go live'), h('a', { class: 'btn', href: '#/guide?t=index' }, 'What the console can see')), { art: true })));
         return;
       }
@@ -370,7 +370,9 @@ export default {
     const history = node?.index?.history;
     const encrypted = node?.storage?.encrypted === true;
     const quals = [
-      history === 'truncated' ? 'Only the newest events are indexed.' : '',
+      // Why this is more than the events the Field counts.
+      active.length || !log.size ? '' : 'Lines with a triangle are signals the rules wrote, not something a visitor sent.',
+      history === 'truncated' ? (node?.index?.oldest ? `They start ${formatMoment(node.index.oldest)}; older ones are on disk.` : 'Only the newest events can be read here.') : '',
       history === 'unavailable' && !(accepting && !encrypted) ? 'Since process start only.' : '',
       accepting ? 'Includes forwarded copies.' : '',
     ].filter(Boolean).join(' ');
@@ -381,7 +383,7 @@ export default {
         lead: log.size || live ? ['Newest first. Yellow labels are words a visitor sent.', quals ? h('span', { class: 'page-head__qual' }, ` ${quals}`) : null, seededNote] : quals || null,
         about: [
           ['What an event is', ['One thing a decoy recorded: an observation, not an incident. ', h('a', { href: '#/guide?t=classification' }, 'The three kinds')]],
-          ['What the log holds', ['The console’s bounded in-memory index, newest events first. Older evidence stays on disk: ', h('code', null, 'aegismesh inspect'), ' reads it.']],
+          ['What the log holds', ['The console’s copy in memory, newest events first. Older evidence stays on disk: ', h('code', null, 'aegismesh inspect'), ' reads it.']],
           history === 'unavailable' && encrypted ? ['Evidence is encrypted at rest', 'The runtime holds no key to read it back, so events stored before this start cannot be shown.'] : null,
           ['Following live', 'New events wait while the pointer or the keyboard is on the log, while you are scrolled down, and while the tab is hidden, so a line never moves while you read it. Filters are applied again in the browser.'],
           accepting ? ['Forwarded evidence', 'This hub also lists events its enrolled nodes forwarded. Forwarding is experimental and best effort: losses are counted per node on the Fleet page, history starts at the hub’s last restart, and each node’s own store remains the authoritative record.'] : null,

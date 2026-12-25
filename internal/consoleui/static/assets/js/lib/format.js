@@ -60,6 +60,15 @@ export function formatClock(value) {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// "Dec 23 11:38 UTC": a moment inside a sentence, to the minute, with the
+// year only when it is not this year's.
+export function formatMoment(value, now = Date.now()) {
+  const d = parseTime(value);
+  if (!d) return '—';
+  const f = fields(d);
+  return `${MONTHS[f.mo]} ${f.da}${fields(new Date(now)).y === f.y ? '' : `, ${f.y}`} ${pad(f.h)}:${pad(f.mi)} ${zoneLabel(d)}`;
+}
+
 // Axis label for a bucket start, chosen by window length.
 export function formatBucketLabel(value, window) {
   const d = parseTime(value);

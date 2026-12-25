@@ -15,7 +15,7 @@ const make = async (screen, c) => { const root = doc.createElement('div'); const
 test('events: the server’s total in the title, one line per event under its day, the first beside the list', async () => {
   const list = [event(1, { summary: EVIL, severity: 'high', source: EVIL }), event(2), event(60 * 24 * 3)];
   const { root, res } = await make(events, ctx(api(list, { events: async () => ({ events: list, total_matched: 1805, next_cursor: 'c' }) }), { path: 'events' }));
-  assert.equal(h1(root), '1,805 events stored');
+  assert.equal(h1(root), '1,805 events to read');
   assert.equal(all(root, has('lrow')).length, 3);
   assert.ok(all(root, has('log__day')).length >= 2, 'days are named');
   assertEvidence(root);
@@ -58,7 +58,7 @@ test('events: filters are chips on one line; empty says which kind of empty it i
   assert.match(root.textContent, /Not a valid filter: since/);
   res.cleanup();
   const first = await make(events, ctx(api([], none)));
-  assert.equal(h1(first.root), 'No events stored yet');
+  assert.equal(h1(first.root), 'No events yet');
   assert.ok(hrefs(first.root).includes('#/events?live=1'));
   first.res.cleanup();
 });
@@ -78,7 +78,7 @@ test('events: live lines wait while anything would move under the reader, and ar
   await send(102);
   assert.equal(all(root, has('lrow')).length, 2, 'the pointer is on the log: it waits');
   assert.match(one(root, has('livebar')).textContent, /Show 1 new/, 'the same event twice counts once');
-  assert.match(h1(root), /^3 events stored/, 'the total includes what waits');
+  assert.match(h1(root), /^3 events to read/, 'the total includes what waits');
   log.dispatch('pointerleave', {});
   assert.equal(all(root, has('lrow')).length, 3);
   assert.equal(all(root, has('lrow'))[0].getAttribute('data-id').includes(sid(102)), true, 'newest first');
@@ -103,12 +103,12 @@ test('event: who did what as the title, the words as received, and its place in 
   const s = event(7, { source: EVIL, summary: EVIL, classification: 'canary_invocation', severity: 'critical', rule_ids: ['PI-001'] });
   const timeline = [1, 7, 9].map((n, i) => ({ event_id: sid(n), node_id: 'local', time: iso(NOW + i * 1000), gap_ms: i ? 1000 : null, sensor: 'web', kind: 'http', classification: 'interaction', rule_ids: [], summary: 'x' }));
   const { root } = await make(eventScreen, ctx({ event: async () => detail(s, { session_id: sid(50), findings: [{ rule_id: 'PI-001', severity: 'critical', confidence: 'high', reason: 'Static text' }] }), attackSession: async () => ({ ...visit(50), timeline, event_count: 3, phases: [] }) }, { params: { id: s.id } }));
-  assert.match(h1(root), / touched a canary on web$/);
+  assert.match(h1(root), / called a tool on web$/);
   assertEvidence(root);
   assert.match(one(root, has('here__where')).textContent, /^Step 2 of 3, in a visit of 60 min\.$/);
   assert.match(root.textContent, /Static text/);
   assert.ok(hrefs(root).includes('#/events?rule=PI-001'));
-  assert.ok(all(root, tag('button')).some((b) => b.textContent === 'Add to investigation'));
+  assert.ok(all(root, tag('button')).some((b) => b.textContent === 'Add to a case'));
 });
 
 test('event: without a visit, a rule or the permission it says less, never something false', async () => {

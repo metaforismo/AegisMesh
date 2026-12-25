@@ -72,6 +72,11 @@ function ctx(hash, { me = ADA, api = {} } = {}) {
       updateSetting: wrap('updateSetting', api.updateSetting ?? ((key, body) => ({ ...SETTINGS().sections[0].items[0], effective: String(body.value), value: '4h', overridden: true }))),
       revertSetting: wrap('revertSetting', api.revertSetting ?? null),
       updateRole: wrap('updateRole', api.updateRole ?? {}),
+      role: wrap('role', api.role ?? ((id) => ROLES.items.find((r) => r.id === id))),
+      deleteRole: wrap('deleteRole', api.deleteRole ?? {}),
+      mySessions: wrap('mySessions', api.mySessions ?? { items: [] }),
+      revokeMySession: wrap('revokeMySession', api.revokeMySession ?? {}),
+      ...(api.postureNow ? { postureNow: wrap('postureNow', api.postureNow) } : {}),
       posture: wrap('posture', api.posture),
       acceptPosture: wrap('acceptPosture', api.acceptPosture ?? {}),
       unacceptPosture: wrap('unacceptPosture', api.unacceptPosture ?? {}),
@@ -130,7 +135,7 @@ test('custom role editor: live summary, diff before saving, dependency warning w
   const c = ctx('#/settings/roles/role_7c1e5a90b3d4');
   const root = await render(c);
   const boxes = all(root, (n) => n.tagName === 'input' && n.getAttribute('type') === 'checkbox');
-  assert.equal(boxes.length, 18);
+  assert.equal(boxes.length, 19);
   const box = (id) => boxes.find((b) => b.getAttribute('value') === id);
   assert.equal(box('investigations.write').checked, true);
   assert.match(root.textContent, /3 permissions/);
@@ -295,4 +300,72 @@ test('posture: the accept dialog needs a reason and sends an end date at most 18
   assert.equal(sent[2].reason, 'Compensating control: behind the VPN.');
   const days = (Date.parse(sent[2].until) - Date.now()) / 86400e3;
   assert.ok(days > 89 && days < 91, `the 90-day preset: ${sent[2].until}`);
+});
+
+// ---- Decided on what is true at the click, not when the page was drawn ----------------
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+// Dialogs that open are kept, so a test can read the question.
+async function withDialogs(run) {
+  const dialogs = [];
+  const was = document.body.appendChild;
+  document.body.appendChild = function appendChild(n) { if (n.tagName === 'dialog') { n.showModal = () => {}; n.close = () => n.dispatch('close'); dialogs.push(n); } return was.call(this, n); };
+  try { await run(dialogs); } finally { document.body.appendChild = was; }
+}
+
+test('role edit: a change someone else saved meanwhile is not undone without a word', async () => {
+  const role = ROLES.items[2];
+  const save = async (now) => {
+    const c = ctx('#/settings/roles/role_7c1e5a90b3d4', { api: { role: now } });
+    const root = await render(c);
+    const box = all(root, (n) => n.tagName === 'input' && n.getAttribute('value') === 'analysis.read')[0];
+    box.checked = true;
+    box.dispatch('change', {});
+    await submit(all(root, (n) => n.tagName === 'form')[0]);
+    await tick();
+    return { c, root };
+  };
+  await withDialogs(async (dialogs) => {
+    const { root, c } = await save({ ...role, permissions: [...role.permissions, 'audit.read'] });
+    assert.match(root.textContent, /Someone changed this role while you were editing it, so nothing was saved/);
+    assert.equal(dialogs.length, 0);
+    assert.ok(!c.calls.some(([n]) => n === 'updateRole'));
+    const gone = await save(new ApiError(503, 'unavailable', 'down'));
+    assert.match(gone.root.textContent, /could not be read as it is now, so nothing was saved/);
+    assert.equal(dialogs.length, 0);
+    // Unchanged: the question comes, and counts who holds the role now.
+    await save({ ...role, assigned: { managed: 4, config: 0, oidc: 0 } });
+    assert.equal(dialogs.length, 1);
+    assert.match(dialogs[0].textContent, /affects 4 accounts/);
+  });
+});
+
+test('sign out all other sessions: one that began after the page was drawn is included', async () => {
+  const ses = (n, o = {}) => ({ handle: `ses_${String(n).padStart(16, '0')}`, client: 'Firefox', remote: '192.0.2.1', current: false, created_at: '2026-11-24T10:00:00Z', ...o });
+  let items = [ses(1, { current: true }), ses(2)];
+  await withDialogs(async (dialogs) => {
+    const c = ctx('#/settings/sessions', { api: { mySessions: () => ({ items }) } });
+    const root = await render(c);
+    items = [...items, ses(3)];
+    click(byText(root, 'button', /Sign out all other sessions/)[0]);
+    await tick();
+    assert.match(dialogs[0].textContent, /2 other sessions are signed out/);
+    await submit(all(dialogs[0], (n) => n.tagName === 'form')[0]);
+    await tick();
+    assert.deepEqual(c.calls.filter(([n]) => n === 'revokeMySession').map((x) => x[1]), [ses(2).handle, ses(3).handle]);
+  });
+});
+
+test('accepting a risk: what the check found has changed, so it is read again first', async () => {
+  const check = { id: 'POS-006', area: 'access', status: 'attention', title: 'One admin', detail: '1 admin', recommendation: '', doc: '', accepted: null, acceptable: true };
+  const body = (o = {}) => ({ checks: [{ ...check, ...o }], summary: {} });
+  await withDialogs(async (dialogs) => {
+    for (const [now, opens] of [[body(), 1], [body({ detail: '1 admin, and tokens never expire' }), 0], [body({ status: 'ok' }), 0], [new ApiError(503, 'unavailable', ''), 0]]) {
+      const before = dialogs.length;
+      const root = await render(ctx('#/posture', { api: { posture: body(), postureNow: now } }), posture);
+      click(byText(root, 'button', /^Accept/)[0]);
+      await tick();
+      assert.equal(dialogs.length - before, opens, JSON.stringify(now).slice(0, 80));
+    }
+  });
 });

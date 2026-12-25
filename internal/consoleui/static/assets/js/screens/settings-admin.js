@@ -286,6 +286,12 @@ async function accountDetail(v) {
       const disabling = a.status === 'active';
       statusAction = h('button', { class: ['btn', disabling ? 'btn--danger' : ''], type: 'button' }, disabling ? 'Disable account' : 'Enable account');
       statusAction.addEventListener('click', async () => {
+        // The question names who is affected, so it asks about the account as
+        // it is now.
+        const r = await attempt(v, () => ctx.api.account(accountId, { signal: ctx.signal }));
+        if (r.error) { toast('error', `The account could not be read as it is now, so nothing was changed. ${describeError(r.error).detail}`); return; }
+        const a = r.value;
+        if ((a.status === 'active') !== disabling) { toast('error', `Someone ${disabling ? 'disabled' : 'enabled'} this account in the meantime.`); paint(a); return; }
         const ok = await confirmAction({
           title: disabling ? `Disable ${a.name}?` : `Enable ${a.name}?`,
           consequence: disabling

@@ -1,8 +1,12 @@
 // Digest: one page to read, forward or print. The title is the day in one
 // line; the sheet under it says what visitors did, how the numbers compare
 // with the window before, which rules fired, and what is still open. When the
-// window before is no longer held in full, nothing is compared and the page
-// says so. Computed when it opens: nothing is scheduled, stored or sent.
+// window before can no longer be read in full, nothing is compared and the
+// page says so. Computed when it opens: nothing is scheduled, stored or sent.
+//
+// The groups are the server's (`visit_groups`), the same it gives the Field,
+// so the two always agree. A role that may not read evidence gets the counts
+// without the example visits, and then nothing here links to one.
 
 import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
@@ -10,8 +14,12 @@ import { formatCount, formatDateTime } from '../lib/format.js';
 import { normalizeDigestWindow, digestFigures, groupTechniques, digestLimits, digestMarkdown, digestCoverage } from '../lib/catalogs.js';
 import { capitalize } from '../lib/taxonomy.js';
 import { plural } from '../lib/insight.js';
-import { compareWords, lookGroups, visitBrief } from '../lib/visit.js';
-import { pageHead, segmented, sevChip, empty, evidence, toast, SIGNAL_NO_SEVERITY } from '../ui/components.js';
+import { compareWords, readGroups, visitBrief, visitorEvents, previousVisitorEvents } from '../lib/visit.js';
+import { coveredWhen, coverageNote } from '../lib/coverage.js';
+import { digestSummary } from '../lib/summary.js';
+import { pageHead, segmented, sevChip, empty, sourceName, toast, SIGNAL_NO_SEVERITY } from '../ui/components.js';
+import { downloadMenu } from '../ui/download-menu.js';
+import { openSummary } from '../ui/summary.js';
 import { trackGlyph, carryGlyph } from '../ui/track.js';
 import { icon } from '../ui/icons.js';
 import { organizationText } from '../ui/shell.js';
@@ -27,17 +35,18 @@ const section = (id, title, ...body) => h('section', { class: ['digest__section'
 
 // The title: the count, and how it compares only where it can be compared.
 export function digestTitle(d, w) {
-  const cur = d?.totals?.events;
-  const { comparable, partial } = digestCoverage(d);
+  const cur = visitorEvents(d);
+  const { comparable, partial, coverage } = digestCoverage(d);
   if (!isCount(cur)) return 'Event count not reported';
   if (cur === 0) return `No events ${WHEN[w]}`;
-  const words = comparable ? compareWords(cur, d?.previous_totals?.events, BEFORE[w]) : '';
-  return `${partial ? 'At least ' : ''}${plural(cur, 'event')} ${WHEN[w]}${words ? `, ${words}` : ''}`;
+  const words = comparable ? compareWords(cur, previousVisitorEvents(d), BEFORE[w]) : '';
+  return `${partial && !coverage ? 'At least ' : ''}${plural(cur, 'event')} ${coveredWhen(coverage, WHEN[w])}${words ? `, ${words}` : ''}`;
 }
 
 // This window and the one before as two bars on one scale per row.
 function compareTable(d, w, comparable) {
-  const head = comparable ? ['', w === '7d' ? 'Last 7 days' : 'Last 24 hours', w === '7d' ? 'Week before' : 'Day before'] : ['', w === '7d' ? 'Last 7 days' : 'Last 24 hours'];
+  const now = coveredWhen(digestCoverage(d).coverage, w === '7d' ? 'Last 7 days' : 'Last 24 hours').replace(/^./, (x) => x.toUpperCase());
+  const head = comparable ? ['', now, w === '7d' ? 'Week before' : 'Day before'] : ['', now];
   return h('table', { class: 'dcompare' },
     h('caption', { class: 'visually-hidden' }, comparable ? 'Totals in this window and the one before' : 'Totals in this window'),
     h('thead', null, h('tr', null, head.map((t, i) => (i ? h('th', { scope: 'col', class: 'num' }, t) : h('td', null))))),
@@ -57,23 +66,26 @@ const row = (n, text, to, note) => {
 };
 
 // What to pass on: planted things that came back first, then who came.
-function notable(d, w, comparable) {
+function notable(d, w, comparable, linked) {
   const rows = [];
-  const add = (n, one, many, to, note) => { if (isCount(n) && n > 0) rows.push(row(n, n === 1 ? one : many, to, note)); };
+  const add = (n, one, many, to, note) => { if (isCount(n) && n > 0) rows.push(row(n, n === 1 ? one : many, linked ? to : null, note)); };
   add(d.honeytoken_hits, 'event sent a planted credential back', 'events sent a planted credential back', href('honeytokens', { window: w }));
-  add(d.agent_canary_hits, 'event followed an instruction planted in a decoy', 'events followed an instruction planted in a decoy', href('honeytokens', { window: w }));
-  add(d.sessions_consistent_with_automation, 'session reads as automated', 'sessions read as automated', href('sessions', { window: w }), 'a reading, not a verdict');
-  if (comparable) add(d.new_sources, `source not seen ${BEFORE[w]}`, `sources not seen ${BEFORE[w]}`, href('sources', { window: w }), isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
+  add(d.agent_canary_hits, 'event followed a planted instruction', 'events followed a planted instruction', href('honeytokens', { window: w }));
+  add(d.sessions_consistent_with_automation, 'visit reads as automated', 'visits read as automated', href('sessions', { window: w }), 'a reading, not a verdict');
+  if (comparable) add(d.new_sources, `visitor not seen ${BEFORE[w]}`, `visitors not seen ${BEFORE[w]}`, href('sources', { window: w }), isCount(d.returning_sources) && d.returning_sources > 0 ? `${formatCount(d.returning_sources)} came back` : '');
   return rows.length ? h('ul', { class: 'changes' }, rows) : h('p', { class: 'quiet' }, 'No planted credential or instruction came back, and nothing read as automated.');
 }
 
-function groupSection(groups, read, matched) {
+function groupSection(g, w) {
+  const groups = (g?.groups || []).filter((x) => x.adds);
   if (!groups.length) return null;
   return section('visitors', 'What visitors did',
-    h('ul', { class: 'dgroups' }, groups.map((g) => h('li', { class: 'dgroup' },
-      h('p', { class: 'dgroup__text' }, g.text, '.'),
-      h('ul', { class: 'dgroup__visits' }, g.visits.map((s) => h('li', { 'data-visit-row': '' }, h('a', { class: 'dgroup__visit', href: href('sessions', s.id) }, trackGlyph(s), h('span', null, evidence(s.source, { max: 28 }), h('span', { class: 'note' }, visitBrief(s)))))))))),
-    read < matched ? h('p', { class: 'note' }, `Counted in the newest ${formatCount(read)} of ${formatCount(matched)} visits.`) : null);
+    h('ul', { class: 'dgroups' }, groups.map((x) => h('li', { class: 'dgroup' },
+      h('h3', { class: 'dgroup__text' }, g.withheld ? x.text : h('a', { href: href('sessions', { window: w, group: x.code }) }, x.text)),
+      x.examples.length ? h('ul', { class: 'dgroup__visits' }, x.examples.slice(0, 2).map((s) => h('li', { 'data-visit-row': '' }, h('a', { class: 'dgroup__visit', href: href('sessions', s.id) }, trackGlyph(s), h('span', null, sourceName(s.source, { max: 28 }), h('span', { class: 'note' }, visitBrief(s))))))) : null))),
+    h('p', { class: 'note' }, [
+      groups.length > 1 ? 'Someone who did two of these counts in both.' : '',
+      g.withheld ? 'Your role shows the counts, not the visits behind them.' : ''].filter(Boolean).join(' ')));
 }
 
 function showMarkdown(md) {
@@ -97,10 +109,7 @@ export default {
   title: 'Digest',
   async render(root, ctx) {
     const w = normalizeDigestWindow(ctx.route.query.window);
-    const [d, vis] = await Promise.all([
-      ctx.api.digest(w, { signal: ctx.signal }),
-      ctx.api.sessions ? ctx.api.sessions(w, '', '', 200, { signal: ctx.signal }).catch(() => null) : null,
-    ]);
+    const d = await ctx.api.digest(w, { signal: ctx.signal });
     const asOf = formatDateTime(d?.as_of);
     // Whose page this is: the server's digest field (newer servers), else
     // the name from /meta. Plain text, as in the top bar.
@@ -110,10 +119,9 @@ export default {
     const cover = digestCoverage(d);
     const rules = Array.isArray(d?.top_rules) ? d.top_rules.filter((r) => typeof r?.rule_id === 'string' && r.rule_id).slice(0, 6) : [];
     const techs = cover.comparable ? groupTechniques(d?.new_techniques) : [];
-    const quiet = d?.totals?.events === 0;
-    const sessions = Array.isArray(vis?.sessions) ? vis.sessions : [];
-    const titles = Object.fromEntries((d?.top_rules || []).filter((r) => typeof r?.rule_id === 'string').map((r) => [r.rule_id, r]));
-    const groups = lookGroups(sessions, { titles, groups: 4, first: 2, rest: 2 });
+    const quiet = visitorEvents(d) === 0;
+    const groups = readGroups(d?.visit_groups);
+    const reads = ctx.can?.('evidence.read') ?? true;
     const max = Math.max(1, ...rules.map((r) => Number(r.events) || 0));
 
     // The copy icon morphs into a check (the same confirmation as every copy
@@ -136,7 +144,11 @@ export default {
         showMarkdown(md);
       }
     });
-    const printBtn = h('button', { class: ['btn', 'btn--primary'], type: 'button' }, 'Print');
+    const printBtn = h('button', { class: 'btn', type: 'button' }, 'Print');
+    // The short one, for a message. Open cases are named when they can be read.
+    const casesP = ctx.can?.('investigations.read') && ctx.api.investigations ? Promise.resolve(ctx.api.investigations('', { signal: ctx.signal })).then((r) => r?.investigations || [], () => []) : Promise.resolve([]);
+    const sumBtn = h('button', { class: ['btn', 'btn--primary'], type: 'button' }, 'Short summary');
+    sumBtn.addEventListener('click', async () => { const cases = await casesP; openSummary({ compose: (conclusion) => digestSummary(d, { conclusion, cases }) }); });
     printBtn.addEventListener('click', () => globalThis.print?.());
 
     const oi = d?.open_investigations;
@@ -145,8 +157,8 @@ export default {
     mount(root,
       pageHead({
         title: digestTitle(d, w),
-        lead: [org ? `${org}, as of ${asOf}.` : `As of ${asOf}.`, cover.comparable || quiet ? null : h('span', { class: 'page-head__qual' }, ` ${cover.why}`)],
-        actions: [copyBtn, printBtn],
+        lead: [org ? `${org}, as of ${asOf}.` : `As of ${asOf}.`, h('span', { class: 'page-head__qual' }, [coverageNote(cover.coverage), cover.comparable || quiet ? '' : cover.why].filter(Boolean).map((t) => ` ${t}`).join(''))],
+        actions: [sumBtn, reads ? downloadMenu(ctx, { label: 'Get the addresses', scope: { window: w }, covers: `everyone who came ${WHEN[w]}`, wide: true }) : null, copyBtn, printBtn],
         about: [
           ['What this is', 'What the decoys recorded in the window. Events are observations, not incidents. More of them is not worse, and fewer is not better.'],
           ['What “not seen” means', 'Absent from the window just before this one, not never seen. A technique is listed when a rule related to it fired; that is not proof it was used.'],
@@ -157,16 +169,16 @@ export default {
       h('article', { class: 'digest' },
         quiet ? empty('The decoys were left alone', 'Decoys have no legitimate users, so a quiet digest is normal.', null, { art: 'digest' }) : [
           h('div', { class: 'digest__row' },
-            section('notable', 'Worth passing on', notable(d || {}, w, cover.comparable)),
+            section('notable', 'Worth passing on', notable(d || {}, w, cover.comparable, reads)),
             section('compare', cover.comparable ? `Compared with ${BEFORE[w]}` : 'In numbers', compareTable(d, w, cover.comparable))),
-          groupSection(groups, sessions.length, Number(vis?.total_matched) || sessions.length),
+          groupSection(groups, w),
           h('div', { class: 'digest__row' },
             section('rules', 'Rules that fired most', rules.length
               ? h('ol', { class: 'digest__rules' }, rules.map((r) => {
                 const fill = h('span', { class: 'bar-list__fill' });
                 fill.style.transform = `scaleX(${((Number(r.events) || 0) / max).toFixed(4)})`;
                 return h('li', { class: 'digest__rule' },
-                  h('a', { class: 'digest__rulelink', href: href('events', { rule: r.rule_id, since }) }, h('span', { class: 'digest__ruletitle' }, typeof r.title === 'string' && r.title ? capitalize(r.title) : 'Untitled rule'), h('code', null, r.rule_id)),
+                  h(reads ? 'a' : 'span', { class: 'digest__rulelink', href: reads ? href('events', { rule: r.rule_id, since }) : null }, h('span', { class: 'digest__ruletitle' }, typeof r.title === 'string' && r.title ? capitalize(r.title) : 'Untitled rule'), h('code', null, r.rule_id)),
                   h('strong', { class: 'num' }, formatCount(r.events)),
                   h('span', { class: 'bar-list__track', 'aria-hidden': 'true' }, fill),
                   h('span', { class: 'digest__sev' }, sevChip(r.severity, SIGNAL_NO_SEVERITY)));
@@ -178,7 +190,7 @@ export default {
               h('p', { class: 'note' }, 'Related rules fired; not proof of use.')]
               : h('p', { class: 'quiet' }, 'None.')) : null)],
         section('open', 'Still open', h('ul', { class: ['changes', 'changes--row'] },
-          row(oi === null ? null : oi, oi === null ? 'open investigations: not available' : oi === 1 ? 'open investigation' : 'open investigations', href('investigations', { status: 'open' })),
+          row(oi === null ? null : oi, oi === null ? 'open cases: not available' : oi === 1 ? 'open case' : 'open cases', href('investigations', { status: 'open' })),
           row(d?.dry_run_recommendations, `${d?.dry_run_recommendations === 1 ? 'recommendation' : 'recommendations'} to review`, href('recommendations'), 'proposed, not executed'))),
         // The panel does not print, so paper carries its limits itself.
         h('section', { class: 'digest__paper', 'aria-hidden': 'true' }, h('dl', null, limits.map((l) => [h('dt', null, l.label), h('dd', null, l.text)])))));

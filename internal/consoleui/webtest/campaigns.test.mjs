@@ -25,7 +25,7 @@ test('campaigns: the title is the server’s count, never the number of rows it 
   assert.equal(all(root, has('crow')).length, 2);
   assert.equal(all(root, has('rglyph')).length, 2, 'each drawn from its own steps');
   assertEvidence(root);
-  assert.match(root.textContent, /Compared|4,096 visits from the newest indexed events/);
+  assert.match(root.textContent, /Compared|4,096 visits from the newest events/);
   assert.equal(P.campaignsAnswer({ items }).title, '2 campaigns, 1 first seen in the last day', 'an older server has no total');
   assert.equal(P.campaignsAnswer({ items: [item()], total_campaigns: 1 }).title, '1 campaign, first seen in the last day');
 });
@@ -54,7 +54,7 @@ test('campaign: the route on its surfaces, one row per visit, a gap where a step
   assert.match(root.textContent, /not proof of a shared operator/);
   assert.match(root.textContent, /does not prove a shared operator/, 'the server’s caveat, in the panel');
   assert.equal(all(root, has('score__lane')).length, 3, 'the same as a table');
-  assert.ok(all(root, tag('button')).some((b) => b.textContent === 'Open an investigation'));
+  assert.ok(all(root, tag('button')).some((b) => b.textContent === 'Open a case'));
   assert.ok(hrefs(root).includes(`#/sessions/${sessions[0].id}`));
   const time = all(root, (n) => n.tagName === 'button' && n.textContent === 'By time')[0];
   time.dispatch('click');
@@ -86,5 +86,6 @@ test('playbook: lanes in one order, columns even, pace on a log scale, readings 
   assert.equal(P.readingsText({ possibly_ai_agent: 1, inconclusive: 4 }), '1 reads as a possible AI agent and 4 without a clear reading');
   assert.equal(P.readingsText({ inconclusive: 4 }), 'No clear reading');
   assert.equal(P.readingsText({}), '');
-  assert.equal(sharedSteps({ fingerprint_steps: 8 }, c), 8);
+  assert.equal(sharedSteps({ fingerprint_steps: 8 }, c), 2, 'what the server counted for every visit');
+  assert.equal(sharedSteps({ fingerprint_steps: 8 }, { ...c, steps: c.steps.map((s) => ({ ...s, sessions: null })) }), 8, 'without counts, what it compared');
 });

@@ -8,6 +8,21 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Added
 
+- Console: filter visits by severity, reading or what they did, sort sources by
+  severity, events, last seen or decoy tool calls, and reach all of them. Every
+  group under "Worth a look" opens its full list.
+- Console: address and SIEM files from a campaign, a source, a case or the
+  window, saying what the file covers and leaves out.
+- Console: a short summary of a case or a digest to hand to someone else, with
+  the operator's own conclusion first.
+- Console: a visit shows the visitor's other visits and the open cases that hold
+  it. A case shows which events are kept, only in memory, gone or altered, and
+  can be archived, restored and deleted for good.
+- Console: "Was anything real reached?" on the Field and in the Guide: AegisMesh
+  cannot tell, and where to look. "This machine" and "Private network" beside
+  such addresses.
+- Dev mock: contract round 11 (`mock-truth.mjs`), `--round11 off`,
+  `--readable short`.
 - `GET /api/v1/visit-groups`: the window's visits grouped by what they did, with
   visitors, visits and examples, computed on the server over the whole analysis
   sample. The digest carries the same numbers.
@@ -189,6 +204,13 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Changed
 
+- Console: visits, cases, planted bait, decoy tool calls and protocols instead of
+  sessions, investigations, honeytokens, canary invocations and surfaces.
+  Addresses, permissions and API names are unchanged. "Session" now only means a
+  signed-in browser. Sources are listed by severity first.
+- Console: event counts are what visitors did; signals the rules wrote are
+  counted apart. A figure that covers less than its window says from when.
+- Landing page: thirteen signals, the readings as they are now, new captures.
 - Each investigation is stored in its own file, so a note no longer rewrites
   every case (180 ms → 8 ms with 1,000 cases on the test machine). Limits are now
   1,000 active and 2,000 archived cases.
@@ -244,6 +266,15 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Fixed
 
+- Console: the Field, the digest and the planted-bait page gave different numbers
+  for the same visits, and the Field changed after navigating. The grouping is
+  now the server's.
+- Console: detaching an event from a case skipped the confirmation if its copy
+  was stored after the page opened, so an administrator could destroy the only
+  copy with one click. Deleting a case, saving a role, accepting a risk and
+  "sign out all other sessions" now also read the current state first.
+- Console: "Changes since you were here" is kept per account, so two people
+  sharing a browser no longer share it.
 - Credential-stuffing visits no longer read as a person, one visit no longer
   shows two median gaps, and a steady pace is not claimed where it was not
   measured (ADR-0030).
