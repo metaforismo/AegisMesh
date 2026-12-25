@@ -49,7 +49,7 @@ export const visitSummary = (s) => ({
   actor: s.actor ? { assessment: s.actor.assessment, summary: s.actor.summary, basis: s.actor.basis } : null,
 });
 
-export function visitGroups({ window, asOf, sessions, rules, cover, bounds, withhold = false }) {
+export function visitGroups({ window, asOf, sessions, rules, cover, bounds, withhold = false, seen = null }) {
   const counted = new Set();
   const shown = new Set();
   const grouped = new Set();
@@ -65,14 +65,14 @@ export function visitGroups({ window, asOf, sessions, rules, cover, bounds, with
     examples.forEach((s) => shown.add(s.source));
     sources.forEach((x) => counted.add(x));
     const last = mine.reduce((m, s) => (m === '' || ms(s.last_seen) > ms(m) ? s.last_seen : m), '');
-    groups.push({ code, label, rule_id: rule, visitors: sources.size, visits: mine.length, new_visitors: fresh, last_seen: withhold ? '' : last, examples: withhold ? [] : examples.map(visitSummary) });
+    groups.push({ code, label, rule_id: rule, visitors: sources.size, visits: mine.length, new_visitors: fresh, last_seen: withhold ? '' : last, examples: withhold ? [] : examples.map((s) => ({ ...visitSummary(s), ...(seen ? { seen: seen.of(s.source) } : {}) })), ...(seen ? { seen: seen.split(sources) } : {}) });
   }
   const none = sessions.filter((s) => !grouped.has(s.id));
   return {
     window, as_of: asOf, visitors: new Set(sessions.map((s) => s.source)).size, visits: sessions.length, groups,
     ungrouped: { visitors: new Set(none.map((s) => s.source)).size, visits: none.length }, examples_withheld: withhold,
     note: `Counts are distinct source keys and visits in the retained analysis sample; a visitor can be in several groups. Observations, not incidents or identities.${withhold ? ' Example visits are left out: this role does not grant evidence.read.' : ''}`,
-    window_coverage: cover, bounds,
+    window_coverage: cover, bounds, ...(seen ? { seen: seen.split(new Set(sessions.map((s) => s.source))) } : {}),
   };
 }
 
@@ -96,10 +96,10 @@ export const SOURCE_SORTS = {
   last_seen: (a, b) => ms(b.last_seen) - ms(a.last_seen),
   canary_touches: (a, b) => b.canary_invocations - a.canary_invocations,
 };
-export function sourcePage(list, { sort, window, offset, limit, asOf, cover }) {
+export function sourcePage(list, { sort, window, offset, limit, asOf, cover, seen = '' }) {
   const all = [...list].sort((a, b) => SOURCE_SORTS[sort](a, b) || (a.source < b.source ? -1 : 1));
   const by = Object.fromEntries([...SEV, 'none'].map((k) => [k, all.filter((s) => (s.max_severity || 'none') === k).length]));
-  const next = offset + limit < all.length ? Buffer.from(JSON.stringify({ s: 'sources', w: window, by: sort, o: offset + limit, t: asOf })).toString('base64url') : '';
+  const next = offset + limit < all.length ? Buffer.from(JSON.stringify({ s: 'sources', w: window, by: sort, ...(seen ? { seen } : {}), o: offset + limit, t: asOf })).toString('base64url') : '';
   return { as_of: asOf, by_severity: by, next_cursor: next, sort, total: all.length, window, sources: all.slice(offset, offset + limit), window_coverage: cover };
 }
 

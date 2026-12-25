@@ -16,14 +16,14 @@ async function login(token) {
 const get = (cookie, path) => fetch(`${BASE}/api/v1${path}`, { headers: { cookie } });
 
 // Round 4 adds campaign_id and actor (contract r4); see mockinsight.test.mjs.
-const SESSION_KEYS = ['campaign_id', 'actor', 'id', 'source', 'first_seen', 'last_seen', 'duration_ms', 'event_count', 'sensors', 'sensor_kinds', 'sensors_truncated', 'classification_counts', 'rule_ids', 'max_severity', 'frameworks', 'cadence', 'automation'].sort();
+const SESSION_KEYS = ['campaign_id', 'actor', 'id', 'source', 'first_seen', 'last_seen', 'duration_ms', 'event_count', 'sensors', 'sensor_kinds', 'sensors_truncated', 'classification_counts', 'rule_ids', 'max_severity', 'frameworks', 'cadence', 'automation', 'visitor'].sort();
 
 test('sessions: documented shape, bounds and the scripted stories', async () => {
   const c = await login('dev-viewer');
   const res = await get(c, '/sessions?window=24h&limit=200');
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.deepEqual(Object.keys(body).sort(), ['as_of', 'bounds', 'next_cursor', 'sessions', 'total_matched', 'window', 'window_coverage']);
+  assert.deepEqual(Object.keys(body).sort(), ['as_of', 'bounds', 'next_cursor', 'sessions', 'total_matched', 'visitor_memory', 'window', 'window_coverage']);
   assert.deepEqual(Object.keys(body.bounds).sort(), ['index', 'scan_limit', 'scan_truncated', 'scanned_events']);
   assert.equal(body.bounds.scan_limit, 8192);
   for (const s of body.sessions) {

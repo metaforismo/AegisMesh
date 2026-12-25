@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { createFleet } from './mock-fleet.mjs';
 import { worstCase } from './mock-worst.mjs';
 import { snapshot, sessionsOf, publicSession, sessionDetail, coverageOf, indicatorsOf, renderIndicators, renderReport, RULE_FRAMEWORKS, INTERPRETATION } from './mock-analysis.mjs';
+import { MEMORY_STATES, REMEMBERED_WINDOWS, REMEMBERED_SORTS, remember, publicMemory, withVisits, seenAt, splitSeen, visitorOf, rememberedPage, rememberedSource, campaignMemory, rememberedVisits, rememberedCampaign } from './mock-memory.mjs';
 import { ruleRecord, decoyCatalog, tokenCatalog, decoysView, honeytokensView, interArrival, digestOf, renderEvents, EXPORT_FORMATS, EXPORT_NAMES, EXPORT_TYPES, CATALOG_WINDOWS, DIGEST_WINDOWS } from './mock-catalogs.mjs';
 import { campaignsOf, campaignDetail, publicCampaign, actorOf, postureOf } from './mock-insight.mjs';
 import { createAccounts, clientFamily } from './mock-accounts.mjs';
@@ -112,6 +113,15 @@ const argRound11 = process.argv.indexOf('--round11');
 const ROUND11 = ROUND8 && (argRound11 > 0 ? process.argv[argRound11 + 1] : (process.env.AEGISMESH_MOCK_ROUND11 || 'on')) !== 'off';
 const argReadable = process.argv.indexOf('--readable');
 const SHORT = argReadable > 0 && process.argv[argReadable + 1] === 'short';
+
+// Round 12: the memory of visitors. `off` answers like a round-11 server.
+// --memory on|unsaved|off|short: its state on a round-12 server; `short`
+// remembers everybody only since 60 hours ago (addresses were dropped).
+const argRound12 = process.argv.indexOf('--round12');
+const ROUND12 = ROUND11 && (argRound12 > 0 ? process.argv[argRound12 + 1] : (process.env.AEGISMESH_MOCK_ROUND12 || 'on')) !== 'off';
+const argMemory = process.argv.indexOf('--memory');
+const MEMORY = argMemory > 0 ? process.argv[argMemory + 1] : 'on';
+if (!MEMORY_STATES.includes(MEMORY)) throw new Error(`--memory must be one of ${MEMORY_STATES.join(', ')}`);
 
 const argTenants = process.argv.indexOf('--tenants');
 const TENANTS = (argTenants > 0 ? process.argv[argTenants + 1] : (process.env.AEGISMESH_MOCK_TENANTS || 'default')).split(',').map((t) => t.trim()).filter(Boolean);
@@ -763,6 +773,19 @@ const coverOf = (t, since, until, sn = null) => (sn?.bounds.scan_truncated
   : coverage({ since, until, events: t.events, cut: SHORT, limit: 'index_byte_budget', history: t.fleet.accepting && !SHORT ? 'unavailable' : 'complete' }));
 const visitorsIn = (list) => list.filter((e) => e.classification !== 'correlation_signal').length;
 
+// One memory per tenant and per state of its index.
+const memories = new WeakMap();
+function memoryOf(t) {
+  const key = `${t.events.length}|${t.events[0]?.id}`;
+  const held = memories.get(t);
+  if (held?.key === key) return held.memory;
+  const visits = sessionsOf(t.name, t.events);
+  const camp = new Map();
+  for (const c of campaignsOf(visits)) for (const m of c._members) camp.set(m.session.id, c.id);
+  const memory = remember({ sessions: visits.map((x) => ({ ...publicSession(x), campaign_id: camp.get(x.id) ?? null, actor: actorOf(x) })), state: MEMORY });
+  memories.set(t, { key, memory });
+  return memory;
+}
 function overview(t, w) {
   const end = Date.now();
   const span = WINDOW_MS[w];
@@ -821,6 +844,7 @@ function overview(t, w) {
       window_coverage: coverOf(t, end - span, end), previous_window_coverage: coverOf(t, end - 2 * span, end - span),
     } : {}),
     ...(t.fleet.accepting ? { by_node: byNode(inWin) } : {}),
+    ...(ROUND12 ? { sources_seen: splitSeen(memoryOf(t), new Set(inWin.map((e) => e.source).filter(Boolean)), start0), visitor_memory: memoryOf(t).status } : {}),
   };
 }
 
@@ -1184,6 +1208,29 @@ async function api(req, res, url) {
     });
   }
 
+  if (m === 'GET' && p === '/sources' && !ROUND12 && ['seen', 'scope'].some((k) => url.searchParams.has(k))) return fail(res, 'invalid_argument', 'unknown query parameter');
+  const seenParam = url.searchParams.get('seen') || '';
+  if (seenParam && !['first_time', 'before', 'unknown'].includes(seenParam)) return fail(res, 'invalid_argument', 'seen must be first_time, before or unknown');
+  if (ROUND12 && m === 'GET' && p === '/sources' && url.searchParams.get('scope') === 'remembered') {
+    const w = url.searchParams.get('window') || 'all';
+    const sort = url.searchParams.get('sort') || 'last_seen';
+    const limit = Number(url.searchParams.get('limit') || 50);
+    if (!Object.hasOwn(REMEMBERED_WINDOWS, w)) return fail(res, 'invalid_argument', 'window must be 1h, 24h, 7d, 30d, 90d or all');
+    if (!REMEMBERED_SORTS.includes(sort)) return fail(res, 'invalid_argument', `sort must be one of ${REMEMBERED_SORTS.join(', ')}`);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) return fail(res, 'invalid_argument', 'limit must be 1..200');
+    let offset = 0;
+    let asOf = new Date().toISOString();
+    if (url.searchParams.get('cursor')) {
+      try {
+        const c = JSON.parse(Buffer.from(url.searchParams.get('cursor'), 'base64url').toString());
+        if (c.s !== 'remembered' || c.w !== w || c.by !== sort || c.seen !== seenParam || !Number.isInteger(c.o) || c.o < 0) throw new Error('scope');
+        offset = c.o;
+        asOf = c.t;
+      } catch { return fail(res, 'invalid_argument', 'invalid cursor'); }
+    }
+    return send(res, 200, rememberedPage(memoryOf(T), { window: w, sort, seen: seenParam, limit, offset, asOf, indexed: (k) => events.filter((e) => e.source === k).length }));
+  }
+
   if (m === 'GET' && p === '/sources') {
     const w = windowParam(url, res);
     if (!w) return;
@@ -1200,24 +1247,39 @@ async function api(req, res, url) {
     if (url.searchParams.get('cursor')) {
       try {
         const c = JSON.parse(Buffer.from(url.searchParams.get('cursor'), 'base64url').toString());
-        if (c.s !== 'sources' || c.w !== w || c.by !== sort || !Number.isInteger(c.o) || c.o < 0) throw new Error('scope');
+        if (c.s !== 'sources' || c.w !== w || c.by !== sort || (c.seen || '') !== seenParam || !Number.isInteger(c.o) || c.o < 0) throw new Error('scope');
         offset = c.o;
         asOf = c.t;
       } catch { return fail(res, 'invalid_argument', 'invalid cursor'); }
     }
     const until = Date.parse(asOf);
     const list = sourceSummaries(events.filter((e) => Date.parse(e.time) > until - WINDOW_MS[w] && Date.parse(e.time) <= until));
-    return send(res, 200, sourcePage(list, { sort, window: w, offset, limit, asOf, cover: coverOf(T, until - WINDOW_MS[w], until) }));
+    const page = { sort, window: w, offset, limit, asOf, cover: coverOf(T, until - WINDOW_MS[w], until) };
+    if (!ROUND12) return send(res, 200, sourcePage(list, page));
+    const known = memoryOf(T);
+    const since = until - WINDOW_MS[w];
+    const kept = list.filter((x) => !seenParam || seenAt(known, x.source, since) === seenParam);
+    const body = sourcePage(kept, { ...page, seen: seenParam });
+    return send(res, 200, {
+      ...body, scope: 'indexed', figures_from: 'index', by_seen: splitSeen(known, list.map((x) => x.source), since), seen_reference: new Date(since).toISOString(), visitor_memory: known.status,
+      sources: body.sources.map((x) => ({ ...x, seen: seenAt(known, x.source, since), indexed_events: events.filter((e) => e.source === x.source).length, memory: publicMemory(known.by.get(x.source)) })),
+    });
   }
 
   if (m === 'GET' && (mm = /^\/sources\/([^/]+)$/.exec(p))) {
     let key;
     try { key = decodeURIComponent(mm[1]); } catch { return fail(res, 'invalid_argument', 'bad source encoding'); }
     const list = events.filter((e) => e.source === key);
+    const known = ROUND12 ? memoryOf(T) : null;
+    if (!list.length && known) {
+      const kept = rememberedSource(known, key);
+      if (kept) return send(res, 200, { ...kept, inter_arrival: interArrival([]) });
+    }
     if (!list.length) return fail(res, 'not_found', 'source not in index');
     const pg = paginate(list, url);
     if (pg.error) return fail(res, 'invalid_argument', pg.error);
-    return send(res, 200, { source: sourceSummaries(list)[0], events: pg.page.map(summaryOf), next_cursor: pg.next, inter_arrival: interArrival(list) });
+    return send(res, 200, { source: sourceSummaries(list)[0], events: pg.page.map(summaryOf), next_cursor: pg.next, inter_arrival: interArrival(list),
+      ...(known ? { figures_from: 'index', indexed_events: list.length, latest_visit: visitorOf(known, key, known.by.get(key)?._visits[0].first_seen || list[0].time), memory: withVisits(known.by.get(key)), visitor_memory: known.status } : {}) });
   }
 
   if (m === 'GET' && p === '/sensors') {
@@ -1289,7 +1351,9 @@ async function api(req, res, url) {
     const sn = snap();
     const now = Date.now();
     const list = sessionsOf(T.name, sn.events).filter((x) => Date.parse(x.last_seen) >= now - WINDOW_MS[w]).map((x) => withInsight(x, sn));
-    return visitGroups({ window: w, asOf: new Date(now).toISOString(), sessions: list, rules: CATALOG_RULES, cover: coverOf(T, now - WINDOW_MS[w], now, sn), bounds: sn.bounds, withhold });
+    const known = ROUND12 ? memoryOf(T) : null;
+    const seen = known ? { split: (sources) => splitSeen(known, sources, now - WINDOW_MS[w]), of: (source) => seenAt(known, source, now - WINDOW_MS[w]) } : null;
+    return { ...visitGroups({ window: w, asOf: new Date(now).toISOString(), sessions: list, rules: CATALOG_RULES, cover: coverOf(T, now - WINDOW_MS[w], now, sn), bounds: sn.bounds, withhold, seen }), ...(known ? { visitor_memory: known.status } : {}) };
   };
   if (ROUND11 && m === 'GET' && p === '/visit-groups') {
     if (!strictQuery(['window'])) return;
@@ -1298,7 +1362,7 @@ async function api(req, res, url) {
   }
 
   if (m === 'GET' && p === '/sessions') {
-    const FILTERS = ['severity', 'reading', 'rule', 'group'];
+    const FILTERS = ['severity', 'reading', 'rule', 'group', ...(ROUND12 ? ['seen'] : [])];
     if (!strictQuery(['window', 'source', 'limit', 'cursor', ...(ROUND11 ? FILTERS : [])])) return;
     const picked = Object.fromEntries(FILTERS.map((k) => [k, url.searchParams.get(k) || '']));
     const scope = JSON.stringify(picked);
@@ -1323,10 +1387,11 @@ async function api(req, res, url) {
     }
     const sn = snap();
     const end = Date.parse(asOf);
-    const all = sessionsOf(T.name, sn.events).filter((x) => Date.parse(x.last_seen) >= end - WINDOW_MS[w] && Date.parse(x.first_seen) <= end && (!source || x.source === source)).map((x) => withInsight(x, sn)).filter(matches);
+    const all = sessionsOf(T.name, sn.events).filter((x) => Date.parse(x.last_seen) >= end - WINDOW_MS[w] && Date.parse(x.first_seen) <= end && (!source || x.source === source)).map((x) => withInsight(x, sn)).filter(matches)
+      .map((x) => (ROUND12 ? { ...x, visitor: visitorOf(memoryOf(T), x.source, x.first_seen) } : x)).filter((x) => !seenParam || x.visitor.seen === seenParam);
     const page = all.slice(offset, offset + limit);
     const next = offset + limit < all.length ? Buffer.from(JSON.stringify({ s: 'attacker_sessions', w, src: source, f: scope, o: offset + limit, t: asOf })).toString('base64url') : '';
-    return send(res, 200, { sessions: page, total_matched: all.length, next_cursor: next, as_of: asOf, window: w, bounds: sn.bounds, ...(ROUND11 ? { window_coverage: coverOf(T, end - WINDOW_MS[w], end, sn) } : {}) });
+    return send(res, 200, { sessions: page, total_matched: all.length, next_cursor: next, as_of: asOf, window: w, bounds: sn.bounds, ...(ROUND11 ? { window_coverage: coverOf(T, end - WINDOW_MS[w], end, sn) } : {}), ...(ROUND12 ? { visitor_memory: memoryOf(T).status } : {}) });
   }
 
   const reportMatch = p.match(/^\/sessions\/([^/]+)\/report$/);
@@ -1353,7 +1418,8 @@ async function api(req, res, url) {
   if (m === 'GET' && sessionMatch) {
     if (!strictQuery([])) return;
     const found = findSession(decodeURIComponent(sessionMatch[1]));
-    return found && send(res, 200, { ...sessionDetail(found.session), ...(ROUND4 ? insightOf(found.session, found.sn) : {}), bounds: found.sn.bounds, ...(ROUND11 ? relatedTo(found.session, found.sn) : {}) });
+    return found && send(res, 200, { ...sessionDetail(found.session), ...(ROUND4 ? insightOf(found.session, found.sn) : {}), bounds: found.sn.bounds, ...(ROUND11 ? relatedTo(found.session, found.sn) : {}),
+      ...(ROUND12 ? { visitor: visitorOf(memoryOf(T), found.session.source, found.session.first_seen), memory: withVisits(memoryOf(T).by.get(found.session.source)), visitor_memory: memoryOf(T).status } : {}) });
   }
 
   // ---- Round 4: campaigns, actor profiles, posture -------------------------------
@@ -1362,7 +1428,12 @@ async function api(req, res, url) {
     const sn = snap();
     const sessionsAll = sessionsOf(T.name, sn.events);
     const list = campaignsOf(sessionsAll);
-    return send(res, 200, { items: list.map(publicCampaign), scanned_sessions: sessionsAll.length, truncated: sn.bounds.scan_truncated, generated_at: new Date().toISOString() });
+    const known = ROUND12 ? memoryOf(T) : null;
+    const gone = known ? known.campaigns.filter((c) => !list.some((x) => x.id === c.id)) : [];
+    return send(res, 200, {
+      items: list.map((c) => ({ ...publicCampaign(c), ...(known ? { memory: publicMemory(campaignMemory(known, c.id)), before_sample: false } : {}) })), scanned_sessions: sessionsAll.length, truncated: sn.bounds.scan_truncated, generated_at: new Date().toISOString(),
+      ...(known ? { total_campaigns: list.length, remembered: gone.map(publicMemory), total_remembered: gone.length, visitor_memory: known.status } : {}),
+    });
   }
   const campaignMatch = p.match(/^\/campaigns\/([^/]+)$/);
   if (ROUND4 && m === 'GET' && campaignMatch) {
@@ -1371,8 +1442,14 @@ async function api(req, res, url) {
     if (!/^cmp_[0-9a-f]{12}$/.test(id)) return fail(res, 'invalid_argument', 'malformed campaign id');
     const sn = snap();
     const hit = campaignsOf(sessionsOf(T.name, sn.events)).find((c) => c.id === id);
+    const known = ROUND12 ? memoryOf(T) : null;
+    if (!hit && known && campaignMemory(known, id)) return send(res, 200, rememberedCampaign(known, id));
     if (!hit) return fail(res, 'not_found', 'campaign is no longer derivable from the index');
     const detail = campaignDetail(hit, (x) => withInsight(x, sn));
+    if (known) {
+      const c = campaignMemory(known, id);
+      Object.assign(detail, { figures_from: 'sample', memory: publicMemory(c), before_sample: false, remembered_visits: c ? rememberedVisits(c) : [], visitor_memory: known.status });
+    }
     if (ROUND8) detail.event_ids_sample = memberEvents(hit._members.map((mem) => mem.session._events), 50).map((e) => e.id);
     return send(res, 200, detail);
   }
@@ -1495,6 +1572,7 @@ async function api(req, res, url) {
       Object.assign(body, {
         visitor_events: body.totals.events - body.totals.correlation_signal, previous_visitor_events: body.previous_totals.events - body.previous_totals.correlation_signal,
         visit_groups: groupsOf(w, !perms.includes('evidence.read')),
+        ...(ROUND12 ? { visitor_memory: memoryOf(T).status } : {}),
         window_coverage: coverOf(T, now - WINDOW_MS[w], now, sn), previous_window_coverage: coverOf(T, now - 2 * WINDOW_MS[w], now - WINDOW_MS[w], sn),
       });
     }
