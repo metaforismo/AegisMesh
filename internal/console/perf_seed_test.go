@@ -32,7 +32,11 @@ import (
 	"github.com/metaforismo/aegismesh/internal/storage"
 )
 
-const perfToken = "synthetic-perf-admin"
+const (
+	perfToken = "synthetic-perf-admin"
+	// A second person: one may open 8 event streams, and 16 are measured.
+	perfToken2 = "synthetic-perf-viewer"
+)
 
 type perfRow struct {
 	name        string
@@ -87,7 +91,7 @@ func perfConfig(t *testing.T) *config.Config {
 	cfg.Console = config.Console{
 		Enabled: true, Listen: "127.0.0.1:0", SessionTTLSeconds: 3600, IndexMaxEvents: 50000,
 		SettingsEditing: config.SettingsEditingConsole,
-		Operators:       []config.Operator{{Name: "perf-admin", Role: "admin", TokenSHA256: auth.Digest(perfToken)}},
+		Operators:       []config.Operator{{Name: "perf-admin", Role: "admin", TokenSHA256: auth.Digest(perfToken)}, {Name: "perf-viewer", Role: "viewer", TokenSHA256: auth.Digest(perfToken2)}},
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
@@ -424,7 +428,7 @@ func sseFanout(t *testing.T, s *Server, index *evidenceindex.Index, subscribers 
 		w := &sseWriter{header: http.Header{}, ready: make(chan struct{}), seen: map[string]time.Time{}}
 		writers[i] = w
 		r := httptest.NewRequest("GET", "http://"+s.Addr()+"/api/v1/events/stream", nil).WithContext(ctx)
-		r.Header.Set("Authorization", "Bearer "+perfToken)
+		r.Header.Set("Authorization", "Bearer "+[]string{perfToken, perfToken2}[i%2])
 		wg.Add(1)
 		go func() { defer wg.Done(); s.ServeHTTP(w, r) }()
 		select {

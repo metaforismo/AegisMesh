@@ -1864,7 +1864,8 @@ kept as 2.4 MB, and making the file takes 0.48 s instead of 0.44 s; a temporary 
 **Decision — a request slot stands for work.** The same pattern existed for any answer:
 eight slow readers, or slow bodies without a sign-in, could hold all eight slots. The
 body is now read before the slot is taken and the answer written after it is returned.
-What a request holds meanwhile is a place among many, divided the same way. The time to
+What a request holds meanwhile is a place among many, divided the same way. Live streams
+are divided too: 8 of 16 for one principal and 12 for one tenant when there are several. The time to
 write an answer starts when it is ready; it had started with the arrival of the request.
 An answer to a change is never refused for its size, because a key is shown only once.
 
