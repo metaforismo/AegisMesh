@@ -132,3 +132,24 @@ and 721 B when every event is a new address and evicts another. An index insert 
 **Requests**, p50 / p95 on the large seed: remembered sources 2.6 / 5.5 ms; sources 24h
 1.1 / 1.9 ms; sessions 24h 0.8 / 1.0 ms; visit groups 24h 1.5 / 1.9 ms; campaigns
 0.16 / 0.18 ms, or 6.1 / 12.2 ms with an append before each.
+
+## Answers over the whole index (ADR-0032)
+
+`make perf`, large seed, same host, branch `feat/operator-second-pass`. The sample now has
+13,321 events instead of 8,192, and figures are completed from the visitor memory. p50 / p95:
+
+| Request | Before | After |
+|---|---|---|
+| Overview 24h | 3.9 / 5.7 ms | 7.2 / 10.2 ms (4.6 / 6.9 ms in a second run) |
+| Overview 7d | 5.6 / 7.3 ms | 12.4 / 21.3 ms |
+| Sessions 7d | 0.9 / 1.4 ms | 1.0 / 1.7 ms |
+| Visit groups 7d | 1.5 / 2.0 ms | 9.7 / 16.0 ms |
+| Digest 7d | 6.9 / 17.1 ms | 18.1 / 29.5 ms |
+| Sessions 24h, append before each | 14.4 / 21.8 ms | 23.0 / 30.0 ms |
+| Campaigns, append before each | 7.0 / 14.8 ms | 9.9 / 16.9 ms |
+| Live heap after every endpoint once | 64.4 MiB | 69.7 MiB |
+
+Not part of `make perf`: an export plan takes about 0.9 s (24 h) and 1.5 s (7 d); an ECS file
+of 13,321 events 0.48 s and 2.4 MB of memory while it is sent; the deletion check of
+200 events over 46 MiB of segments 50 to 160 ms; the open cases on a list 2.3 s once after
+a start with 1,000 cases of 200 events, and 6 ms afterwards.
