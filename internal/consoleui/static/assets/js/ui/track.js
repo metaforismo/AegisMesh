@@ -9,15 +9,16 @@
 import { h, svg, mount } from '../lib/dom.js';
 import { href, isSessionId, isEventId } from '../lib/route.js';
 import { CLASSIFICATIONS, classificationMeta, surfacesOf } from '../lib/taxonomy.js';
-import { formatClock, formatCount, formatDateTime, formatDurationMs, formatRelative, zoneLabel, timeZone, truncate } from '../lib/format.js';
+import { formatClock, formatCount, formatDateTime, formatMoment, formatDurationMs, formatRelative, zoneLabel, timeZone, truncate } from '../lib/format.js';
 import {
   trackDash, railPath, markPath, seedOf, glyphLayout, fieldLanes, fieldRange, fieldLayout, trackOrder, laneRipples, volumeLayout, timeTicks,
   sessionLayout, roundedPath, campaignLayout, trackWeight, trackTone, trackTexture, fieldTally, strokeOf, scanFloor,
 } from '../lib/track.js';
 import { bucketRange } from '../lib/chart.js';
 import { readingOf, surfaceName, visitFacts, visitLabel, tallyText } from '../lib/visit.js';
-import { evidence, glyph, sevChip, table, timeEl, anchorPopover } from './components.js';
+import { evidence, sourceName, scopeChip, glyph, sevChip, table, timeEl, anchorPopover } from './components.js';
 import { icon } from './icons.js';
+import { scopeMeta } from '../lib/address.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n) => String(n).padStart(2, '0');
@@ -40,7 +41,6 @@ function tickLabel({ t, step }) {
 }
 const zoneOffset = (t) => (timeZone() === 'local' ? -new Date(t).getTimezoneOffset() * 60e3 : 0);
 
-const shortClock = (t) => formatClock(isoOf(t)).slice(0, 5);
 
 function mark(cls, x, y, r, className = '') {
   return svg('path', { class: ['tmark', `tmark--${CLASSIFICATIONS.includes(cls) ? cls : 'interaction'}`, className], d: markPath(cls, x, y, r) });
@@ -136,7 +136,7 @@ export function trackKey(scale = 'steps') {
     readings,
     head('Around the visits'),
     h('ul', { class: 'tkey__list' },
-      row(glyph('canary_invocation'), 'Touched a canary at some point'),
+      row(glyph('canary_invocation'), 'Called a decoy tool at some point'),
       row(h('span', { class: 'tkey__band' }), 'Every event the decoy recorded, drawn visits or not')),
   ] : [
     h('p', { class: 'tkey__lead' }, 'Each mark is one recorded step, on the decoy it reached, from left to right in time. The line joins the steps of one visit.'),
@@ -151,7 +151,7 @@ export function trackKey(scale = 'steps') {
     head('The marks'),
     h('ul', { class: 'tkey__list' },
       row(glyph('interaction'), 'Used a decoy'),
-      row(glyph('canary_invocation'), 'Touched a canary'),
+      row(glyph('canary_invocation'), 'Called a decoy tool'),
       row(glyph('correlation_signal'), 'A rule linked several steps; not a step itself')),
   ];
   const btn = h('button', { class: ['btn', 'btn--quiet', 'btn--sm'], type: 'button', popovertarget: id }, icon('help', { size: 'sm' }), 'How to read this');
@@ -166,13 +166,13 @@ export function trackKey(scale = 'steps') {
 // How near a visit the pointer must be to pick it.
 const REACH_PX = 14;
 const LABEL_CHARS = 22;
-const labelWidth = (s) => Math.min(LABEL_CHARS, Array.from(String(s?.source ?? '')).length) * 7.3 + 12;
+const labelWidth = (s) => Math.min(LABEL_CHARS, Array.from(String(s?.source ?? '')).length) * 7.3 + 12 + (scopeMeta(s?.source) ? scopeMeta(s.source).label.length * 6.6 + 18 : 0);
 
 function visitCard(s) {
   const r = readingOf(s);
   return [
     h('div', { class: 'field__card-top' }, trackGlyph(s, { width: 96, height: 26 }), sevChip(s.max_severity)),
-    h('p', { class: 'field__card-src' }, evidence(s.source, { max: 40 })),
+    h('p', { class: 'field__card-src' }, sourceName(s.source, { max: 40 })),
     h('p', null, visitFacts(s)),
     h('p', { class: 'field__card-meta' }, `${r.phrase}. Last seen ${formatRelative(s.last_seen)}.`)];
 }
@@ -219,7 +219,7 @@ export function fieldView({ sessions, total, limit = Infinity, scanned = 0, lane
     const parts = [range.zoomed && whole.dataset.by === 'hand'
       ? `${formatCount(shown)} of ${formatCount(inView)} visits in these hours drawn.`
       : tallyText(fieldTally(layout, listed), { total: grandTotal })];
-    if (scanLimited && known > start + (end - start) * 0.02) parts.push(`Before ${shortClock(known)} only counts are known.`);
+    if (scanLimited && known > start + (end - start) * 0.02) parts.push(`Before ${formatMoment(isoOf(known))} only counts are known, not visits.`);
     note.textContent = parts.join(' ');
   };
 
@@ -301,7 +301,7 @@ export function fieldView({ sessions, total, limit = Infinity, scanned = 0, lane
       a.addEventListener('keydown', (e) => step(e, i));
       anchors[i] = a;
       tracks.appendChild(a);
-      if (t.label) tags.appendChild(at(h('span', { class: ['field__tag', `field__tag--${t.tone}`] }, evidence(truncate(s.source, LABEL_CHARS))), { x: t.label.x, y: t.label.y }));
+      if (t.label) tags.appendChild(at(h('span', { class: ['field__tag', `field__tag--${t.tone}`] }, evidence(truncate(s.source, LABEL_CHARS)), scopeChip(scopeMeta(s.source))), { x: t.label.x, y: t.label.y }));
     });
     tracks.appendChild(grab);
     const order = trackOrder(layout.tracks);
@@ -506,7 +506,7 @@ export function fieldView({ sessions, total, limit = Infinity, scanned = 0, lane
     mount(grab);
     grab.removeAttribute('href');
     grab.appendChild(svg('circle', { r: REACH_PX, cx: -99, cy: -99 }));
-    names.appendChild(at(h('span', { class: 'field__name field__name--axis' }, h('span', { class: 'field__name-sub' }, 'All events')), { y: volY, h: volH }));
+    names.appendChild(at(h('span', { class: 'field__name field__name--axis' }, h('span', { class: 'field__name-sub' }, 'Events and signals')), { y: volY, h: volH }));
     if (!phone) base.appendChild(svg('text', { class: 'field__tick', x: 0, y: volY + volH + 15 }, `Times in ${zoneLabel(new Date(end))}`));
 
     if (range.zoomed) {
@@ -534,10 +534,10 @@ export function fieldView({ sessions, total, limit = Infinity, scanned = 0, lane
     listed.length ? table({
       caption: 'Visits in the field',
       columns: [
-        { label: 'Visit', lead: true, className: 'nowrap', sort: (s) => s.source, cell: (s) => h('a', { class: 'visit-link', href: isSessionId(s.id) ? href('sessions', s.id) : '#/sessions', 'data-row-link': '' }, trackGlyph(s), evidence(s.source, { max: 24 })) },
+        { label: 'Visit', lead: true, className: 'nowrap', sort: (s) => s.source, cell: (s) => h('a', { class: 'visit-link', href: isSessionId(s.id) ? href('sessions', s.id) : '#/sessions', 'data-row-link': '' }, trackGlyph(s), sourceName(s.source, { max: 24 })) },
         { label: 'Severity', sort: (s) => trackWeight(s.max_severity), sortFirst: 'desc', cell: (s) => sevChip(s.max_severity) },
         { label: 'Reading', cell: (s) => readingOf(s).short },
-        { label: 'Surfaces', cell: (s) => surfacesOf(s).map(surfaceName).join(', ') },
+        { label: 'Protocols', cell: (s) => surfacesOf(s).map(surfaceName).join(', ') },
         { label: 'Events', num: true, sort: (s) => s.event_count, cell: (s) => formatCount(s.event_count) },
         { label: 'First seen', className: 'nowrap', sort: (s) => Date.parse(s.first_seen), sortFirst: 'desc', cell: (s) => timeEl(s.first_seen) },
         { label: 'Last seen', className: 'nowrap', sort: (s) => Date.parse(s.last_seen), sortFirst: 'desc', cell: (s) => timeEl(s.last_seen) },
@@ -757,7 +757,7 @@ export function campaignTrackView(c, { sessionHref, cap = 24 } = {}) {
       });
       links.push(a);
       base.appendChild(a);
-      names.appendChild(at(h('span', { class: ['field__name', 'route__who'] }, evidence(s.source, { max: phone ? 28 : 20 })), { y: row.y - rowHeight / 2, h: rowHeight }));
+      names.appendChild(at(h('span', { class: ['field__name', 'route__who'] }, sourceName(s.source, { max: phone ? 28 : 20 })), { y: row.y - rowHeight / 2, h: rowHeight }));
     });
     // Each step is numbered once, where it first appears.
     c.steps.forEach((_, k) => {

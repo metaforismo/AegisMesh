@@ -35,6 +35,7 @@ export const HIGH_RISK_WHY = Object.freeze({
   'roles.manage': 'Can change what every custom role allows, including its own.',
   'sessions.manage': 'Can sign out anyone, every admin included.',
   'settings.manage': 'Can change session and key lifetimes and the sign-in banner for everyone, and accept posture risk.',
+  'investigations.delete': 'Can destroy archived cases with the evidence and notes kept in them. Nobody can bring them back.',
   'fleet.manage': 'Can enroll nodes whose evidence is then trusted here, and revoke nodes.',
 });
 

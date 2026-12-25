@@ -130,7 +130,7 @@ test('custom role editor: live summary, diff before saving, dependency warning w
   const c = ctx('#/settings/roles/role_7c1e5a90b3d4');
   const root = await render(c);
   const boxes = all(root, (n) => n.tagName === 'input' && n.getAttribute('type') === 'checkbox');
-  assert.equal(boxes.length, 18);
+  assert.equal(boxes.length, 19);
   const box = (id) => boxes.find((b) => b.getAttribute('value') === id);
   assert.equal(box('investigations.write').checked, true);
   assert.match(root.textContent, /3 permissions/);

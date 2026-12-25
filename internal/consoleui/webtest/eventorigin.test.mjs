@@ -48,8 +48,8 @@ test('forwarded copy: origin, hub-side integrity scope, no investigation attach'
   assert.doesNotMatch(text, /server text/, 'the server description is not used as interface text');
   assert.match(text, /Forwarded copy, best effort/);
   assert.match(text, /authoritative record/);
-  assert.match(text, /Investigations hold this node’s own observations only/);
-  assert.ok(!buttons(root).includes('Add to investigation'));
+  assert.match(text, /A case holds this node’s own events only/);
+  assert.ok(!buttons(root).includes('Add to a case'));
   assert.ok(hrefs(root).includes(`#/fleet/nodes/${NODE.id}`));
   assert.ok(hrefs(root).includes(`#/events?node=${NODE.id}`));
 });
@@ -60,7 +60,7 @@ test('local event on an accepting hub: "This node", attach offered, no hub scope
   assert.deepEqual(c.calls, [[ID, '']], 'an invalid origin is not sent');
   assert.match(root.textContent, /This node/);
   assert.match(root.textContent, /Payload sha256 verified/);
-  assert.ok(buttons(root).includes('Add to investigation'));
+  assert.ok(buttons(root).includes('Add to a case'));
 });
 
 test('local event on a node that receives no evidence: no origin row', async () => {

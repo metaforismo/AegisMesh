@@ -1,20 +1,28 @@
-// Sessions as a list with the chosen visit beside it. On wide screens a row
-// opens in the pane and the URL keeps it (`open=<id>`); on narrower ones a
-// row goes to the story. Every row starts with the visit's own shape.
+// Visits as a list with the chosen one beside it. On wide screens a row opens
+// in the pane and the URL keeps it (`open=<id>`); on narrower ones a row goes
+// to the story. Every row starts with the visit's own shape.
+//
+// The server filters (severity, reading, what the visitor did, one source),
+// so a filter reaches every visit of the window and the title counts them
+// all. An older server refuses these filters: the list then says so and shows
+// what it can. The API calls a visit a session.
 
 import { h, mount } from '../lib/dom.js';
-import { href, normalizeSessionFilters, isSessionId, withQuery } from '../lib/route.js';
+import { href, normalizeSessionFilters, isSessionId, withQuery, SESSION_FILTER_KEYS, READINGS } from '../lib/route.js';
+import { SEVERITIES, severityLabel } from '../lib/taxonomy.js';
 import { formatCount, formatDateTime, formatRelative } from '../lib/format.js';
 import { boundsNote, formatDurationMs } from '../lib/story.js';
 import { moveIndex, isTypingTarget } from '../lib/keys.js';
-import { pageHead, segmented, sevChip, evidence, empty, pager, filterChip, errorState } from '../ui/components.js';
+import { pageHead, segmented, sevChip, sourceName, empty, pager, filterChip, errorState, banner } from '../ui/components.js';
+import { downloadMenu } from '../ui/download-menu.js';
 import { trackGlyph, sessionTrackView, carryGlyph } from '../ui/track.js';
 import { keyStepList, readingLine, stageLabel } from '../ui/visit.js';
 import { ruleChips } from './shared.js';
 import { icon } from '../ui/icons.js';
 import { isCampaignId, plural } from '../lib/insight.js';
-import { visitBrief, visitFacts, readingOf } from '../lib/visit.js';
-import { openInvestigationFrom } from '../ui/open-investigation.js';
+import { visitBrief, visitFacts, readingOf, readGroups, groupClause } from '../lib/visit.js';
+import { readCoverage, coveredWhen, coverageNote } from '../lib/coverage.js';
+import { visitCaseActions, visitCaseLine } from '../ui/open-investigation.js';
 
 const PAGE = 50;
 const WINDOWS = [['1h', '1h'], ['24h', '24h'], ['7d', '7d']];
@@ -29,7 +37,7 @@ function row(s, target) {
     h('a', { class: 'vrow__link', href: target(s), 'data-row-link': '' },
       trackGlyph(s),
       h('span', { class: 'vrow__main' },
-        h('span', { class: 'vrow__src' }, evidence(s.source, { max: 34 })),
+        h('span', { class: 'vrow__src' }, sourceName(s.source, { max: 34 })),
         h('span', { class: 'vrow__facts' }, visitBrief(s))),
       h('span', { class: 'vrow__side' },
         sevChip(s.max_severity),
@@ -41,25 +49,18 @@ function row(s, target) {
 export function visitPane(d, ctx) {
   const track = sessionTrackView(d, { compact: true, stageLabel });
   const total = Number(d.event_count) || 0;
-  let investigate = null;
-  if (ctx.can('investigations.write')) {
-    investigate = h('button', { class: 'btn', type: 'button' }, 'Open an investigation');
-    investigate.addEventListener('click', () => openInvestigationFrom(ctx, {
-      kind: 'session', id: d.id, source: String(d.source ?? ''), eventCount: total, maxSeverity: d.max_severity,
-      fallbackIds: [...new Set((d.timeline || []).filter((e) => e.node_id === 'local').map((e) => e.event_id))].slice(0, 200),
-    }));
-  }
   const steps = keyStepList(d.timeline, { onHot: track.hot, source: d.source });
   return h('div', { class: 'pane__in' },
     h('div', { class: 'pane__head' },
-      h('div', { class: 'pane__title' }, h('h2', { id: 'pane-title', tabindex: '-1' }, evidence(d.source, { max: 60 })), sevChip(d.max_severity)),
+      h('div', { class: 'pane__title' }, h('h2', { id: 'pane-title', tabindex: '-1' }, sourceName(d.source, { max: 60 })), sevChip(d.max_severity)),
       h('p', { class: 'pane__facts' }, `${visitFacts(d)}. Last seen ${formatRelative(d.last_seen)}.`)),
     track.el,
     d.timeline_truncated ? h('p', { class: 'note' }, `First ${formatCount((d.timeline || []).length)} of ${formatCount(total)} events drawn.`) : null,
     readingLine(d),
+    visitCaseLine(d),
     h('div', { class: 'btn-row' },
-      h('a', { class: ['btn', 'btn--primary'], href: sessionHref(d) }, 'Read the full story'),
-      investigate,
+      h('a', { class: ['btn', 'btn--primary'], href: sessionHref(d) }, 'Read the whole visit'),
+      visitCaseActions(ctx, d, { primary: false }),
       h('a', { class: ['btn', 'btn--quiet'], href: href('sources', d.source) }, 'All from this source'),
       isCampaignId(d.campaign_id) ? h('a', { class: ['btn', 'btn--quiet'], href: href('campaigns', d.campaign_id) }, 'Its campaign') : null),
     steps ? [h('h3', null, 'Telling steps'), steps] : null,
@@ -68,11 +69,39 @@ export function visitPane(d, ctx) {
         .map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))));
 }
 
+const READING_WORDS = { possibly_ai_agent: 'Possible AI agent', likely_automated: 'Automated', likely_human: 'A person', inconclusive: 'No clear reading' };
+const DID = { possibly_ai_agent: 'read as a possible AI agent', likely_automated: 'read as automated', likely_human: 'read as a person', inconclusive: 'have no clear reading' };
+
+// "78 visits in the last 24 hours, where the visitor …": the server's count
+// and what it was asked for.
+export function visitsTitle(total, f, when) {
+  if (!total) return SESSION_FILTER_KEYS.some((k) => f[k]) ? `No visit matches ${when}` : `No visits ${when}`;
+  return `${plural(total, 'visit')} ${when}`;
+}
+
 export default {
-  title: 'Sessions',
+  title: 'Visits',
   async render(root, ctx) {
     const f = normalizeSessionFilters(ctx.route.query);
-    const res = await ctx.api.sessions(f.window, f.source || '', '', PAGE, { signal: ctx.signal });
+    const base = { window: f.window, source: f.source };
+    const wanted = SESSION_FILTER_KEYS.some((k) => f[k]);
+    let query = { ...f };
+    let refused = false;
+    const groupsP = Promise.resolve(ctx.api.visitGroups?.(f.window, { signal: ctx.signal })).then(readGroups, () => null);
+    let res;
+    try {
+      res = await ctx.api.sessions(query, '', PAGE, { signal: ctx.signal });
+    } catch (err) {
+      // An older server does not know these filters. Everything it has is
+      // more use than an error, as long as the page says it is not filtered.
+      if (!wanted || err?.status !== 400) throw err;
+      query = base;
+      refused = true;
+      res = await ctx.api.sessions(query, '', PAGE, { signal: ctx.signal });
+    }
+    const groups = await groupsP;
+    const cover = readCoverage(res.window_coverage);
+    const canFilter = Boolean(res.window_coverage) && !refused;
     const rows = Array.isArray(res.sessions) ? [...res.sessions] : [];
     let route = ctx.route;
     let cursor = res.next_cursor || '';
@@ -81,31 +110,24 @@ export default {
     const wide = () => Boolean(media?.matches);
     const target = (s) => (wide() ? withQuery(route, { open: s.id }) : sessionHref(s));
 
-    const list = h('ol', { class: 'vrows', 'aria-label': 'Sessions, most recently seen first' }, rows.map((s) => row(s, target)));
+    const list = h('ol', { class: 'vrows', 'aria-label': 'Visits, most recent first' }, rows.map((s) => row(s, target)));
     const pagerSlot = h('div', { class: 'vrows__foot' });
     const pane = h('section', { class: 'pane', 'aria-labelledby': 'pane-title' });
     const paintPager = () => {
       mount(pagerSlot, pager({
         shown: rows.length, total, hasMore: Boolean(cursor),
-        capText: 'The list stops here. Filter to see older sessions.',
+        capText: 'The list stops here. Filter to see older visits.',
         onMore: async () => {
-          const next = await ctx.api.sessions(f.window, f.source || '', cursor, PAGE, { signal: ctx.signal });
+          const next = await ctx.api.sessions(query, cursor, PAGE, { signal: ctx.signal });
           const more = next.sessions || [];
           rows.push(...more);
           list.append(...more.map((s) => row(s, target)));
           cursor = next.next_cursor || '';
           paintPager();
-          paintLead();
         },
       }));
     };
-    const lead = h('span');
-    const paintLead = () => {
-      const auto = rows.filter((s) => ['auto', 'agent'].includes(readingOf(s).key)).length;
-      lead.textContent = rows.length ? `${formatCount(auto)} of ${rows.length === total ? 'them' : `the ${formatCount(rows.length)} listed`} ${auto === 1 ? 'reads' : 'read'} as automated or as a possible AI agent.${res.bounds?.scan_truncated ? ' Older events are past the scan limit.' : ''}` : '';
-    };
     paintPager();
-    paintLead();
 
     // ---- The pane ----
     let shown = '';
@@ -134,7 +156,7 @@ export default {
       } catch (err) {
         if (signal.aborted || err?.name === 'AbortError') return;
         mount(pane, err?.code === 'not_found'
-          ? empty('This session is no longer in the index', 'Sessions are rebuilt from the newest events, so one can age out or change its id.', null, { icon: 'story' })
+          ? empty('This visit can no longer be read here', 'Visits are rebuilt from the newest events, so one can age out or change its id.', null, { icon: 'story' })
           : errorState(err, () => { shown = ''; open(id); }));
       } finally {
         if (!signal.aborted) pane.removeAttribute('aria-busy');
@@ -169,31 +191,50 @@ export default {
     };
     document.addEventListener('keydown', onKey);
 
+    const go = (patch) => ctx.navigate(href('sessions', { ...f, ...patch }));
+    const chosen = f.group ? groups?.groups.find((g) => g.code === f.group) : null;
+    const pick = (label, value, options, onChange) => h('select', { class: ['select', 'filterline__select'], 'aria-label': label, on: { change: (e) => onChange(e.target.value) } }, options.map(([v, text]) => h('option', { value: v, selected: v === value }, text)));
     const input = h('input', { class: ['input', 'input--mono'], id: 'f-source', name: 'source', type: 'search', maxlength: 255, placeholder: 'Source, exact', 'aria-label': 'Show one source only', autocomplete: 'off', spellcheck: 'false', 'data-search': '', prop: { value: '' } });
-    const form = h('form', { class: 'filterline', 'aria-label': 'Filter sessions' },
+    const groupOptions = [['', 'Whatever they did'], ...(groups?.groups || []).map((g) => [g.code, `${g.clause[0].toUpperCase()}${g.clause.slice(1)} (${formatCount(g.visits ?? g.visitors)})`])];
+    if (f.group && !groupOptions.some(([v]) => v === f.group)) groupOptions.push([f.group, `${groupClause(f.group)[0].toUpperCase()}${groupClause(f.group).slice(1)} (0)`]);
+    const form = h('form', { class: 'filterline', 'aria-label': 'Filter visits' },
+      canFilter ? [
+        groups ? pick('What the visitor did', f.group || '', groupOptions, (v) => go({ group: v })) : null,
+        pick('Severity', f.severity || '', [['', 'Any severity'], ...[...SEVERITIES].reverse().map((v) => [v, v === 'critical' ? 'Critical' : `${severityLabel(v)} or higher`])], (v) => go({ severity: v })),
+        pick('Reading', f.reading || '', [['', 'Any reading'], ...READINGS.map((v) => [v, READING_WORDS[v]])], (v) => go({ reading: v }))] : null,
       h('span', { class: 'input-icon' }, icon('search', { size: 'sm' }), input),
-      h('button', { class: 'btn', type: 'submit' }, 'Filter'),
-      f.source ? filterChip({ key: 'source', name: 'Source', text: f.source, evidence: true, removeHref: href('sessions', { window: f.window }) }) : null);
+      h('button', { class: 'btn', type: 'submit' }, 'Find source'),
+      f.source ? filterChip({ key: 'source', name: 'Source', text: f.source, evidence: true, removeHref: href('sessions', { ...f, source: '' }) }) : null,
+      f.rule && canFilter ? filterChip({ key: 'rule', name: 'Rule', text: f.rule, mono: true, removeHref: href('sessions', { ...f, rule: '' }) }) : null,
+      wanted && canFilter ? h('a', { class: ['btn', 'btn--quiet'], href: href('sessions', base) }, 'Clear filters') : null);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      ctx.navigate(href('sessions', { window: f.window, source: input.value.trim() }));
+      go({ source: input.value.trim() });
     });
 
-    ctx.tools?.(segmented({ label: 'Time window', options: WINDOWS, value: f.window, onChange: (w) => ctx.navigate(href('sessions', { window: w, source: f.source || '' })) }));
+    const when = coveredWhen(cover, WHEN[f.window]);
+    const did = [chosen ? `${plural(chosen.visitors, 'visitor')} ${chosen.clause}` : f.group && canFilter ? groupClause(f.group) : '', f.reading && canFilter ? `visits that ${DID[f.reading]}` : '', f.severity && canFilter ? (f.severity === 'critical' ? 'critical severity' : `${severityLabel(f.severity).toLowerCase()} severity or higher`) : ''].filter(Boolean);
+    ctx.tools?.(segmented({ label: 'Time window', options: WINDOWS, value: f.window, onChange: (w) => go({ window: w }) }));
     mount(root,
       pageHead({
-        title: total ? `${plural(total, 'session')} ${WHEN[f.window]}` : `No sessions ${WHEN[f.window]}`,
-        lead,
+        title: visitsTitle(total, canFilter ? f : base, when),
+        lead: [did.length ? `${did.join(', ').replace(/^./, (x) => x.toUpperCase())}. ` : null, h('span', { class: 'page-head__qual' }, [coverageNote(cover), !cover && res.bounds?.scan_truncated ? 'Older events are past the scan limit.' : '', 'Most recent first.'].filter(Boolean).join(' '))],
+        actions: [downloadMenu(ctx, f.source
+          ? { label: 'Get its files', scope: { source: f.source }, covers: 'this source', source: f.source }
+          : { label: 'Get the addresses', scope: { window: f.window }, covers: `everyone who came ${WHEN[f.window]}${wanted ? ', not only the visits filtered here' : ''}`, wide: true })],
         about: [
-          ['What a session is', 'Consecutive events from one source, split where it went quiet for more than 30 minutes. Counts cover the whole session, even the part before this window.'],
+          ['What a visit is', 'What one source did, until it went quiet for more than 30 minutes. Counts cover the whole visit, even the part before this window.'],
           ['What it is built from', boundsNote(res.bounds)],
-          ['How a session reads', ['The reading comes from pace and from the rules that fired. It is an observation, never a verdict about who is behind it. ', h('a', { href: '#/guide?t=automation' }, 'More in the guide')]],
+          ['How a visit reads', ['The reading comes from pace and from the rules that fired. It is an observation, never a verdict about who is behind it. ', h('a', { href: '#/guide?t=automation' }, 'More in the guide')]],
         ],
       }),
+      refused ? banner('info', 'This server cannot filter visits', 'It is older than the console, so every visit of the window is listed. Update the server to filter by severity, reading or what the visitor did.') : null,
       form,
       rows.length
         ? h('div', { class: 'listdetail' }, h('div', { class: 'listdetail__list' }, list, pagerSlot), pane)
-        : h('div', { class: 'area' }, empty(f.source ? 'This source has no session here' : 'Nobody came by', '', f.window !== '7d' ? h('a', { class: ['btn', 'btn--primary'], href: href('sessions', { window: '7d', source: f.source || '' }) }, 'Show 7 days') : null, { art: true })));
+        : h('div', { class: 'area' }, wanted && canFilter
+          ? empty('No visit matches all of this', '', h('a', { class: ['btn', 'btn--primary'], href: href('sessions', base) }, 'Clear filters'), { art: true })
+          : empty(f.source ? 'This source made no visit here' : 'Nobody came by', '', f.window !== '7d' ? h('a', { class: ['btn', 'btn--primary'], href: href('sessions', { ...f, window: '7d' }) }, 'Show 7 days') : null, { art: true })));
     carryGlyph(root);
 
     return {

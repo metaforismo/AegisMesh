@@ -59,6 +59,8 @@ const OV = {
   by_sensor: [{ sensor_id: 'web', kind: 'http', events: 700, buckets }, { sensor_id: 'ssh-decoy', kind: 'ssh', events: 85, buckets }], top_rules: [{ rule_id: 'PI-001', title: 'Prompt-injection phrasing', severity: 'high', events: 5 }],
   top_sources: [{ source: EVIL, events: 107 }], recent_signals: [{ id: sid(99), time: iso(NOW), sensor: { id: 'c', kind: '' }, classification: 'correlation_signal', source: 'x', summary: EVIL, severity: '', rule_ids: ['COR-005'] }], open_investigations: 2, index: { events: 1787 },
 };
+const group = (code, visitors, o = {}) => ({ code, label: code, rule_id: '', visitors, visits: visitors + 2, new_visitors: visitors, last_seen: iso(NOW), examples: [], ...o });
+const grouped = (...groups) => async () => ({ window: '24h', as_of: iso(NOW), visitors: 359, visits: 448, groups, ungrouped: { visitors: 0, visits: 0 }, examples_withheld: false });
 const missing = async () => { throw Object.assign(new Error('no route'), { status: 404, code: 'not_found' }); };
 function ctx(api, { query = {}, params = {}, can = () => true } = {}) {
   const tools = [];
@@ -74,7 +76,7 @@ function assertEvidence(root, needle) {
 
 test('field: the title is the answer, the drawing carries the visits, received text is evidence', async () => {
   const root = doc.createElement('div');
-  const c = ctx({ overview: async () => OV, sessions: async () => ({ sessions: [visit(1, { source: EVIL, max_severity: 'critical', rule_ids: ['HT-001'] }), visit(2), visit(3)], total_matched: 3, next_cursor: '', bounds: {} }), digest: async () => ({ new_sources: 10 }), campaigns: async () => ({ items: [] }), posture: async () => ({ checks: [] }) });
+  const c = ctx({ overview: async () => OV, sessions: async () => ({ sessions: [visit(1, { source: EVIL, max_severity: 'critical', rule_ids: ['HT-001'] }), visit(2), visit(3)], total_matched: 3, next_cursor: '', bounds: {} }), visitGroups: grouped(group('planted_credential_returned', 1, { examples: [visit(1, { source: EVIL, max_severity: 'critical' })] })), digest: async () => ({ new_sources: 10 }), campaigns: async () => ({ items: [] }), posture: async () => ({ checks: [] }) });
   await field.render(root, c);
   assert.equal(all(root, (n) => n.tagName === 'h1').length, 1);
   assert.equal(one(root, (n) => n.tagName === 'h1').textContent, '785 events in the last 24 hours, about three times the day before');
@@ -107,17 +109,17 @@ test('field: a sample says how many of how many, and from when visits are known'
   let calls = 0;
   await field.render(root, ctx({
     overview: async () => OV,
-    sessions: async (w, s, cursor) => { calls++; return { sessions: Array.from({ length: 40 }, (_, i) => visit(cursor ? 200 + i : i + 1, { first_seen: iso(NOW - 3 * 3600e3), last_seen: iso(NOW - 60e3) })), total_matched: 1325, next_cursor: 'c', bounds: { scan_truncated: true } }; },
+    sessions: async (q, cursor) => { calls++; return { sessions: Array.from({ length: 40 }, (_, i) => visit(cursor ? 200 + i : i + 1, { first_seen: iso(NOW - 3 * 3600e3), last_seen: iso(NOW - 60e3) })), total_matched: 1325, next_cursor: 'c', bounds: { scan_truncated: true } }; },
   }));
   await settle();
   const note = one(root, has('field__note')).textContent;
-  assert.match(note, /^\d+ of 1,325 visits drawn, from the newest \d+\. Before 09:00 only counts are known\.$/);
+  assert.match(note, /^\d+ of 1,325 visits drawn, from the newest \d+\. Before Dec 21 09:00 UTC only counts are known, not visits\.$/);
   assert.equal(calls, 3, 'two more pages at most');
 });
 
 test('field: a cursor that stops working leaves what is drawn', async () => {
   const root = doc.createElement('div');
-  await field.render(root, ctx({ overview: async () => OV, sessions: async (w, s, cursor) => { if (cursor) throw new Error('changed'); return { sessions: [visit(1)], total_matched: 300, next_cursor: 'c' }; } }));
+  await field.render(root, ctx({ overview: async () => OV, sessions: async (q, cursor) => { if (cursor) throw new Error('changed'); return { sessions: [visit(1)], total_matched: 300, next_cursor: 'c' }; } }));
   await settle();
   assert.match(one(root, has('field__note')).textContent, /^1 of 300 visits drawn/);
 });
@@ -130,14 +132,14 @@ test('field: an older server without sessions, digest, campaigns or posture stil
   assert.equal(all(root, has('vol__hit')).length, 48, 'the counts are still drawn');
   assert.match(one(root, has('field__note')).textContent, /No visits to draw/);
   assertEvidence(one(root, has('looks')), 'onerror');
-  assert.match(root.textContent, /open investigations/);
+  assert.match(root.textContent, /open cases/);
 });
 
 test('field: visits that are slow to arrive are drawn in place', async () => {
   const root = doc.createElement('div');
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
-  await field.render(root, ctx({ overview: async () => OV, sessions: () => gate }));
+  await field.render(root, ctx({ overview: async () => OV, sessions: () => gate, visitGroups: async () => { await gate; return grouped(group('canary_touched', 2))(); } }));
   assert.match(one(root, has('field__note')).textContent, /Reading visits/);
   assert.equal(all(root, has('looks--wait')).length, 1);
   release({ sessions: [visit(1), visit(2)], total_matched: 2 });
@@ -162,13 +164,13 @@ test('field: an overview that fails is the shell’s to explain', async () => {
   await assert.rejects(field.render(doc.createElement('div'), ctx({ overview: async () => { throw new Error('down'); } })));
 });
 
-test('sessions: the server’s total in the title, the listed count beside the reading', async () => {
+test('visits: the server’s total in the title; nothing is counted over the rows that happen to be listed', async () => {
   wide = true;
   const root = doc.createElement('div');
   const s = [visit(1, { source: EVIL, actor: { assessment: 'likely_automated', signals: [] } }), visit(2)];
   await sessionsScreen.render(root, ctx({ sessions: async () => ({ sessions: s, total_matched: 139, next_cursor: 'c', bounds: {} }) }));
-  assert.equal(one(root, (n) => n.tagName === 'h1').textContent, '139 sessions in the last 24 hours');
-  assert.match(one(root, has('page-head__lead')).textContent, /^1 of the 2 listed reads as automated/);
+  assert.equal(one(root, (n) => n.tagName === 'h1').textContent, '139 visits in the last 24 hours');
+  assert.doesNotMatch(one(root, has('page-head__lead')).textContent, /\d/, 'no number of its own');
   assertEvidence(root, 'onerror');
   const links = all(root, has('vrow__link')).map((a) => a.getAttribute('href'));
   assert.deepEqual(links, [`#/x?open=${sid(1)}`, `#/x?open=${sid(2)}`], 'wide: beside the list, kept in the address');
@@ -190,7 +192,7 @@ test('sessions: the pane opens the chosen visit, and says so when it is gone', a
   const res = await sessionsScreen.render(root, ctx(api));
   res.mounted();
   await settle();
-  assert.match(one(root, has('pane')).textContent, /no longer in the index/, 'the first row opens by itself');
+  assert.match(one(root, has('pane')).textContent, /can no longer be read here/, 'the first row opens by itself');
   res.update({ name: 'x', path: 'x', query: { open: sid(7) }, params: {} });
   await settle();
   assert.deepEqual(asked, [sid(1), sid(7)]);

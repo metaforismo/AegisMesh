@@ -157,12 +157,12 @@ function maybeShowBanner() {
 // (arguments before the options object). The audit trail is deliberately
 // absent: reading it is an audited action and must only happen on request.
 const CACHEABLE = {
-  overview: 1, events: 3, event: 2, sources: 2, source: 3, sensors: 0, rules: 0, recommendations: 1,
-  node: 0, investigations: 1, investigation: 1, fleet: 0, fleetNodes: 1, fleetNode: 1,
-  sessions: 4, attackSession: 1, coverage: 1, decoys: 1, honeytokens: 1, digest: 1,
+  overview: 1, events: 3, event: 2, sources: 3, source: 3, sensors: 0, rules: 0, recommendations: 1,
+  node: 0, investigations: 1, archivedInvestigations: 0, investigation: 1, fleet: 0, fleetNodes: 1, fleetNode: 1,
+  sessions: 3, visitGroups: 1, attackSession: 1, coverage: 1, decoys: 1, honeytokens: 1, digest: 1,
   campaigns: 0, campaign: 1, posture: 0,
 };
-const CURSOR_ARG = { events: 1, source: 1, sessions: 2 }; // later pages are never cached
+const CURSOR_ARG = { events: 1, source: 1, sources: 1, sessions: 1 }; // later pages are never cached
 // Downloads are audited reads: never cached or prefetched, and not writes.
 // Account and administration reads are never cached either: they change
 // with every write on the settings screens and must show the server's state.
@@ -464,7 +464,7 @@ async function openPalette() {
       { label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?', keywords: ['keys', 'help'], recentId: 'shortcuts', run: () => toggleShortcuts() },
       { label: 'Preferences', icon: 'settings', hint: 'Time zone, default window, density, theme, motion', keywords: ['settings', 'timezone', 'utc', 'local', 'density', 'motion'], recentId: 'preferences', run: (p) => p.navigate('#/settings/preferences') },
       { label: 'Manage API keys', icon: 'key', hint: 'Create or revoke your keys', keywords: ['settings', 'token', 'api key', 'automation'], recentId: 'keys', run: (p) => p.navigate('#/settings/keys') },
-      { label: 'Your sessions', icon: 'devices', hint: 'Where your account is signed in', keywords: ['settings', 'sign out', 'revoke', 'devices'], recentId: 'my-sessions', run: (p) => p.navigate('#/settings/sessions') },
+      { label: 'Your sign-ins', icon: 'devices', hint: 'Where your account is signed in', keywords: ['settings', 'sign out', 'revoke', 'devices'], recentId: 'my-sessions', run: (p) => p.navigate('#/settings/sessions') },
       { label: 'Manage accounts', icon: 'users', hint: 'Administration', perm: 'accounts.read', keywords: ['settings', 'users', 'access', 'admin'], recentId: 'accounts', run: (p) => p.navigate('#/settings/accounts') },
       { label: 'Roles and permissions', icon: 'shield', hint: 'Administration', perm: 'accounts.read', keywords: ['settings', 'roles', 'permissions', 'access', 'admin'], recentId: 'roles', run: (p) => p.navigate('#/settings/roles') },
       { label: 'Console settings', icon: 'settings', hint: 'Organisation name, sign-in banner, defaults', perm: 'settings.read', keywords: ['settings', 'organisation', 'organization', 'banner', 'branding'], recentId: 'console-settings', run: (p) => p.navigate('#/settings/console') },
@@ -474,7 +474,7 @@ async function openPalette() {
         label: `Switch tenant: ${t}`, icon: 'tenant', hint: `Act in tenant ${t}`, keywords: ['tenant', 'switch', t],
         run: () => switchTenant(t),
       })),
-      { label: 'Sign out', icon: 'sign-out', hint: 'End this session', keywords: ['logout', 'log out'], run: () => logout() },
+      { label: 'Sign out', icon: 'sign-out', hint: 'Leave this browser signed out', keywords: ['logout', 'log out'], run: () => logout() },
     ],
   });
 }

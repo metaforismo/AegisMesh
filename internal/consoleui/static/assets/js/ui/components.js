@@ -2,6 +2,7 @@
 // API strings only ever become Text nodes or validated attribute values.
 
 import { h, svg, mount } from '../lib/dom.js';
+import { scopeMeta } from '../lib/address.js';
 import { classificationMeta, isSeverity, severityLabel, capitalize } from '../lib/taxonomy.js';
 import { formatDateTime, formatRelative, truncate, bidiRuns, summaryRuns, formatCount as formatCountInt } from '../lib/format.js';
 import { describeError } from '../lib/api.js';
@@ -68,6 +69,15 @@ export function evidence(value, { block = false, max = 0 } = {}) {
     title: shown !== full ? full : null,
   }, ...evidenceRuns(shown));
 }
+
+// A source wherever one is named: the received key as evidence and, when it
+// is an address of this machine or of a private network, a word that says
+// so. Without it 127.0.0.1 reads as a compromised host.
+export function sourceName(value, { max = 0 } = {}) {
+  const scope = scopeMeta(value);
+  return scope ? h('span', { class: 'srcname' }, evidence(value, { max }), scopeChip(scope)) : evidence(value, { max });
+}
+export const scopeChip = (scope) => (scope ? h('span', { class: ['chip', 'chip--scope'], title: scope.title }, scope.label) : null);
 
 // Direction controls inside evidence are drawn, not applied (lib/format.js,
 // bidiRuns): a small labelled token per control, text everywhere else.
@@ -750,10 +760,17 @@ export function anchorPopover(pop, button, { align = 'left' } = {}) {
     const width = Math.min(known || 320, vw - 16);
     const left = Math.round(Math.max(8, Math.min(align === 'right' ? r.right - width : r.left, vw - width - 8)));
     pop.style.left = `${left}px`;
-    pop.style.top = `${Math.round(r.bottom + 6)}px`;
+    // Under the control; above it when only there it fits; else as low as
+    // the window allows (a long one scrolls inside itself).
+    const vh = document.documentElement.clientHeight || 0;
+    const tall = pop.offsetHeight || 0;
+    const below = r.bottom + 6;
+    const up = tall > 0 && below + tall > vh - 8 && r.top - 6 - tall >= 8;
+    pop.style.top = `${Math.round(up ? r.top - 6 - tall : tall > 0 ? Math.max(8, Math.min(below, vh - 8 - tall)) : below)}px`;
     // Grows out of the control (components.css, .menu), wherever the
     // viewport clamp put the box.
-    pop.style.transformOrigin = popoverOrigin({ anchor: 'left', edge: left, center: (r.left + r.right) / 2, width });
+    const origin = popoverOrigin({ anchor: 'left', edge: left, center: (r.left + r.right) / 2, width });
+    pop.style.transformOrigin = up ? origin.replace(/\btop\b|\b0(px)?$/, 'bottom') : origin;
   };
   pop.addEventListener('beforetoggle', (e) => {
     // Closed, the box has no size yet: its declared width is the estimate.
@@ -765,6 +782,8 @@ export function anchorPopover(pop, button, { align = 'left' } = {}) {
     button.setAttribute('aria-expanded', String(open));
   });
   button.setAttribute('aria-expanded', 'false');
+  // For a popover whose content arrives after it opened.
+  pop.place = () => { if (pop.matches?.(':popover-open')) place(pop.offsetWidth); };
   return pop;
 }
 

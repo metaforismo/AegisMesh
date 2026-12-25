@@ -91,8 +91,8 @@ export default {
           kv([
             ['Listen', s.listen ? h('code', null, s.listen) : ''],
             ['Process isolation', s.process_isolation ? 'Separate process' : 'In-process'],
-            ['Events indexed', formatCount(s.events_total)],
-            ['Last event', s.last_event_at ? timeEl(s.last_event_at, { relative: true }) : h('span', { class: 'muted' }, 'none indexed')],
+            ['Events to read', formatCount(s.events_total)],
+            ['Last event', s.last_event_at ? timeEl(s.last_event_at, { relative: true }) : h('span', { class: 'muted' }, 'none to read')],
           ]),
           barList(CLASSIFICATIONS.map((c) => ({
             label: clsChip(c),

@@ -12,7 +12,10 @@ import { boundsNote } from '../lib/story.js';
 import { eventKey } from '../lib/origin.js';
 import { surfacesText, visitBrief, readingOf } from '../lib/visit.js';
 import { readingTally, realKinds, realSensors } from '../lib/presence.js';
-import { pageHead, kv, sevChip, evidence, empty, pager, chipList, timeEl } from '../ui/components.js';
+import { pageHead, kv, sevChip, evidence, scopeChip, empty, pager, chipList, timeEl } from '../ui/components.js';
+import { downloadMenu } from '../ui/download-menu.js';
+import { scopeMeta } from '../lib/address.js';
+import { readCoverage, coveredWhen, coverageNote } from '../lib/coverage.js';
 import { trackGlyph, trackKey, carryGlyph } from '../ui/track.js';
 import { visitsView } from '../ui/presence.js';
 import { eventLog } from '../ui/eventlog.js';
@@ -35,7 +38,8 @@ function visitRow(s) {
 // Gaps between events by length. The server's histogram covers every kept
 // event; without it the loaded ones are measured here, and it says so.
 function paceView(rows, srv) {
-  const c = cadence(rows.map((e) => e.time));
+  // Signals carry the time AegisMesh wrote them, not the visitor's pace.
+  const c = cadence(rows.filter((e) => e.classification !== 'correlation_signal').map((e) => e.time));
   const from = srv && srv.gaps > 0 ? { bins: srv.bins, peak: srv.peak, all: true } : c.gaps ? { bins: c.bins, peak: c.peak, all: false } : null;
   if (!from) return h('p', { class: 'quiet' }, 'Two events are needed to measure a gap.');
   const max = Math.max(1, ...from.bins.map((b) => b.count));
@@ -58,7 +62,7 @@ export default {
     const [res, origin, vis] = await Promise.all([
       ctx.api.source(key, '', FIRST_PAGE, { signal: ctx.signal }),
       originContext(ctx),
-      Promise.resolve(ctx.api.sessions?.('7d', key, '', 200, { signal: ctx.signal })).catch(() => null),
+      Promise.resolve(ctx.api.sessions?.({ window: '7d', source: key }, '', 200, { signal: ctx.signal })).catch(() => null),
     ]);
     const s = res.source || {};
     const rows = Array.isArray(res.events) ? res.events : [];
@@ -69,7 +73,9 @@ export default {
     // ---- The answer: how often it came, else how much it sent ----
     const since = s.first_seen ? dayLabel(s.first_seen) : '';
     const sinceText = !since ? '' : since === 'Today' || since === 'Yesterday' ? ` since ${since.toLowerCase()}` : ` since ${since}`;
-    const title = made ? [evidence(key, { max: 80 }), ` made ${plural(made, 'visit')} in the last 7 days`] : total ? [evidence(key, { max: 80 }), ` sent ${plural(total, 'event')}${sinceText}`] : ['No indexed events from ', evidence(key, { max: 80 })];
+    const cover = readCoverage(vis?.window_coverage);
+    const when = coveredWhen(cover, 'in the last 7 days');
+    const title = made ? [evidence(key, { max: 80 }), ` made ${plural(made, 'visit')} ${when}`] : total ? [evidence(key, { max: 80 }), ` sent ${plural(total, 'event')}${sinceText}`] : ['Nothing to read from ', evidence(key, { max: 80 })];
 
     // ---- The drawing ----
     let drawing = null;
@@ -80,7 +86,7 @@ export default {
       const b = Math.max(...lasts);
       const pad = Math.max(30e3, (b - a) * 0.02);
       drawing = h('section', { class: 'presence-wrap', 'aria-label': 'When it came, drawn' },
-        h('div', { class: 'field__bar' }, h('p', { class: 'field__note' }, visits.length < made ? `Newest ${formatCount(visits.length)} of ${formatCount(made)} visits drawn.` : made === 1 ? 'Its only visit in 7 days.' : `All ${formatCount(made)} drawn, from ${formatRelative(new Date(a).toISOString())} to ${formatRelative(new Date(b).toISOString())}.`), h('div', { class: 'field__tools' }, trackKey())),
+        h('div', { class: 'field__bar' }, h('p', { class: 'field__note' }, visits.length < made ? `Newest ${formatCount(visits.length)} of ${formatCount(made)} visits drawn.` : made === 1 ? 'Its only visit in this time.' : `All ${formatCount(made)} drawn, from ${formatRelative(new Date(a).toISOString())} to ${formatRelative(new Date(b).toISOString())}.`), h('div', { class: 'field__tools' }, trackKey())),
         visitsView(visits, { start: a - pad, end: b + pad, sessionHref }));
     }
     const tally = readingTally(visits);
@@ -114,12 +120,13 @@ export default {
       pageHead({
         crumbs: [['Sources', '#/sources'], ['Source', null]],
         title,
-        lead: total ? [sevChip(s.max_severity), h('span', null, `${plural(total, 'event')} on ${surfacesText(realKinds(s.kinds))}${sinceText}. Last seen ${formatRelative(s.last_seen)}.`), h('span', { class: 'page-head__qual' }, ' An address as recorded, not an identity.')] : null,
-        actions: [h('a', { class: 'btn', href: href('events', { source: key }) }, 'All its events')],
+        lead: total ? [sevChip(s.max_severity), scopeChip(scopeMeta(key)), h('span', null, `${plural(total, 'event')} on ${surfacesText(realKinds(s.kinds))}${sinceText}. Last seen ${formatRelative(s.last_seen)}.`), h('span', { class: 'page-head__qual' }, ` ${[coverageNote(cover), 'An address as recorded, not an identity.'].filter(Boolean).join(' ')}`)] : null,
+        actions: [total ? downloadMenu(ctx, { label: 'Get its files', scope: { source: key }, covers: 'this source', source: key }) : null, h('a', { class: 'btn', href: href('events', { source: key }) }, 'All its events')],
         about: [
           ['Who this is', 'The value is what the decoys recorded, and whoever sent it can influence it. NAT and proxies can combine several people in one address, and one person can use several.'],
-          ['Its visits', 'Consecutive events from this source, split where it went quiet for more than 30 minutes. They are rebuilt from the newest indexed events of the last 7 days, so older visits may be missing.'],
-          ['Pace', 'Short, regular gaps are typical of scripts and agent tool loops; irregular ones of people. Rules’ own signals and clock precision also shape the gaps. It is an observation, not a verdict.'],
+          scopeMeta(key) ? [scopeMeta(key).label, scopeMeta(key).title] : null,
+          ['Its visits', 'What it did, split where it went quiet for more than 30 minutes. They are rebuilt from the newest events, so older visits may be missing.'],
+          ['Pace', 'Short, regular gaps are typical of scripts and agent tool loops; irregular ones of people. What AegisMesh wrote itself is left out. Clock precision can shape the shortest gaps. It is an observation, not a verdict.'],
           vis?.bounds ? ['What it is built from', boundsNote(vis.bounds)] : null,
         ],
       }),
@@ -131,7 +138,7 @@ export default {
             h('ol', { class: 'vrows' }, visits.slice(0, LISTED).map(visitRow))) : null,
           h('section', { class: ['area', 'area--list'], 'aria-labelledby': 'events-title' },
             h('div', { class: 'area__head' }, h('h2', { id: 'events-title' }, 'Events')),
-            log ? [log.el, pagerSlot] : empty('No indexed events', 'They may have aged out of the index.', null, { art: true }))),
+            log ? [log.el, pagerSlot] : empty('No events to read', 'They may have aged out of memory. Older evidence stays on disk.', null, { art: true }))),
         h('div', { class: 'story-side' },
           visits.length ? side('How its visits read', h('p', null, read.length ? `Of ${formatCount(tally.total)}, ${read.join(', ')}.` : 'No clear reading.'), h('p', { class: 'note' }, 'A reading, not a verdict.')) : null,
           camps.length ? side('Same steps as others', h('ul', { class: 'plain-list' }, camps.slice(0, 6).map((id) => {
@@ -141,7 +148,7 @@ export default {
           }))) : null,
           side('Pace', paceSlot),
           side('Details', kv([
-            ['Canary touches', formatCount(s.canary_invocations)],
+            ['Decoy tool calls', formatCount(s.canary_invocations)],
             ['Linked by rules', formatCount(s.signals)],
             ['Decoys', chipList(realSensors(s), { max: 12 })],
             ['First seen', timeEl(s.first_seen)],

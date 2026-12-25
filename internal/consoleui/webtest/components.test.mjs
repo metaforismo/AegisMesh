@@ -36,7 +36,7 @@ test('severity mark: one shape everywhere, including "none" and the signal varia
 
 test('classification chip uses a shape glyph and the word', () => {
   const el = clsChip('canary_invocation');
-  assert.equal(el.textContent, 'Canary invocation');
+  assert.equal(el.textContent, 'Decoy tool call');
   assert.equal(cls(el.childNodes[0]), 'glyph glyph--canary');
   assert.equal(cls(clsChip('<x>').childNodes[0]), 'glyph');
 });

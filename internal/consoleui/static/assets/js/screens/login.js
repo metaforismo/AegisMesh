@@ -40,24 +40,25 @@ function sketch() {
   return svgEl;
 }
 
-// The token form. Collapsed behind "Use an operator token" when single
-// sign-on is the primary way in.
+// The key form. Collapsed behind "Use a key or token" when single
+// sign-on is the primary way in. One field takes both kinds, because a
+// colleague with a new API key has no other place to paste it.
 function tokenForm({ api, onLogin, collapsed }) {
   const error = h('p', { class: 'field__error', role: 'alert', id: 'token-error' });
   const input = h('input', {
     class: ['input', 'input--mono'], id: 'token', name: 'token', type: 'password', autocomplete: 'off',
     spellcheck: 'false', required: true, 'aria-describedby': 'token-hint token-error', maxlength: 512,
   });
-  const submit = h('button', { class: ['btn', collapsed ? '' : 'btn--primary', 'btn--block'], type: 'submit' }, 'Sign in with token');
+  const submit = h('button', { class: ['btn', collapsed ? '' : 'btn--primary', 'btn--block'], type: 'submit' }, 'Sign in');
   const setBusy = (busy) => {
     submit.disabled = busy;
-    submit.replaceChildren(...(busy ? [h('span', { class: ['spinner', collapsed ? '' : 'spinner--inverse'], 'aria-hidden': 'true' }), 'Signing in…'] : ['Sign in with token']));
+    submit.replaceChildren(...(busy ? [h('span', { class: ['spinner', collapsed ? '' : 'spinner--inverse'], 'aria-hidden': 'true' }), 'Signing in…'] : ['Sign in']));
   };
   const form = h('form', { class: 'login__form', novalidate: true },
     h('div', { class: 'field' },
-      h('label', { class: 'field__label', for: 'token' }, 'Operator token'),
+      h('label', { class: 'field__label', for: 'token' }, 'Key or token'),
       input,
-      h('span', { class: 'field__hint', id: 'token-hint' }, 'Printed once by ', h('code', null, 'aegismesh console token'), '. It is swapped for a session cookie and not kept in the browser.')),
+      h('span', { class: 'field__hint', id: 'token-hint' }, 'Paste the API key a colleague gave you (it starts with ', h('code', null, 'amk_'), '), or the token ', h('code', null, 'aegismesh console token'), ' printed. It is not kept in the browser.')),
     error,
     submit);
 
@@ -67,7 +68,7 @@ function tokenForm({ api, onLogin, collapsed }) {
     error.textContent = '';
     input.removeAttribute('aria-invalid');
     if (!token) {
-      error.textContent = 'Enter your operator token.';
+      error.textContent = 'Paste your key or token.';
       input.setAttribute('aria-invalid', 'true');
       input.focus();
       return;
@@ -80,7 +81,7 @@ function tokenForm({ api, onLogin, collapsed }) {
     } catch (err) {
       input.setAttribute('aria-invalid', 'true');
       error.textContent = err instanceof ApiError && err.status === 401
-        ? 'That token was not accepted. Check for a missing character, or generate a new one.'
+        ? 'That was not accepted. Check that you pasted all of it, or ask whoever runs AegisMesh for a new key.'
         : describeError(err).detail;
       setBusy(false);
       input.focus();
@@ -89,7 +90,7 @@ function tokenForm({ api, onLogin, collapsed }) {
 
   if (!collapsed) return { el: form, focus: () => input.focus() };
   const details = h('details', { class: 'login__alt' },
-    h('summary', { class: 'login__alt-summary' }, icon('key', { size: 'sm' }), 'Use an operator token'),
+    h('summary', { class: 'login__alt-summary' }, icon('key', { size: 'sm' }), 'Use a key or token'),
     form);
   details.addEventListener('toggle', () => { if (details.open) input.focus(); });
   return { el: details, focus: () => {} };
@@ -140,7 +141,7 @@ export default {
     }
     if (opts.primary === 'none') {
       parts.push(banner('warn', 'No sign-in method is enabled',
-        h('p', null, 'This console accepts neither operator tokens nor single sign-on. An administrator can enable one in the ', h('code', null, 'console'), ' section of the AegisMesh configuration.')));
+        h('p', null, 'This console accepts neither keys and tokens nor single sign-on. An administrator can enable one in the ', h('code', null, 'console'), ' section of the AegisMesh configuration.')));
     }
 
     let errorBlock = null;
@@ -160,6 +161,7 @@ export default {
         h('div', { class: 'brand' }, brandMark(), h('span', { class: 'brand__word' }, 'AegisMesh')),
         h('div', { class: 'login__card' },
           h('h1', { id: 'page-title', tabindex: '-1' }, org ? `Sign in to ${org}` : 'Sign in to AegisMesh'),
+          h('p', { class: 'login__what' }, 'AegisMesh runs decoys: fake services nobody should use. This console shows who came, and what they tried.'),
           bannerText ? h('section', { class: 'login__banner', 'aria-label': 'Notice from your organisation' }, h('p', null, bannerText)) : null,
           notice ? banner('info', null, notice) : null,
           errorBlock,

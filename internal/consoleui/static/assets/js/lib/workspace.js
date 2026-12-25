@@ -21,9 +21,9 @@ export const STATUS_WORDS = Object.freeze({
   closed: { label: 'Closed', hint: 'Done; the evidence and notes stay' },
 });
 
-export const ACTIVITY_KINDS = Object.freeze(['created', 'status', 'priority', 'title', 'assignee', 'note', 'attach', 'detach']);
+export const ACTIVITY_KINDS = Object.freeze(['created', 'status', 'priority', 'title', 'assignee', 'note', 'attach', 'detach', 'archive', 'restore']);
 const ACTIVITY_WORDS = Object.freeze({
-  created: { verb: 'opened the investigation', icon: 'plus' },
+  created: { verb: 'opened the case', icon: 'plus' },
   status: { verb: 'changed the status', icon: 'refresh' },
   priority: { verb: 'changed the priority', icon: 'flag' },
   title: { verb: 'renamed it', icon: 'settings' },
@@ -31,6 +31,8 @@ const ACTIVITY_WORDS = Object.freeze({
   note: { verb: 'added a note', icon: 'digest' },
   attach: { verb: 'attached evidence', icon: 'plus' },
   detach: { verb: 'detached evidence', icon: 'close' },
+  archive: { verb: 'archived the case', icon: 'inbox' },
+  restore: { verb: 'restored the case', icon: 'refresh' },
 });
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 const isTime = (v) => typeof v === 'string' && RFC3339.test(v) && !Number.isNaN(Date.parse(v));
@@ -68,6 +70,9 @@ export function workspaceFeatures(inv) {
     activity: Array.isArray(o.activity),
     summary: Boolean(o.summary && typeof o.summary === 'object'),
     origin: 'origin' in o,
+    // Round 11: evidence kept with the case, and an end for it.
+    evidence: Array.isArray(o.evidence),
+    archive: 'archived_at' in o,
   };
 }
 
@@ -144,6 +149,51 @@ export function mergeFeed(activity, notes) {
 export function activityWords(kind) {
   return ACTIVITY_WORDS[kind] || { verb: 'changed it', icon: 'history' };
 }
+
+// ---- Evidence kept with the case (round 11) --------------------------------------
+
+// What an operator needs to know about each attached event: will it still be
+// here when someone asks? The order is the one a reader should worry in.
+export const EVIDENCE_STATES = Object.freeze({
+  altered: { label: 'Altered', short: 'altered', text: 'The copy kept with this case is missing or was changed after it was stored. Do not rely on it.' },
+  gone: { label: 'Gone', short: 'gone', text: 'It can no longer be read here. Only its id is left on the case.' },
+  indexed: { label: 'Only in memory', short: 'only in memory', text: 'No copy is kept with this case. It can be read now, but not once newer events push it out.' },
+  kept: { label: 'Kept', short: 'kept with this case', text: 'A copy is stored with this case, and it still matches its hash.' },
+});
+export const EVIDENCE_REASONS = Object.freeze({
+  attached_before: 'attached before cases kept copies',
+  not_indexed: 'it could not be read when it was attached',
+  encryption: 'evidence is encrypted at rest, and a copy would not be',
+  disabled: 'keeping copies is turned off on this server',
+  case_limit: 'this case already keeps as much as one case may (8 MiB)',
+  total_limit: 'all cases together already keep as much as they may',
+  disk_low: 'the disk was too full',
+  unverifiable: 'the event did not match its own hash',
+  hash_mismatch: 'the copy does not match its hash',
+  copy_missing: 'the copy is missing',
+});
+// Attaching the same event again tries to keep a copy again.
+const RETRY = new Set(['case_limit', 'total_limit', 'disk_low']);
+
+// Per state: how many, why, and which ids. Null from an older server.
+export function evidenceLedger(inv) {
+  if (!Array.isArray(inv?.evidence)) return null;
+  const items = inv.evidence.filter((e) => e && typeof e.event_id === 'string' && Object.hasOwn(EVIDENCE_STATES, e.state))
+    .map((e) => ({ id: e.event_id, state: e.state, reason: Object.hasOwn(EVIDENCE_REASONS, e.reason) ? e.reason : '', searched: isTime(e.searched_at), kept: isTime(e.kept_at) ? e.kept_at : '' }));
+  const by = Object.fromEntries(Object.keys(EVIDENCE_STATES).map((k) => [k, items.filter((e) => e.state === k)]));
+  return { items, by, total: items.length, retry: by.indexed.filter((e) => RETRY.has(e.reason)).map((e) => e.id), of: new Map(items.map((e) => [e.id, e])) };
+}
+
+// "All 16 events are kept with this case." or "12 kept with this case, 3
+// only in memory and 1 gone."
+export function ledgerText(l) {
+  if (!l || !l.total) return '';
+  if (l.by.kept.length === l.total) return l.total === 1 ? 'The event is kept with this case.' : `All ${l.total} events are kept with this case.`;
+  const parts = ['kept', 'indexed', 'gone', 'altered'].filter((k) => l.by[k].length).map((k) => `${l.by[k].length} ${EVIDENCE_STATES[k].short}`);
+  return `${parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`}.`;
+}
+
+export const isArchived = (inv) => isTime(inv?.archived_at);
 
 // ---- Assignee -----------------------------------------------------------------
 
@@ -239,7 +289,7 @@ export function orderCases(list) {
 export function casesAnswer(list, meId = '') {
   const all = Array.isArray(list) ? list : [];
   const live = all.filter((i) => i.status !== 'closed');
-  if (!all.length) return 'No investigations yet';
+  if (!all.length) return 'No cases yet';
   if (!live.length) return `No open cases, ${all.length} closed`;
   const head = `${live.length} open case${live.length === 1 ? '' : 's'}`;
   if (!meId || !live.some((i) => 'assignee' in i)) return head;
@@ -250,23 +300,33 @@ export function casesAnswer(list, meId = '') {
 
 // ---- Coming back to a case ------------------------------------------------------
 
-// When this browser last showed each case, so a return can say what others
-// changed since. Case ids and times only, the newest 200, per browser.
+// When each account was last shown each case, so a return can say what others
+// changed since. Someone else signing in on the same browser has never been
+// here. Case ids and times only, the newest 200 for each of the last eight
+// accounts, in this browser: the server keeps no such record.
 export const SEEN_KEY = 'aegismesh.cases-seen';
-export function readCaseSeen(storage) {
+const SEEN_CASES = 200;
+const SEEN_ACCOUNTS = 8;
+const plainObject = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+function readSeen(storage) {
   try {
-    const raw = JSON.parse(storage?.getItem(SEEN_KEY) || '{}');
-    return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([k, v]) => isOpaqueId(k) && isTime(v)).slice(-200));
+    return Object.fromEntries(Object.entries(plainObject(JSON.parse(storage?.getItem(SEEN_KEY) || '{}')))
+      .filter(([who, v]) => isPrincipalId(who) && v && typeof v === 'object').slice(-SEEN_ACCOUNTS));
   } catch {
     return {};
   }
 }
-export function writeCaseSeen(storage, id, at) {
-  if (!isOpaqueId(id) || !isTime(at)) return false;
-  const all = readCaseSeen(storage);
-  delete all[id];
+export function readCaseSeen(storage, who) {
+  if (!isPrincipalId(who)) return {};
+  return Object.fromEntries(Object.entries(plainObject(readSeen(storage)[who])).filter(([k, v]) => isOpaqueId(k) && isTime(v)).slice(-SEEN_CASES));
+}
+export function writeCaseSeen(storage, who, id, at) {
+  if (!isPrincipalId(who) || !isOpaqueId(id) || !isTime(at)) return false;
+  const mine = readCaseSeen(storage, who);
+  delete mine[id];
+  const { [who]: _, ...others } = readSeen(storage);
   try {
-    storage?.setItem(SEEN_KEY, JSON.stringify(Object.fromEntries([...Object.entries(all), [id, at]].slice(-200))));
+    storage?.setItem(SEEN_KEY, JSON.stringify(Object.fromEntries([...Object.entries(others), [who, Object.fromEntries([...Object.entries(mine), [id, at]].slice(-SEEN_CASES))]].slice(-SEEN_ACCOUNTS))));
     return true;
   } catch {
     return false;
@@ -340,14 +400,14 @@ export function investigationDraft({ kind, label = '', source = '', id = '', eve
   const count = Number.isInteger(eventCount) && eventCount >= 0 ? Math.min(eventCount, MAX_EVIDENCE) : null;
   const title = kind === 'campaign'
     ? clip(`Campaign: ${text(label, 160) || id}`, 200)
-    : clip(`Session from ${text(source, 160) || id}`, 200);
+    : clip(`Visit from ${text(source, 160) || id}`, 200);
   const capped = Number.isInteger(eventCount) && eventCount > MAX_EVIDENCE;
   const what = count === null ? 'The member events will be attached' : `${count === 1 ? 'One event' : `${count} events`} will be attached`;
   return {
     title,
     count,
     capped,
-    sentence: `${what}${capped ? ` (the newest ${MAX_EVIDENCE} of ${eventCount}, newest per session first)` : ''}. A first note records ${kind === 'campaign' ? 'the campaign’s basis and its caveat' : 'the session and its caveat'}.`,
+    sentence: `${what}${capped ? ` (the newest ${MAX_EVIDENCE} of ${eventCount}, newest per visit first)` : ''}. A first note records ${kind === 'campaign' ? 'the campaign’s basis and its caveat' : 'the visit and its caveat'}.`,
   };
 }
 

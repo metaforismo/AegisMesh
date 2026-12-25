@@ -38,7 +38,7 @@ test('the line over every screen: only while something is wrong, and it says wha
   const now = lossNotice(NODE({ storage: { disk_low: true }, bus: drops(0, 0, 4183) }));
   assert.equal(now.level, 'now');
   assert.match(now.title, /disk is low, so ordinary events are being discarded/);
-  assert.match(now.detail, /Canary, planted-credential and high-severity events are still kept\. 4,183 discarded so far/);
+  assert.match(now.detail, /Decoy tool calls, planted credentials and high-severity events are still kept\. 4,183 discarded so far/);
   const past = lossNotice(NODE({ bus: drops(3, 0, 0) }));
   assert.equal(past.level, 'past');
   assert.notEqual(past.key, lossNotice(NODE({ bus: drops(4, 0, 0) })).key, 'a dismissed line returns when the count grows');
@@ -46,7 +46,7 @@ test('the line over every screen: only while something is wrong, and it says wha
 });
 
 test('node: the title answers whether anything is being lost, worst first', () => {
-  assert.equal(nodeAnswer(NODE()).title, 'Healthy, and every event was kept');
+  assert.equal(nodeAnswer(NODE()).title, 'Healthy, and nothing was lost on the way in');
   assert.match(nodeAnswer(NODE({ storage: { disk_low: true, healthy: true }, bus: drops(0, 9, 1) })).title, /disk is low/);
   assert.match(nodeAnswer(NODE({ bus: drops(5, 9, 0) })).title, /9 important events could not be kept/);
   assert.match(nodeAnswer(NODE({ sensors: { wanted: 4, started: 3 }, healthy: false })).title, /1 decoy did not start/);

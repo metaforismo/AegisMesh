@@ -12,7 +12,7 @@ import { parseHash } from '../static/assets/js/lib/route.js';
 test('chips: one per active filter, in contract order, each removing only itself', () => {
   const chips = activeFilterChips({ severity: 'high', source: '203.0.113.7', classification: 'canary_invocation' });
   assert.deepEqual(chips.map((c) => c.key), ['classification', 'source', 'severity']);
-  assert.equal(chips[0].text, 'Canary invocation');
+  assert.equal(chips[0].text, 'Decoy tool call');
   assert.equal(chips[2].text, 'High or higher');
   const q = parseHash(chips[1].removeHref).query;
   assert.deepEqual(q, { classification: 'canary_invocation', severity: 'high' });

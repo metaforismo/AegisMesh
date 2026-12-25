@@ -15,7 +15,7 @@ test('built-in roles grant the agreed sets; admin holds the whole catalogue', ()
   assert.deepEqual(P.BUILTIN_PERMS.viewer, ['evidence.read', 'analysis.read', 'investigations.read', 'fleet.read', 'keys.self']);
   assert.deepEqual([...P.BUILTIN_PERMS.analyst].sort(), [...P.BUILTIN_PERMS.viewer, 'evidence.export', 'reports.download', 'investigations.write'].sort());
   assert.deepEqual([...P.BUILTIN_PERMS.admin].sort(), [...P.PERMISSION_IDS].sort());
-  assert.equal(P.PERMISSION_IDS.length, 18);
+  assert.equal(P.PERMISSION_IDS.length, 19);
   for (const id of ['accounts.manage', 'roles.manage', 'settings.manage', 'fleet.manage', 'sessions.manage']) assert.equal(P.CATALOGUE.find((p) => p.id === id).risk, 'high', id);
 });
 
@@ -98,8 +98,8 @@ test('role wording: summary, counts, risk, names, refusals', () => {
 test('catalogue from the server: validated, unknown risk kept as unknown, falls back to the built-in copy', () => {
   const c = P.normalizeCatalogue({ items: [{ id: 'evidence.read', group: 'Evidence', label: 'Read', risk: 'low' }, { id: 'BAD', label: 'x' }, { id: 'new.perm', group: '', label: '', risk: 'cosmic' }] });
   assert.deepEqual(c.map((x) => [x.id, x.group, x.risk]), [['evidence.read', 'Evidence', 'low'], ['new.perm', 'Other', 'unknown']]);
-  assert.equal(P.normalizeCatalogue(null).length, 18);
-  assert.deepEqual(P.groupCatalogue(P.CATALOGUE).map((g) => g.group), ['Evidence', 'Investigations', 'Audit', 'Fleet', 'Access', 'Settings and system']);
+  assert.equal(P.normalizeCatalogue(null).length, 19);
+  assert.deepEqual(P.groupCatalogue(P.CATALOGUE).map((g) => g.group), ['Evidence', 'Cases', 'Audit', 'Fleet', 'Access', 'Settings and system']);
 });
 
 const TTL = { key: 'console.session_ttl_seconds', constraints: { min: 900, max: 86400, unit: 's', reason_max_len: 200 }, applies: 'live' };

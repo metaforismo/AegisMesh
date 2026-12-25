@@ -155,13 +155,18 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
     // `node` ("local" or a node id) pins the detail to one origin; ids are
     // unique only within an origin. Empty lets the server choose (local first).
     event: (id, node, opts) => get(`/events/${seg(id)}`, node ? { node } : undefined, opts),
-    sources: (window, limit, opts) => get('/sources', { window, limit }, opts),
+    // Round 11: `query` is { window, sort }; the server orders and pages the
+    // whole list. An older server knows only `window` and `limit`.
+    sources: (query, cursor, limit, opts) => get('/sources', { ...query, cursor, limit }, opts),
     source: (source, cursor, limit, opts) => get(`/sources/${seg(source)}`, { cursor, limit }, opts),
     sensors: (opts) => get('/sensors', undefined, opts),
     rules: (opts) => get('/rules', undefined, opts),
     recommendations: (limit, opts) => get('/recommendations', { limit }, opts),
     node: (opts) => get('/node', undefined, opts),
+    // `status` '' lists every active case. Archived ones (round 11) are a
+    // list of their own.
     investigations: (status, opts) => get('/investigations', { status }, opts),
+    archivedInvestigations: (opts) => get('/investigations', { archived: 'true' }, opts),
     // Round 8: who a case can be assigned to (principals with
     // investigations.read); older servers answer 404.
     assignees: (opts) => get('/investigations/assignees', undefined, opts),
@@ -175,6 +180,11 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
     addNote: (id, text) => request('POST', `/investigations/${seg(id)}/notes`, { body: { text } }),
     attachEvent: (id, eventId) => request('PUT', `/investigations/${seg(id)}/events/${seg(eventId)}`),
     detachEvent: (id, eventId) => request('DELETE', `/investigations/${seg(id)}/events/${seg(eventId)}`),
+    // Round 11: an archived case is read-only; only an archived one can be
+    // deleted, and that is permanent.
+    archiveInvestigation: (id) => request('POST', `/investigations/${seg(id)}/archive`),
+    restoreInvestigation: (id) => request('POST', `/investigations/${seg(id)}/restore`),
+    deleteInvestigation: (id) => request('DELETE', `/investigations/${seg(id)}`),
     audit: (filters, cursor, limit, opts) => get('/audit', { ...filters, cursor, limit }, opts),
     verifyAudit: (opts) => get('/audit/verify', undefined, opts),
 
@@ -183,7 +193,11 @@ export function createApi({ fetchImpl = globalThis.fetch?.bind(globalThis), base
     // Derived views (ADR-0022). Downloads return the raw Response (an
     // attachment); the caller reads it as a Blob and never trusts its
     // Content-Disposition filename.
-    sessions: (window, source, cursor, limit, opts) => get('/sessions', { window, source, cursor, limit }, opts),
+    // `query` is { window, source, severity, reading, rule, group }; the last
+    // four are round 11 and an older server refuses them.
+    sessions: (query, cursor, limit, opts) => get('/sessions', { ...query, cursor, limit }, opts),
+    // Round 11: what the visitors of a window did, counted over all of them.
+    visitGroups: (window, opts) => get('/visit-groups', { window }, opts),
     attackSession: (id, opts) => get(`/sessions/${seg(id)}`, undefined, opts),
     coverage: (window, opts) => get('/coverage', { window }, opts),
     exportIndicators: (scope, format, opts) => get('/export/indicators', { ...scope, format }, { ...opts, raw: true }),
@@ -285,9 +299,9 @@ export function describeError(err) {
 const LIST_OF = Object.freeze({
   event: ['#/events', 'Go to events'],
   source: ['#/sources', 'Go to sources'],
-  attack_session: ['#/sessions', 'Go to sessions'],
+  attack_session: ['#/sessions', 'Go to visits'],
   campaign: ['#/campaigns', 'Go to campaigns'],
-  investigation: ['#/investigations', 'Go to investigations'],
+  investigation: ['#/investigations', 'Go to cases'],
   fleet_node: ['#/fleet', 'Go to the fleet'],
 });
 const OVERVIEW = ['#/overview', 'Go to the field'];

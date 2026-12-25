@@ -11,11 +11,11 @@ import { TOUR_KEY, tourStepsFor, tourPlacement } from '../lib/viz.js';
 const STEPS = [
   // `avoid`: what the step talks about, which the popover must not cover.
   { target: '.field__plot', avoid: ['.page-head__title'], title: 'This is the field', text: 'Each band is one of your decoys and time runs left to right. Every stroke is a visit, on the decoys it touched. Click one to read its story.' },
-  { target: '.field__tools', avoid: ['.field__names'], title: 'Weight, texture, shape', text: 'A heavier line has a higher severity. Dashes read as automated. A yellow diamond touched a canary. The key is always here, and so is a table with the same visits.' },
-  { target: '.vol', avoid: ['.field__names'], title: 'Choose the hours', text: 'The strip under the lanes counts every event. Click a bar to open its events, or drag across it to look closer at those hours.' },
-  { target: '.area', title: 'Start here', text: 'The visits that stand out, and why, one per source. Events are observations: the console says what a decoy recorded, not who did it.' },
-  { target: '[data-area="Visitors"]:not(.tabbar__link), .tabbar__link[data-area="Visitors"]', title: 'Follow a visitor', text: 'Sessions, sources and campaigns: one visit step by step, everything from one address, and different sources that took the same steps.' },
-  { target: '.top-search', title: 'Jump anywhere', text: () => `Press ${isApple() ? '⌘' : 'Ctrl'} K to search events, sources, sessions, rules and the guide. The help button beside it explains every term.` },
+  { target: '.field__tools', avoid: ['.field__names'], title: 'Weight, texture, shape', text: 'A heavier line has a higher severity. Dashes read as automated. A yellow diamond called a decoy tool. The key is always here, and so is a table with the same visits.' },
+  { target: '.vol', avoid: ['.field__names'], title: 'Choose the hours', text: 'The strip under the lanes counts every event, and in plum what AegisMesh linked. Click a bar to open its events, or drag across it to look closer at those hours.' },
+  { target: '.area', title: 'Start here', text: 'What visitors did, the most telling first. Each heading opens everyone who did it. The console says what a decoy recorded, not who was behind it.' },
+  { target: '[data-area="Visitors"]:not(.tabbar__link), .tabbar__link[data-area="Visitors"]', title: 'Follow a visitor', text: 'Visits, sources and campaigns: one visit step by step, everything from one address, and different sources that took the same steps.' },
+  { target: '.top-search', title: 'Jump anywhere', text: () => `Press ${isApple() ? '⌘' : 'Ctrl'} K to search events, sources, visits, rules and the guide. The help button beside it explains every term.` },
 ];
 
 let active = null;

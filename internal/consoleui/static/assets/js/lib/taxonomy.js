@@ -35,7 +35,7 @@ export const CLASSIFICATIONS = Object.freeze(['interaction', 'canary_invocation'
 
 const CLASSIFICATION_META = Object.freeze({
   interaction: { label: 'Interaction', glyph: 'interaction' },
-  canary_invocation: { label: 'Canary invocation', glyph: 'canary' },
+  canary_invocation: { label: 'Decoy tool call', glyph: 'canary' },
   correlation_signal: { label: 'Correlation signal', glyph: 'signal' },
 });
 
@@ -71,7 +71,7 @@ export const AUDIT_ACTIONS = Object.freeze([
   'session.login', 'session.login_failed', 'session.logout',
   'session.oidc_login', 'session.oidc_denied', 'session.tenant_switch',
   'investigation.create', 'investigation.update', 'investigation.note',
-  'investigation.attach', 'investigation.detach', 'audit.read', 'audit.verify',
+  'investigation.attach', 'investigation.detach', 'investigation.archive', 'investigation.restore', 'investigation.delete', 'audit.read', 'audit.verify',
   'authz.denied',
   'fleet.token.create', 'fleet.token.delete', 'fleet.node.enroll', 'fleet.node.revoke',
   'fleet.node.rejected',
