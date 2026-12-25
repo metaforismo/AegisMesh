@@ -27,7 +27,7 @@ func (c *digestCmd) Help() string {
 
   digest --since 24h --data-dir ./data --format md
 
-On demand only: no scheduler, delivery or egress. Reads at most 8192 verified
+On demand only: no scheduler, delivery or egress. Reads at most 16384 verified
 envelopes, failing closed on larger input. Recommendations use up to 4096
 current-window local events and at most 20 proposals. Open investigations are
 read without writes from --investigations-dir (the directory containing

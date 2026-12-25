@@ -29,9 +29,11 @@ type Input struct {
 	// Sessions optionally supplies evidenceview.Sessions(Tenant, Bounds.Events)
 	// already derived from the same snapshot; nil derives them here.
 	Sessions []evidenceview.Session
-	// Seen optionally says for each address whether it was seen before a time
-	// (evidenceview.SeenCounts); nil leaves that open.
-	Seen func(sources []string, before time.Time) []string
+	// Beyond optionally supplies what the snapshot cannot tell.
+	Beyond evidenceview.Beyond
+	// Visitors optionally supplies the visitors of the window from more than the
+	// snapshot; nil counts them there.
+	Visitors *evidenceview.WindowVisitors
 }
 
 // Report is a comparison of adjacent half-open windows, not incident attribution.
@@ -55,6 +57,10 @@ type Report struct {
 	// tool's own correlation signals.
 	VisitorEvents         int `json:"visitor_events"`
 	PreviousVisitorEvents int `json:"previous_visitor_events"`
+	// Visitors counts who came in the window, as every other answer about the
+	// same window does. Unlike totals it can reach further back than the events
+	// at hand; its period says how far.
+	Visitors evidenceview.WindowVisitors `json:"visitors"`
 	// VisitGroups is the same grouping as GET /api/v1/visit-groups.
 	VisitGroups evidenceview.VisitGroups `json:"visit_groups"`
 	// WindowCoverage and PreviousWindowCoverage state how much of each window
@@ -151,11 +157,12 @@ func Build(in Input) (Report, error) {
 		sessions = evidenceview.Sessions(in.Tenant, in.Bounds.Events)
 	}
 	// The digest window is half-open; a visit starting at as_of is not in it.
-	var seen func([]string) []string
-	if in.Seen != nil {
-		seen = func(sources []string) []string { return in.Seen(sources, from) }
+	out.VisitGroups = evidenceview.GroupVisitsSeen(sessions, from, in.AsOf.Add(-time.Nanosecond), in.Beyond)
+	if in.Visitors != nil {
+		out.Visitors = *in.Visitors
+	} else {
+		out.Visitors = evidenceview.SampleVisitors(current, out.WindowCoverage, from, in.AsOf)
 	}
-	out.VisitGroups = evidenceview.GroupVisitsSeen(sessions, from, in.AsOf.Add(-time.Nanosecond), seen)
 	for _, s := range sessions {
 		if s.Automation.Assessment != "consistent_with_automation" {
 			continue
@@ -223,13 +230,15 @@ func visitLines(groups evidenceview.VisitGroups) map[string]any {
 		Visitors int    `json:"visitors"`
 		Visits   int    `json:"visits"`
 
-		Seen *evidenceview.SeenCounts `json:"seen"`
+		Seen        *evidenceview.SeenCounts  `json:"seen"`
+		ThisMachine int                       `json:"this_machine"`
+		WholeWindow *evidenceview.WindowCount `json:"whole_window"`
 	}
 	lines := []line{}
 	for _, g := range groups.Groups {
-		lines = append(lines, line{g.Code, g.Label, g.Visitors, g.Visits, g.Seen})
+		lines = append(lines, line{g.Code, g.Label, g.Visitors, g.Visits, g.Seen, g.Local.ThisMachine, g.WholeWindow})
 	}
-	return map[string]any{"visitors": groups.Visitors, "seen_before_the_window": groups.Seen, "visits": groups.Visits, "groups": lines, "ungrouped": groups.Ungrouped, "note": groups.Note}
+	return map[string]any{"visitors": groups.Visitors, "seen_before_the_window": groups.Seen, "visits": groups.Visits, "local": groups.Local, "whole_window": groups.WholeWindow, "groups": lines, "ungrouped": groups.Ungrouped, "note": groups.Note}
 }
 
 func totals(events []evidenceindex.Summary) evidenceindex.Totals {
@@ -288,6 +297,7 @@ func Render(report Report, format string) ([]byte, error) {
 	}{
 		{"Window", map[string]string{"window": report.Window, "as_of": report.AsOf}},
 		{"Totals and preceding window", map[string]any{"totals": report.Totals, "previous_totals": report.PreviousTotals, "visitor_events": report.VisitorEvents, "previous_visitor_events": report.PreviousVisitorEvents, "new_sources": report.NewSources, "returning_sources": report.ReturningSources}},
+		{"Who came", report.Visitors},
 		{"What visitors did", visitLines(report.VisitGroups)},
 		{"Automation observations", report.AutomationSessions},
 		{"Top rules", report.TopRules},

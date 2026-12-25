@@ -53,6 +53,7 @@ func (s *Server) digest(w http.ResponseWriter, r *http.Request, credentials call
 		return
 	}
 	open := s.cases.OpenCount()
+	visitors := s.windowVisitors(now.Add(-duration), now)
 	report, err := digest.Build(digest.Input{
 		Tenant:                 s.tenantID,
 		Organization:           s.live.value(settings.OrganizationName),
@@ -64,7 +65,8 @@ func (s *Server) digest(w http.ResponseWriter, r *http.Request, credentials call
 		RecommendationExcluded: excluded,
 		RecommendationMissing:  missing,
 		Sessions:               analysis.Sessions(),
-		Seen:                   s.seenBefore,
+		Beyond:                 s.beyond(analysis, now.Add(-duration), now),
+		Visitors:               &visitors,
 	})
 	if err != nil {
 		invalid(w)

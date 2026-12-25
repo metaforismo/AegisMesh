@@ -509,10 +509,28 @@ func (s *Store) SetDefaultWindow(window string) error {
 	return nil
 }
 
+// ErrOutlives reports that a self-made key was to last longer than the key it
+// was asked for with. Latest is the last moment it could expire.
+type ErrOutlives struct{ Latest time.Time }
+
+func (e *ErrOutlives) Error() string {
+	return "accounts: key would outlive the key it was made with, which expires at " + e.Latest.UTC().Format(time.RFC3339)
+}
+
+// Maker is who asks for a key: a principal id, and the managed key it was
+// authenticated with, directly or through a session, or "".
+type Maker struct{ ID, KeyID string }
+
 // CreateKey mints a key for an active account and returns the token exactly once.
 // days of 0 selects the current default lifetime (DefaultKeyDays unless changed). When the account already holds the maximum,
 // the longest-inactive revoked or expired key is pruned; ten active keys is a limit.
-func (s *Store) CreateKey(accountID, label string, days int, actor string) (KeyView, string, error) {
+//
+// A key somebody makes for their own account never outlives the key they are
+// using, whichever way they ask: an expiry is the end an administrator set, and
+// a chain of keys keeps it. It then lasts for the default lifetime or until that
+// key expires, if that is sooner; asking for a day more is an *ErrOutlives.
+func (s *Store) CreateKey(accountID, label string, days int, maker Maker) (KeyView, string, error) {
+	asked, actor := days, maker.ID
 	maxDays, defaultDays := s.KeyLimits()
 	if days == 0 {
 		days = defaultDays
@@ -566,9 +584,24 @@ func (s *Store) CreateKey(accountID, label string, days int, actor string) (KeyV
 		}
 		account.Keys = slices.Delete(account.Keys, prune, prune+1)
 	}
+	expires := now.Add(time.Duration(days) * 24 * time.Hour)
+	if maker.ID == accountID {
+		at := slices.IndexFunc(s.data.Accounts[index].Keys, func(k Key) bool { return k.ID == maker.KeyID && k.Status(now) == KeyActive })
+		if at < 0 {
+			return KeyView{}, "", ErrNotFound
+		}
+		if latest := s.data.Accounts[index].Keys[at].ExpiresAt; expires.After(latest) {
+			// Lifetimes are whole days: asking for the days that are left, the last
+			// one begun, means until the end.
+			if asked != 0 && expires.Sub(latest) >= 24*time.Hour {
+				return KeyView{}, "", &ErrOutlives{latest}
+			}
+			expires = latest
+		}
+	}
 	key := Key{
 		ID: "key_" + suffix, Label: label, Prefix: token[:len(TokenPrefix)+4], SHA256: auth.Digest(token),
-		CreatedAt: now, CreatedBy: actor, ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour),
+		CreatedAt: now, CreatedBy: actor, ExpiresAt: expires,
 	}
 	account.Keys = append(account.Keys, key)
 	account.UpdatedAt = now

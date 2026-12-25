@@ -188,8 +188,8 @@ func TestVisitGroupsAgreeEverywhere(t *testing.T) {
 					seen[v.Source] = true
 				}
 			}
-			if window == "7d" && (groups.WindowCoverage.Status != evidenceview.WindowPartial || groups.WindowCoverage.LimitedBy != evidenceview.LimitSample) {
-				t.Errorf("a week of history does not fit the sample: %+v", groups.WindowCoverage)
+			if window == "7d" && (groups.WindowCoverage.Status != evidenceview.WindowPartial || groups.WindowCoverage.LimitedBy != evidenceview.LimitIndexBytes) {
+				t.Errorf("a week of history does not fit the index: %+v", groups.WindowCoverage)
 			}
 		})
 	}
@@ -311,16 +311,11 @@ func TestCampaignExportCoversEverySource(t *testing.T) {
 
 	// The window's addresses need no investigation either.
 	window := fetch[sourcePage](t, s, "/api/v1/sources?window=24h")
-	for _, format := range []string{"txt", "csv"} {
+	for _, format := range []string{"txt", "csv", "stix"} {
 		w := call(t, s, "analyst", "GET", "/api/v1/export/indicators?window=24h&format="+format, "", 200)
 		if got := w.Header().Get("X-AegisMesh-Indicators"); got != strconv.Itoa(window.Total) {
 			t.Errorf("%s: %s indicators for %d sources", format, got, window.Total)
 		}
-	}
-	// STIX needs several objects per address and stays bounded: it refuses
-	// rather than returning part of the window, and names the way out.
-	if body := call(t, s, "analyst", "GET", "/api/v1/export/indicators?window=24h&format=stix", "", 503).Body.String(); !strings.Contains(body, "csv or txt") {
-		t.Errorf("%s", body)
 	}
 }
 

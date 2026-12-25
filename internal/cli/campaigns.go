@@ -35,7 +35,7 @@ func (c *campaignsCmd) Help() string {
   campaigns --data-dir ./data
   campaigns --data-dir ./data --id cmp_3f9a1c2b7d10 --json
 
-Reads at most 8192 verified envelopes (failing closed on larger input), builds
+Reads at most 16384 verified envelopes (failing closed on larger input), builds
 sessions exactly as the console does, normalises each session's steps into
 redacted shapes and groups sessions from at least two source keys whose first
 eight collapsed steps match (exact match for shorter sequences, at least three
@@ -157,6 +157,17 @@ func writeCampaignDetailHuman(w io.Writer, d evidenceview.CampaignDetail) {
 	fmt.Fprintf(w, "basis: %s\nsources: %d (%s)\n\nsteps (shapes are attacker-influenced text):\n", strings.Join(d.Basis, ", "), d.SourceCount, strings.Join(d.Sources, ", "))
 	for _, s := range d.Steps {
 		fmt.Fprintf(w, "  %2d  %-4s %-26s %d/%d  %s\n", s.Index, s.SensorKind, s.Stage, s.Sessions, d.SessionCount, s.Shape)
+	}
+	fmt.Fprintf(w, "\nhow many of the %d sessions have each:\n", d.SessionCount)
+	for _, list := range []struct {
+		name  string
+		items []evidenceview.ItemCount
+	}{{"rules", d.Shared.RuleIDs}, {"stages", d.Shared.Stages}, {"clients", d.Shared.ClientFamilies}} {
+		parts := []string{}
+		for _, item := range list.items {
+			parts = append(parts, fmt.Sprintf("%s %d", item.Value, item.Sessions))
+		}
+		fmt.Fprintf(w, "  %-8s %s\n", list.name, dash(strings.Join(parts, ", ")))
 	}
 	fmt.Fprintln(w, "\nsessions:")
 	for _, s := range d.Sessions {

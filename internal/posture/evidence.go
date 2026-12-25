@@ -7,7 +7,7 @@ import "github.com/metaforismo/aegismesh/internal/evidenceindex"
 // belong to other nodes' configurations.
 func FromSnapshot(snapshot evidenceindex.Snapshot) Evidence {
 	e := Evidence{
-		Available: true, Scanned: len(snapshot.Events), Limit: snapshot.Limit, Truncated: snapshot.Truncated,
+		Available: true, Scanned: len(snapshot.Events), Limit: snapshot.Limit, Truncated: snapshot.Truncated || snapshot.Index.History == "truncated",
 		SensorEvents: map[string]int{}, TokenHits: map[string]int{},
 	}
 	for _, event := range snapshot.Events {

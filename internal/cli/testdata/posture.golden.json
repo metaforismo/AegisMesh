@@ -173,7 +173,7 @@
       "area": "evidence",
       "status": "ok",
       "title": "Reach of visits, campaigns and first sightings",
-      "detail": "11 retained event(s) fit within the 8192-event analysis sample.",
+      "detail": "11 retained event(s) fit within the 16384-event analysis sample.",
       "recommendation": "",
       "doc": "docs/architecture/console-api.md#visitor-memory-adr-0031",
       "accepted": null

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/console"
+	"github.com/metaforismo/aegismesh/internal/console/notifications"
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 )
@@ -39,17 +40,18 @@ func findingEvent(t *testing.T, source, sensor string, at time.Time, rules ...st
 }
 
 type notificationJSON struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Severity   string `json:"severity"`
-	Title      string `json:"title"`
-	Summary    string `json:"summary"`
-	CreatedAt  string `json:"created_at"`
-	Read       bool   `json:"read"`
-	GroupCount int    `json:"group_count"`
-	Overflow   bool   `json:"overflow"`
-	RuleID     string `json:"rule_id"`
-	Source     string `json:"source"`
+	ID         string                `json:"id"`
+	Kind       string                `json:"kind"`
+	Severity   string                `json:"severity"`
+	Title      string                `json:"title"`
+	Summary    string                `json:"summary"`
+	CreatedAt  string                `json:"created_at"`
+	Read       bool                  `json:"read"`
+	GroupCount int                   `json:"group_count"`
+	Overflow   bool                  `json:"overflow"`
+	Events     *notifications.Folded `json:"events"`
+	RuleID     string                `json:"rule_id"`
+	Source     string                `json:"source"`
 	Link       struct {
 		Route string `json:"route"`
 		ID    string `json:"id"`
@@ -96,9 +98,9 @@ func TestNotificationsDeriveGroupAndNeverInterpolate(t *testing.T) {
 	if grouped.Source != "203.0.113.7" {
 		grouped = replays.Items[1]
 	}
-	if grouped.GroupCount != 3 || grouped.Severity != "critical" || grouped.Title != "Planted decoy credential seen inbound" ||
+	if grouped.GroupCount != 3 || grouped.Severity != "critical" || grouped.Title != "A planted credential was used" ||
 		grouped.Link.Route != "event" || len(grouped.Link.ID) != 32 || grouped.RuleID != "HT-001" ||
-		grouped.Summary != "HT-001 matched 3 observations from source 203.0.113.7 on sensor web. The marker is operator-owned; its use is an observation, not proof of who used it." {
+		grouped.Summary != "A credential that only a decoy gives out came back from 203.0.113.7: 3 observations on sensor web (rule HT-001). That is an observation, not proof of who used it." {
 		t.Fatalf("grouped = %+v", grouped)
 	}
 	canary := inbox(t, h, "synthetic-viewer", "?kind=agent_canary")
@@ -153,7 +155,7 @@ func TestNotificationRateLimitBoundsInbox(t *testing.T) {
 	for _, item := range items {
 		if item.Overflow {
 			overflow++
-			if item.GroupCount != 130 || item.Title != "130 more planted-credential alerts in 10 minutes" {
+			if item.GroupCount != 130 || item.Title != "130 uses of a planted credential" || item.Events == nil || item.Events.Count != 130 || item.Events.SourceCount != 130 {
 				t.Fatalf("overflow = %+v", item)
 			}
 		}
@@ -404,7 +406,7 @@ func TestNotificationStreamDeliveryAndClosure(t *testing.T) {
 	if err := json.Unmarshal([]byte(frame.data), &delivered); err != nil {
 		t.Fatal(err)
 	}
-	if delivered["kind"] != "honeytoken_replay" || delivered["title"] != "Planted decoy credential seen inbound" ||
+	if delivered["kind"] != "honeytoken_replay" || delivered["title"] != "A planted credential was used" ||
 		delivered["id"] == nil || delivered["created_at"] == nil || strings.Contains(frame.data, "<script") {
 		t.Fatalf("frame = %s", frame.data)
 	}

@@ -18,6 +18,10 @@ type OverviewResponse struct {
 	VisitorEvents         int `json:"visitor_events"`
 	ToolSignals           int `json:"tool_signals"`
 	PreviousVisitorEvents int `json:"previous_visitor_events"`
+	// Visitors counts who came in the window, as every other answer about the
+	// same window does. Unlike totals it can reach further back than the events
+	// at hand; its period says how far.
+	Visitors evidenceview.WindowVisitors `json:"visitors"`
 	// WindowCoverage states how much of the window the index can still read,
 	// PreviousWindowCoverage the same for the window it is compared with.
 	WindowCoverage         evidenceview.WindowCoverage `json:"window_coverage"`
@@ -54,6 +58,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ caller) {
 		VisitorEvents:          overview.Totals.Events - overview.Totals.CorrelationSignal,
 		ToolSignals:            overview.Totals.CorrelationSignal,
 		PreviousVisitorEvents:  overview.PreviousTotals.Events - overview.PreviousTotals.CorrelationSignal,
+		Visitors:               s.windowVisitors(from, now),
 		WindowCoverage:         evidenceview.IndexCoverage(overview.Index, from, now),
 		PreviousWindowCoverage: evidenceview.IndexCoverage(overview.Index, from.Add(-duration), from),
 		SourcesSeen:            s.countSeen(overview.WindowSources, from),

@@ -217,35 +217,29 @@ func orUnknown(value, fallback string) string {
 	return value
 }
 
-// foldedLabel is the fixed noun, singular and plural, for alerts of one kind
-// that exceeded the inbox's rate.
-func foldedLabel(kind string) (one, many string) {
-	switch kind {
-	case KindCritical:
-		return "high-severity finding", "high-severity findings"
-	case KindHoneytoken:
-		return "planted-credential alert", "planted-credential alerts"
-	case KindCanary:
-		return "agent-canary alert", "agent-canary alerts"
-	case KindCampaign:
-		return "new campaign", "new campaigns"
-	}
-	return "notification", "notifications"
-}
-
-// renderFolded says how many alerts of a kind one GroupWindow bucket absorbed.
-func renderFolded(kind string, count int) (string, string) {
-	one, many := foldedLabel(kind)
-	label, prefix := many, ""
-	if count == 1 {
-		label = one
+// renderFolded says how many alerts one overflow item absorbed. For evidence it
+// is replaced on reading by what the events say, see View.WithEvents.
+func renderFolded(kind, rule string, count int) (string, string) {
+	title := ""
+	switch {
+	case rule != "":
+		title = happened(rule, count)
+	case kind == KindHoneytoken:
+		title = happened("HT-001", count)
+	case kind == KindCanary:
+		title = happened("AGT-001", count)
+	case kind == KindCampaign:
+		title = plural(count, "new campaign", "new campaigns")
+	default:
+		title = plural(count, "serious finding", "serious findings")
 	}
 	if count >= MaxGroupCount {
-		prefix = "At least "
+		title = "At least " + title
 	}
-	return fmt.Sprintf("%s%d more %s in %d minutes", prefix, count, label, int(GroupWindow/time.Minute)),
-		fmt.Sprintf("They came faster than the inbox lists them (%d a minute for this tenant), so they are counted here instead of shown one by one. "+
-			"The observations remain in the event list.", ObservationBudget)
+	if kind == KindCampaign {
+		return title, "They appeared faster than the inbox lists them, so they are counted together. The campaign list has them."
+	}
+	return title, "They came faster than the inbox lists them, so they are counted together. Their events are in the event list for as long as it reaches back."
 }
 
 // Render composes the title and summary of an item from fixed templates. Only
@@ -258,27 +252,27 @@ func Render(kind, severity string, facts Facts, count int) (string, string) {
 	sensor := orUnknown(facts.Sensor, "an unnamed sensor")
 	rule := orUnknown(facts.RuleID, "a catalog rule")
 	if facts.Overflow {
-		return renderFolded(kind, count)
+		return renderFolded(kind, facts.RuleID, count)
 	}
 	observations := plural(count, "observation", "observations")
 	switch kind {
 	case KindCritical:
-		title := "High-severity finding: " + rule
+		title := "Serious finding: " + rule
 		if severity == SeverityCritical {
 			title = "Critical finding: " + rule
 		}
 		return title, fmt.Sprintf("%s matched %s from source %s on sensor %s. Repeats from the same source within 10 minutes are counted here.",
 			rule, observations, source, sensor)
 	case KindHoneytoken:
-		title := "Planted decoy credential seen inbound"
+		title := "A planted credential was used"
 		if facts.RuleID == "COR-008" {
-			title = "Planted key replayed on a second sensor"
+			title = "A planted credential was used on a second sensor"
 		}
-		return title, fmt.Sprintf("%s matched %s from source %s on sensor %s. The marker is operator-owned; its use is an observation, not proof of who used it.",
-			rule, observations, source, sensor)
+		return title, fmt.Sprintf("A credential that only a decoy gives out came back from %s: %s on sensor %s (rule %s). That is an observation, not proof of who used it.",
+			source, observations, sensor, rule)
 	case KindCanary:
-		return "Agent canary marker observed", fmt.Sprintf("%s matched %s from source %s on sensor %s. This does not prove an LLM client.",
-			rule, observations, source, sensor)
+		return "An instruction planted for AI agents was followed", fmt.Sprintf("An instruction that only a decoy gives out was followed by %s: %s on sensor %s (rule %s). This does not prove an AI agent.",
+			source, observations, sensor, rule)
 	case KindCampaign:
 		return "New campaign observed", fmt.Sprintf("Campaign %s groups %s from %s that share a step sequence. Shared behaviour does not prove a shared operator.",
 			orUnknown(facts.Campaign, "(unknown)"), plural(facts.Sessions, "session", "sessions"), plural(facts.Sources, "source", "sources"))

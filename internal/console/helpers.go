@@ -70,7 +70,7 @@ func strictBody(w http.ResponseWriter, r *http.Request, values any) bool {
 		return false
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	body, err := io.ReadAll(r.Body)
 	if err != nil || !strictjson.ValidObject(body) {
 		fail(w, 400, "invalid_argument", "invalid JSON object (64 KiB maximum; duplicate keys rejected)")

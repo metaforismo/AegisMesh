@@ -172,6 +172,9 @@ type caller struct {
 	cookie  bool
 	// expires is the managed key's absolute expiry for bearer callers (zero for config tokens).
 	expires time.Time
+	// release gives back the request slot before the end of the handler, for
+	// answers that are sent at the pace of the client.
+	release func()
 }
 
 func (s *Server) caller(r *http.Request) (caller, bool) {
@@ -288,27 +291,43 @@ func (s *Server) route(spec routeSpec) {
 			fail(w, 400, "invalid_argument", "this endpoint does not accept a request body")
 			return
 		}
-		// Long-lived streams have their own 16-slot caps instead of request slots.
-		if group != "stream" && group != "notification-stream" {
-			select {
-			case s.slots <- struct{}{}:
-				defer func() {
-					<-s.slots
-				}()
-			default:
-				fail(w, 503, "unavailable", "console request capacity reached")
+		serve := func(w http.ResponseWriter) {
+			// Routes beyond what a built-in viewer holds write audit records, so
+			// they need a ready audit trail before running.
+			audited := perm != permPublic && perm != permAuthenticated && !viewerHolds(perm)
+			if (audited || (group == "me" || group == "notifications") && r.Method != "GET") && !view.audit.Ready() ||
+				group == "admin" && !s.views[s.cfg.LocalTenant].audit.Ready() {
+				fail(w, 503, "unavailable", "audit trail requires inspection and restart")
 				return
 			}
+			spec.handle(view, w, r, credentials)
 		}
-		// Routes beyond what a built-in viewer holds write audit records, so
-		// they need a ready audit trail before running.
-		audited := perm != permPublic && perm != permAuthenticated && !viewerHolds(perm)
-		if (audited || (group == "me" || group == "notifications") && r.Method != "GET") && !view.audit.Ready() ||
-			group == "admin" && !s.views[s.cfg.LocalTenant].audit.Ready() {
-			fail(w, 503, "unavailable", "audit trail requires inspection and restart")
+		// Long-lived streams have places of their own instead of request slots.
+		if group == "stream" || group == "notification-stream" {
+			serve(w)
 			return
 		}
-		handler := spec.handle
-		handler(view, w, r, credentials)
+		principal := credentials.session.Principal
+		open, refused := s.open.take(principal.Tenant, principal.ID)
+		if refused != nil {
+			refused.send(w)
+			return
+		}
+		defer open.leave()
+		if acceptsBody {
+			receiveBody(r)
+		}
+		slot, refused := s.slots.take(principal.Tenant, principal.ID)
+		if refused != nil {
+			refused.send(w)
+			return
+		}
+		credentials.release = slot.leave
+		held := &heldResponse{w: w}
+		func() {
+			defer slot.leave()
+			serve(held)
+		}()
+		held.flush(r, open)
 	})
 }

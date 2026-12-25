@@ -7,6 +7,11 @@ steps (shapes are attacker-influenced text):
    1  http discovery                  2/2  GET /v1/models
    2  http ai_service_abuse           2/2  POST /v1/chat/completions
 
+how many of the 2 sessions have each:
+  rules    LLM-001 2, LLM-002 2
+  stages   ai_service_abuse 2, discovery 2
+  clients  openai_sdk 2
+
 sessions:
   c8fa276b03083279f30d60b898130db5  198.51.100.20   4 events  actor: inconclusive
   0e63eb7c43780a33524a5497d2230cbe  192.0.2.10      4 events  actor: inconclusive

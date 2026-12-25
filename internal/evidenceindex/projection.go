@@ -25,6 +25,9 @@ type Node struct {
 type Summary struct {
 	// TokenIDs are bounded finding references used for configured marker counts only.
 	TokenIDs []string `json:"-"`
+	// InstructionIDs are those of TokenIDs that name a planted instruction
+	// (AGT-001) and not a planted credential.
+	InstructionIDs []string `json:"-"`
 	// ClientFamily is a closed-vocabulary label derived from an HTTP User-Agent
 	// claim (see ClientFamily); the raw header value is never retained here.
 	ClientFamily string `json:"-"`
@@ -229,6 +232,9 @@ func Project(envelope event.Envelope) (Summary, []Finding, []string) {
 					token := text(finding, "token_id", 64)
 					if token != "" {
 						summary.TokenIDs = unique(summary.TokenIDs, token)
+						if id == "AGT-001" {
+							summary.InstructionIDs = unique(summary.InstructionIDs, token)
+						}
 					}
 				}
 				rule, ok := rulecatalog.Lookup(id)
