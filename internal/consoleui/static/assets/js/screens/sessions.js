@@ -16,7 +16,8 @@ import { moveIndex, isTypingTarget } from '../lib/keys.js';
 import { pageHead, segmented, sevChip, sourceName, empty, pager, filterChip, errorState, banner } from '../ui/components.js';
 import { downloadMenu } from '../ui/download-menu.js';
 import { trackGlyph, sessionTrackView, carryGlyph } from '../ui/track.js';
-import { keyStepList, readingLine, stageLabel } from '../ui/visit.js';
+import { keyStepList, readingLine, stageLabel, changeWords } from '../ui/visit.js';
+import { visitParts } from '../lib/track.js';
 import { ruleChips } from './shared.js';
 import { icon } from '../ui/icons.js';
 import { isCampaignId, plural } from '../lib/insight.js';
@@ -62,6 +63,7 @@ export function visitPane(d, ctx) {
       seenNote(visitSeen(d.visitor, readMemory(d.visitor_memory)))),
     track.el,
     d.timeline_truncated ? h('p', { class: 'note' }, `First ${formatCount((d.timeline || []).length)} of ${formatCount(total)} events drawn.`) : null,
+    d.actor?.mixed ? h('p', { class: 'reading' }, h('strong', null, 'A mixed visit. '), visitParts(d) ? changeWords(visitParts(d)) : null) : null,
     readingLine(d),
     visitCaseLine(d),
     h('div', { class: 'btn-row' },
@@ -236,7 +238,7 @@ export default {
         lead: [did.length ? `${did.join(', ').replace(/^./, (x) => x.toUpperCase())}. ` : null, more ? `${more} ` : null, h('span', { class: 'page-head__qual' }, [coverageNote(cover), !cover && res.bounds?.scan_truncated ? 'Older events are past the scan limit.' : '', 'Most recent first.'].filter(Boolean).join(' '))],
         actions: [downloadMenu(ctx, f.source
           ? { label: 'Get its files', scope: { source: f.source }, covers: `this source${wanted ? ', not only the visits filtered here' : ''}`, source: f.source }
-          : filters ? { label: 'Get these addresses', scope: { window: f.window }, filters, covers: `the visits filtered here${regardless}`, coversAll: `everyone who came ${WHEN[f.window]}, not only the visits filtered here` }
+          : filters ? { label: 'Get these addresses', scope: { window: f.window }, filters, found: `The visits filtered here${regardless}`, coversAll: `everyone who came ${WHEN[f.window]}, not only the visits filtered here` }
             : { label: 'Get the addresses', scope: { window: f.window }, covers: `everyone who came ${WHEN[f.window]}${regardless}` })],
         about: [
           ['What a visit is', 'What one source did, until it went quiet for more than 30 minutes. Counts cover the whole visit, even the part before this window, and leave out the signals AegisMesh wrote about it.'],

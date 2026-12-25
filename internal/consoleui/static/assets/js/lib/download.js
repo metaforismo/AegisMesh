@@ -1,10 +1,11 @@
 // Save an authenticated API attachment (report or indicators) as a file.
 //
 // The request goes through the console's API client (session cookie, same
-// origin; these are GETs, so no CSRF token is involved). The file name is
-// one of the server's fixed names, chosen here by kind: the response's
-// Content-Disposition is never read, so no server or attacker string can
-// pick a name. The object URL is revoked once the browser has the file.
+// origin; these are GETs, so no CSRF token is involved). The file is called
+// what the export plan of the same scope called it, when that is a name the
+// console would have given (fixed words, the ending of its kind); else one of
+// the fixed names here. Content-Disposition is never read. The object URL is
+// revoked once the browser has the file.
 
 export const DOWNLOAD_NAMES = Object.freeze({
   stix: 'aegismesh-indicators.json',
@@ -20,6 +21,14 @@ export const DOWNLOAD_NAMES = Object.freeze({
   'audit-jsonl': 'aegismesh-audit.jsonl',
   'audit-csv': 'aegismesh-audit.csv',
 });
+
+// `planned` when it is a plain name of ours for this kind, else the fixed one.
+export function fileName(kind, planned = '') {
+  const fixed = DOWNLOAD_NAMES[kind];
+  if (!fixed) throw new Error('unknown download kind');
+  const ending = fixed.slice(fixed.lastIndexOf('.'));
+  return typeof planned === 'string' && planned.length <= 160 && planned.endsWith(ending) && /^aegismesh-[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z]+$/.test(planned) ? planned : fixed;
+}
 
 const int = (v) => {
   if (v === null) return null; // a header that was not sent is not a zero
@@ -62,9 +71,8 @@ export function downloadFacts(headers) {
   };
 }
 
-export async function saveResponse(res, kind) {
-  const name = DOWNLOAD_NAMES[kind];
-  if (!name) throw new Error('unknown download kind');
+export async function saveResponse(res, kind, planned = '') {
+  const name = fileName(kind, planned);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
