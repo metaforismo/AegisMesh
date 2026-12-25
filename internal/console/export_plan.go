@@ -166,12 +166,20 @@ type planMemo struct {
 	mu    sync.Mutex
 	plans map[string]*ExportPlan
 	made  map[string]time.Time
+	now   func() time.Time // nil means time.Now
+}
+
+func (m *planMemo) clock() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
 }
 
 func (m *planMemo) get(key string) *ExportPlan {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if time.Since(m.made[key]) > planAge {
+	if m.clock().Sub(m.made[key]) > planAge {
 		return nil
 	}
 	return m.plans[key]
@@ -183,5 +191,5 @@ func (m *planMemo) put(key string, plan *ExportPlan) {
 	if m.plans == nil || len(m.plans) >= plansKept {
 		m.plans, m.made = map[string]*ExportPlan{}, map[string]time.Time{}
 	}
-	m.plans[key], m.made[key] = plan, time.Now()
+	m.plans[key], m.made[key] = plan, m.clock()
 }

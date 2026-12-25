@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -55,6 +56,15 @@ func severalTenants(t *testing.T, tenants ...string) *Server {
 	return s
 }
 
+// patient lets clients that read nothing stay for as long as a test needs them.
+// With the real limits the first of them left before the last had come wherever
+// files are made slowly, as under the race detector.
+func patient(s *Server) {
+	for _, view := range s.views {
+		view.pace = pace{grace: time.Hour, stall: time.Hour, rate: 1 << 10}
+	}
+}
+
 const bigFile = "/api/v1/export/events?window=7d&format=ecs"
 
 // slowly asks for a path and reads the headers and nothing else.
@@ -80,7 +90,7 @@ func get(t *testing.T, s *Server, token, path string) (*http.Response, []byte) {
 	t.Helper()
 	r, _ := http.NewRequest("GET", "http://"+s.Addr()+path, nil)
 	r.Header.Set("Authorization", "Bearer "+token)
-	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: time.Minute}
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	response, err := client.Do(r)
 	if err != nil {
 		t.Fatal(err)
@@ -93,24 +103,41 @@ func get(t *testing.T, s *Server, token, path string) (*http.Response, []byte) {
 	return response, body
 }
 
+// eventually waits until left returns nothing. It has no limit of its own: how
+// long things take is not what is tested, and only the time of the whole test
+// run ends a wait for something that never happens.
+func eventually(t *testing.T, left func() string) {
+	t.Helper()
+	end, limited := t.Deadline()
+	for ; ; time.Sleep(5 * time.Millisecond) {
+		what := left()
+		if what == "" {
+			return
+		}
+		if limited && time.Until(end) < 10*time.Second {
+			t.Fatal("left behind: " + what)
+		}
+	}
+}
+
 // settled waits until nothing of any request is left in the server.
 func settled(t *testing.T, s *Server) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	eventually(t, func() string {
 		idle := s.downloads.empty() && s.slots.empty() && s.open.empty()
 		for _, w := range []*workshop{s.making, s.planning} {
 			idle = idle && w.queue.empty() && len(w.room) == 0
+			w.mu.Lock()
 			for _, bench := range w.benches {
 				idle = idle && len(bench) == 0
 			}
+			w.mu.Unlock()
 		}
 		if idle {
-			return
+			return ""
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("left behind: downloads %+v, requests %+v, making %d", s.downloads.byTenant, s.slots.byTenant, len(s.making.room))
-		}
-	}
+		return fmt.Sprintf("downloads %v, requests %v, open %v, making %d", !s.downloads.empty(), !s.slots.empty(), !s.open.empty(), len(s.making.room))
+	})
 }
 
 // TestSlowReadersKeepNobodyWaiting: clients of one tenant that read nothing used
@@ -118,6 +145,7 @@ func settled(t *testing.T, s *Server) {
 // other tenant exports, plans and browses, and so does their own.
 func TestSlowReadersKeepNobodyWaiting(t *testing.T) {
 	s := twoTenants(t)
+	patient(s)
 	waiting := []net.Conn{}
 	for range downloadsPrincipal {
 		for _, role := range []string{"analyst", "admin"} {
@@ -213,6 +241,7 @@ func TestSeatsAreShared(t *testing.T) {
 // TestOnePrincipalWithSeveralKeys: keys and sessions are not more people.
 func TestOnePrincipalWithSeveralKeys(t *testing.T) {
 	s := largeServer(t)
+	patient(s)
 	s.Start()
 	account, first := keyFor(t, s, "analyst", 30)
 	tokens := []string{first}
@@ -236,29 +265,59 @@ func TestOnePrincipalWithSeveralKeys(t *testing.T) {
 	}
 }
 
-// TestSlowDownloadEnds: the time a file may take follows from its size, and a
-// client that reads nothing is gone after the stall limit.
+// TestSlowDownloadEnds: either limit ends a download whose client reads nothing,
+// and leaves nothing. The other limit is out of reach each time.
 func TestSlowDownloadEnds(t *testing.T) {
-	s := largeServer(t)
-	s.views["default"].pace = pace{grace: 300 * time.Millisecond, stall: 200 * time.Millisecond, rate: 1 << 30}
-	s.Start()
-	start := time.Now()
-	_, response := slowly(t, s, "synthetic-analyst", bigFile)
-	if response.StatusCode != 200 {
-		t.Fatal(response.StatusCode)
-	}
-	settled(t, s)
-	if took := time.Since(start); took > 8*time.Second {
-		t.Errorf("held for %v", took)
+	for name, p := range map[string]pace{
+		"stall": {grace: time.Hour, stall: 100 * time.Millisecond, rate: 1 << 10},
+		"total": {grace: 100 * time.Millisecond, stall: time.Hour, rate: 1 << 40},
+	} {
+		s := largeServer(t)
+		s.views["default"].pace = p
+		answered := make(chan struct{})
+		front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer close(answered)
+			s.ServeHTTP(w, r)
+		}))
+		conn, err := net.Dial("tcp", front.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.(*net.TCPConn).SetReadBuffer(4096)
+		if _, err := fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer synthetic-analyst\r\n\r\n", bigFile, s.Addr()); err != nil {
+			t.Fatal(err)
+		}
+		<-answered // without a limit it never would be
+		if !s.downloads.empty() || !s.slots.empty() || !s.open.empty() {
+			t.Errorf("%s: something is left", name)
+		}
+		// It was cut short, and the client can tell.
+		if response, err := http.ReadResponse(bufio.NewReader(conn), nil); err == nil {
+			if n, err := io.Copy(io.Discard, response.Body); err == nil || n >= response.ContentLength {
+				t.Errorf("%s: %d of %d bytes, %v", name, n, response.ContentLength, err)
+			}
+		}
+		_ = conn.Close()
+		front.Close()
 	}
 
 	// A steady trickle passes every stall limit; the size still ends it.
-	p := &pacedWriter{w: io.Discard, control: http.NewResponseController(&deadlines{}), start: time.Now(), pace: pace{grace: time.Second, stall: time.Hour, rate: 1000}}
+	start := time.Now()
+	p := &pacedWriter{w: io.Discard, control: http.NewResponseController(&deadlines{}), start: start, pace: pace{grace: time.Second, stall: time.Hour, rate: 1000}}
 	if _, err := p.Write(make([]byte, 500)); err != nil {
 		t.Fatal(err)
 	}
-	if limit := lastDeadline.Sub(p.start); limit != 1500*time.Millisecond {
+	if limit := lastDeadline.Sub(start); limit != 1500*time.Millisecond {
 		t.Errorf("500 bytes at 1000 a second may take %v", limit)
+	}
+	p.start = start.Add(time.Hour) // nothing but a stall can end it now
+	p.pace.stall = time.Minute
+	before := time.Now()
+	if _, err := p.Write(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if lastDeadline.Before(before.Add(time.Minute)) || lastDeadline.After(time.Now().Add(time.Minute)) {
+		t.Errorf("a stall may take %v", lastDeadline.Sub(before))
 	}
 }
 
@@ -272,28 +331,24 @@ func (*deadlines) SetWriteDeadline(at time.Time) error { lastDeadline = at; retu
 // for its client at once, and leaves nothing.
 func TestShutdownDuringADownload(t *testing.T) {
 	s := largeServer(t)
+	patient(s) // nothing but the shutdown ends it
 	s.Start()
 	before := runtime.NumGoroutine()
 	conn, response := slowly(t, s, "synthetic-analyst", bigFile)
 	if response.StatusCode != 200 {
 		t.Fatal(response.StatusCode)
 	}
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	if err := s.Close(ctx); err != nil {
+	if err := s.Close(context.Background()); err != nil {
 		t.Fatal(err)
-	}
-	if took := time.Since(start); took > 3*time.Second {
-		t.Errorf("shutdown waited %v for a client", took)
 	}
 	settled(t, s)
 	_ = conn.Close()
-	for deadline := time.Now().Add(5 * time.Second); runtime.NumGoroutine() > before; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("%d goroutines, %d before", runtime.NumGoroutine(), before)
+	eventually(t, func() string {
+		if n := runtime.NumGoroutine(); n > before {
+			return fmt.Sprintf("%d goroutines, %d before", n, before)
 		}
-	}
+		return ""
+	})
 }
 
 // TestDownloadLeavesOnAPanic: every place is given back when making a file or
@@ -336,7 +391,8 @@ func TestPlansDoNotCompete(t *testing.T) {
 	for range plansMaking {
 		view.planning.room <- struct{}{}
 	}
-	view.planning.wait = 50 * time.Millisecond
+	usual := view.planning.wait
+	view.planning.wait = time.Millisecond // the room stays full: it has to give up
 	if w := call(t, s, "analyst", "GET", "/api/v1/export/plan?window=1h", "", 503); w.Header().Get("Retry-After") == "" {
 		t.Error("no Retry-After")
 	}
@@ -344,12 +400,18 @@ func TestPlansDoNotCompete(t *testing.T) {
 	for range plansMaking {
 		<-view.planning.room
 	}
+	view.planning.wait = usual
+	at := time.Now()
+	view.plans.now = func() time.Time { return at }
 	first := call(t, s, "analyst", "GET", "/api/v1/export/plan?window=1h", "", 200).Body.String()
 	view.planning.room <- struct{}{}
 	view.planning.room <- struct{}{}
 	if again := call(t, s, "analyst", "GET", "/api/v1/export/plan?window=1h", "", 200).Body.String(); again != first {
 		t.Error("the plan was computed again")
 	}
+	view.planning.wait = time.Millisecond
+	at = at.Add(planAge + 1)
+	call(t, s, "analyst", "GET", "/api/v1/export/plan?window=1h", "", 503) // too old, and no room for a new one
 	<-view.planning.room
 	<-view.planning.room
 	settled(t, s)
