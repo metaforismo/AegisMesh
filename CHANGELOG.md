@@ -33,6 +33,17 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
   `/campaigns` lists campaigns only the memory shows. Every response states since when the memory is
   complete. New setting `console.visitor_memory_days` (default: as
   `storage.retention.max_age_days`; `-1` turns it off and deletes it).
+- Console: visits and sources say "First visit since Dec 18" or "Seen before, first on
+  Dec 20, 5 visits", with a drawing of when, and filter by it. "All remembered" lists
+  every address the console remembers, and one whose events are gone still has a page.
+  Nothing is said where the memory cannot tell.
+- Console: "Begin here" on the Field; the addresses of one group as a file; which
+  planted credential a visit used; which open case an address is already in; what to do
+  next in a case.
+- Console: the export menu says how many events or addresses a file will hold, how large
+  it is, what is left out and which format does not fit, before the click. Filtered
+  lists of visits can be exported.
+- Console: deleting a case asks the server first which of its events exist nowhere else.
 - Console: filter visits by severity, reading or what they did, sort sources by
   severity, events, last seen or decoy tool calls, and reach all of them. Every
   group under "Worth a look" opens its full list.
@@ -229,6 +240,16 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Changed
 
+- Console: one number of visitors for a window on every page. A figure that does not
+  cover its whole window carries its start date. This machine and private networks are
+  listed apart from the visitors.
+- Console: "signals" are only what AegisMesh writes; what a reading looks for are
+  "signs". A visit counts its events and those signals apart.
+- Console: the chosen window is kept from page to page. Signing in as somebody else no
+  longer opens the page the person before was on.
+- Console: at most six reads at once, and the server's "busy", "too large" and "too many
+  requests" become sentences with what to do next.
+- Dev mock: `--round12 off` and `--memory` (`mock-memory.mjs`, `mock-trust.mjs`).
 - Console: visits, cases, planted bait, decoy tool calls and protocols instead of
   sessions, investigations, honeytokens, canary invocations and surfaces.
   Addresses, permissions and API names are unchanged. "Session" now only means a
@@ -291,6 +312,9 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Fixed
 
+- Console: the first-run tour covered the headline, and Return did nothing in it. The
+  steps of a visit had no numbers on a phone. "Fix first" listed findings with nothing to
+  fix.
 - The digest, visits and exports looked at the newest 8,192 events and the overview at
   the whole index, so the same week had two sizes.
 - An address file for 7 days left out most addresses without saying so.
