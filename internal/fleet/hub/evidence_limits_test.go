@@ -17,6 +17,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/fleet/protocol"
 	"github.com/metaforismo/aegismesh/internal/storage"
+	"github.com/metaforismo/aegismesh/internal/testutil/agetest"
 )
 
 func TestAggregateReservationsAreAtomicAndBounded(t *testing.T) {
@@ -39,12 +40,28 @@ func TestAggregateReservationsAreAtomicAndBounded(t *testing.T) {
 }
 
 func TestConfiguredSmallSegmentCapCountsUnfittableEvents(t *testing.T) {
+	encryption := &storage.EncryptionOptions{Recipient: agetest.PostQuantum(t).Recipient}
+	for _, tc := range []struct {
+		name    string
+		store   storage.Options
+		padding int
+	}{
+		{"plaintext", storage.Options{MaxFileBytes: 4096}, 4096},
+		// The event alone fits 8192 bytes; with a post-quantum header and seal it
+		// cannot, and must be refused once instead of failing the whole batch.
+		{"post-quantum", storage.Options{MaxFileBytes: 8192, Encryption: encryption}, 5000},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testUnfittableEvent(t, tc.store, tc.padding) })
+	}
+}
+
+func testUnfittableEvent(t *testing.T, store storage.Options, padding int) {
 	var seconds atomic.Int64
 	seconds.Store(time.Now().Unix())
 	now := func() time.Time { return time.Unix(seconds.Load(), 0) }
 	dir := t.TempDir()
 	h, err := New(Options{StateDir: filepath.Join(dir, "hub"), Now: now, Evidence: &EvidenceOptions{
-		Dir: filepath.Join(dir, "copies"), Store: storage.Options{MaxFileBytes: 4096},
+		Dir: filepath.Join(dir, "copies"), Store: store,
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +79,7 @@ func TestConfiguredSmallSegmentCapCountsUnfittableEvents(t *testing.T) {
 	for i := range 21 {
 		payload := json.RawMessage(`{"method":"GET","path":"/"}`)
 		if i == 20 {
-			payload = json.RawMessage(`{"padding":"` + strings.Repeat("a", 4096) + `"}`)
+			payload = json.RawMessage(`{"padding":"` + strings.Repeat("a", padding) + `"}`)
 		}
 		envelope, err := event.New(&event.Sequencer{}, "synthetic", event.SensorRef{ID: "web", Kind: "http"},
 			event.ClassificationInteraction, payload, nil)
@@ -99,7 +116,7 @@ func TestConfiguredSmallSegmentCapCountsUnfittableEvents(t *testing.T) {
 	}
 	for _, copy := range copies {
 		info, err := copy.Info()
-		if err != nil || info.Size() > 4096 {
+		if err != nil || info.Size() > store.MaxFileBytes {
 			t.Fatalf("configured segment cap exceeded: %v %v", info, err)
 		}
 	}

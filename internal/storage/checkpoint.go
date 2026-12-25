@@ -87,7 +87,7 @@ func scanEncryptedFrames(r *bufio.Reader, segment string, ids identitySet,
 				return verified, encryptedReadError(segment, 0, "completion length read failed")
 			}
 			length = binary.BigEndian.Uint32(prefix[:])
-			if length == 0 || length > encryptedFooterReserve-2*frameLengthBytes {
+			if length == 0 || length > maxCompletionBytes {
 				return verified, encryptedReadError(segment, 0, "has invalid completion length")
 			}
 		} else if length > agekey.MaxEncryptedFrameBytes {
