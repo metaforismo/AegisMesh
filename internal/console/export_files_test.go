@@ -117,7 +117,7 @@ func TestAddressFileSaysWhatItLacks(t *testing.T) {
 }
 
 // TestPlanTellsWhatTheFileWillBe: every scope and format, before and after the
-// click. A normal day fits in all of them.
+// click. A whole week fits in all of them.
 func TestPlanTellsWhatTheFileWillBe(t *testing.T) {
 	s, _ := rememberingServer(t)
 	view := s.views["default"]
@@ -130,7 +130,7 @@ func TestPlanTellsWhatTheFileWillBe(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, scope := range []string{
-		"window=1h", "window=24h", "window=7d", "window=24h&group=planted_credential_returned", "window=7d&severity=critical", "window=7d&group=planted_instruction_followed", "window=7d&rule=AGT-001",
+		"window=1h", "window=7d", "window=24h&group=planted_credential_returned", "window=7d&severity=critical", "window=7d&group=planted_instruction_followed", "window=7d&rule=AGT-001",
 		"window=24h&reading=" + evidenceview.AssessmentAgent, "campaign=" + campaign, "session=" + visit.ID, "source=" + url.QueryEscape(visit.Source), "investigation=" + opened.ID,
 	} {
 		t.Run(scope, func(t *testing.T) {
@@ -237,7 +237,7 @@ func TestExportPlanSinglePermissions(t *testing.T) {
 	}
 	keys := singleRoles(t, s, roles...)
 	for _, role := range roles {
-		for _, path := range []string{"/api/v1/export/plan?window=7d", "/api/v1/export/indicators?window=7d&severity=critical&format=txt", "/api/v1/export/events?window=24h&group=planted_credential_returned&format=cef"} {
+		for _, path := range []string{"/api/v1/export/plan?window=7d", "/api/v1/export/indicators?window=7d&severity=critical&format=txt", "/api/v1/export/events?window=1h&severity=high&include=visitors&format=cef", "/api/v1/export/plan?window=1h&severity=high&include=visitors"} {
 			want := 403
 			if role == permission.EvidenceExport {
 				want = 200

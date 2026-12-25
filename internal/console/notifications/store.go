@@ -108,8 +108,30 @@ type View struct {
 	// first_time, before, unknown, or empty where that is not asked. It is
 	// looked up when the item is read, never stored with it.
 	Seen string `json:"seen,omitempty"`
+	// CheckStatus is what the configuration check of the item says now, looked
+	// up when the item is read: attention, or a word that means it has passed.
+	CheckStatus string `json:"check_status,omitempty"`
 	// Events is what an overflow item speaks of, counted when it is read.
 	Events *Folded `json:"events,omitempty"`
+
+	reason string // of the facts
+}
+
+// WithCheck adds what the check of a posture item says now, one of the fixed
+// status words of the posture report.
+func (v View) WithCheck(status string) View {
+	v.CheckStatus = status
+	if v.reason != ReasonAttention { // an acceptance about to end is news while it lasts
+		return v
+	}
+	switch status {
+	case "", "attention":
+	case "accepted":
+		v.Summary = "This has passed: the risk has since been accepted. " + v.Summary
+	default:
+		v.Summary = "This has passed: the check no longer asks for attention. " + v.Summary
+	}
+	return v
 }
 
 // WithVisitor adds what the visitor memory knows of the item's source, in fixed
@@ -660,7 +682,8 @@ func (s *Store) Unread(viewer Viewer) int {
 func Project(item Item, read bool) View {
 	title, summary := Render(item.Kind, item.Severity, item.Facts, item.GroupCount)
 	return View{
-		ID: item.ID, Kind: item.Kind, Severity: item.Severity, Title: title, Summary: summary,
+		reason: item.Facts.Reason,
+		ID:     item.ID, Kind: item.Kind, Severity: item.Severity, Title: title, Summary: summary,
 		CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: item.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		Read: read, Link: item.Link, GroupCount: item.GroupCount,
 		RuleID: item.Facts.RuleID, Source: item.Facts.Source, Sensor: item.Facts.Sensor,

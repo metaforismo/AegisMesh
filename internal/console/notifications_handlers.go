@@ -272,6 +272,7 @@ func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request, crede
 	}
 	page := s.inbox.List(s.viewer(credentials.session.Principal), filter)
 	s.withEvents(page.Items)
+	s.withChecks(page.Items)
 	for i := range page.Items {
 		page.Items[i] = s.withVisitor(page.Items[i])
 	}
@@ -407,6 +408,23 @@ type notificationFrame struct {
 	Link       notifications.Link `json:"link"`
 	GroupCount int                `json:"group_count"`
 	Seen       string             `json:"seen,omitempty"`
+}
+
+// withChecks says of posture items what their check says now: an item stays
+// after its check has recovered.
+func (s *Server) withChecks(views []notifications.View) {
+	status := map[string]string{}
+	for i := range views {
+		if views[i].Kind != notifications.KindPosture || views[i].Link.ID == "" {
+			continue
+		}
+		if len(status) == 0 {
+			for _, check := range s.postureReport().Checks {
+				status[check.ID] = check.Status
+			}
+		}
+		views[i] = views[i].WithCheck(status[views[i].Link.ID])
+	}
 }
 
 // withVisitor says whether the source of an evidence item had been here before.

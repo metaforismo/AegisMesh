@@ -378,9 +378,9 @@ func (s *Server) patchCase(w http.ResponseWriter, r *http.Request, credentials c
 		}
 	}
 
-	investigation, previous, err := s.cases.PatchBy(r.PathValue("id"), patch, actorOf(credentials))
+	investigation, changed, err := s.cases.PatchBy(r.PathValue("id"), patch, actorOf(credentials))
 	if patch.Assign == nil {
-		s.caseResult(w, r, credentials, investigation, err, "investigation.update", 200)
+		s.caseResultDetail(w, r, credentials, investigation, err, "investigation.update", changeDetail(changed, investigation, err), 200)
 		return
 	}
 	// A patch that also changes other fields is audited as both actions.
@@ -389,7 +389,7 @@ func (s *Server) patchCase(w http.ResponseWriter, r *http.Request, credentials c
 		if err != nil {
 			outcome, target = "error", ""
 		}
-		if s.record(r, credentials.session.Principal, "investigation.update", target, outcome) != nil {
+		if s.recordDetail(r, credentials.session.Principal, "investigation.update", target, outcome, changeDetail(changed, investigation, err)) != nil {
 			fail(w, 503, "unavailable", "audit trail is unavailable")
 			return
 		}
@@ -400,10 +400,29 @@ func (s *Server) patchCase(w http.ResponseWriter, r *http.Request, credentials c
 	}
 	// The new assignee (never the actor assigning to themselves) gets an
 	// assignment notification in this tenant only.
-	if err == nil && assigned != "" && assigned != previous && assigned != credentials.session.Principal.ID {
+	if err == nil && assigned != "" && assigned != changed.Assignee && assigned != credentials.session.Principal.ID {
 		s.notify([]string{s.tenantID}, notifications.Assignment(assigned, investigation.ID, s.now().UTC()))
 	}
 	s.caseResultDetail(w, r, credentials, investigation, err, "investigation.assign", detail, 200)
+}
+
+// changeDetail says in the audit trail what a patch changed. Status and priority
+// are from fixed vocabularies; a title is operator text, so only the fact is kept.
+func changeDetail(changed investigations.Changed, now investigations.Investigation, err error) string {
+	if err != nil {
+		return "" // what was asked for need not be a known word
+	}
+	if len(changed.Fields) == 0 {
+		return "fields=none"
+	}
+	out := "fields=" + strings.Join(changed.Fields, ",")
+	if changed.Status != now.Status {
+		out += " status=" + now.Status + " status_was=" + changed.Status
+	}
+	if changed.Priority != now.Priority {
+		out += " priority=" + now.Priority + " priority_was=" + changed.Priority
+	}
+	return out
 }
 
 // noBody accepts an absent body or an empty JSON object.
