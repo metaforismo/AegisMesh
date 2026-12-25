@@ -1,21 +1,12 @@
 // The mock against round 11 of the contract. The console was once judged on a
 // mock that hid real problems, so the shapes and the agreements between
 // endpoints are checked here, over HTTP.
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-
-const SERVER = fileURLToPath(new URL('../devserver/mock-server.mjs', import.meta.url));
-const children = [];
-after(() => children.forEach((c) => c.kill()));
-let port = 28100 + (process.pid % 400);
+import { startMock } from './mockproc.mjs';
 
 async function start(token = 'dev-admin', ...args) {
-  const base = `http://127.0.0.1:${++port}`;
-  const child = spawn(process.execPath, [SERVER, '--port', String(port), ...args], { stdio: 'ignore' });
-  children.push(child);
-  for (let i = 0; i < 80; i++) { try { await fetch(`${base}/api/v1/meta`); break; } catch { await new Promise((r) => setTimeout(r, 50)); } }
+  const base = await startMock(...args);
   const as = async (t) => {
     const r = await fetch(`${base}/api/v1/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ token: t }) });
     const { csrf_token: csrf } = await r.json();
