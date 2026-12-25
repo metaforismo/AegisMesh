@@ -127,9 +127,9 @@ func (v View) WithCheck(status string) View {
 	switch status {
 	case "", "attention":
 	case "accepted":
-		v.Summary = "This has passed: the risk has since been accepted. " + v.Summary
+		v.Summary = "This has passed: the risk has since been accepted. The notice was: " + v.Summary
 	default:
-		v.Summary = "This has passed: the check no longer asks for attention. " + v.Summary
+		v.Summary = "This has passed: the check no longer asks for attention. The notice was: " + v.Summary
 	}
 	return v
 }
