@@ -18,17 +18,39 @@ filesystem failures can leave an incomplete new file; no atomic-file guarantee
 is made. Sort order is timestamp, authenticated origin, then event ID.
 
 The analyst console route `/api/v1/export/events` uses exactly one of `session`,
-`source`, `investigation`, `window`, plus `format`; scoping matches indicator
+`source`, `investigation`, `campaign`, `window`, plus `format`; scoping matches indicator
 exports. It scans the newest 8192 summaries, resolves origin-qualified native
 envelopes with no related-event traversal, and fails if any selected reference
 was evicted before staging. A conservative 2 MiB native-input budget also
 applies. No URI chooses a disk path. Successful downloads are audited before
 bytes, use fixed allowlisted filenames and carry no-store/bounds headers.
 
-CEF is newline-delimited CEF:0 with escaped header backslashes/pipes, extension
-backslashes/equals and neutralised controls. It includes observation class,
-summary, ID, source key as a custom string (not an asserted IP), node/sensor
-IDs, timestamp in milliseconds and rule IDs. RFC 5424 uses facility local0
+CEF is newline-delimited CEF:0, mapped to the ArcSight extension dictionary
+(Common Event Format, version 25) so a SIEM can match it to firewall logs:
+
+| CEF | Value |
+| --- | --- |
+| Signature ID, Name | the most severe catalog rule of the event and its title; without a rule, the classification and a fixed name |
+| Severity | 0..10, table below |
+| `src` | the visitor's address when it is IPv4, as the dictionary defines `src` |
+| `c6a2`, `c6a2Label` | the address when it is IPv6, with the label `Source IPv6 Address` the dictionary requires |
+| `dpt` | the decoy's port, when the configuration fixes one |
+| `app`, `proto` | `HTTP`, `MCP` or `SSH`; `TCP` |
+| `act` | the detection action (`observe`, `tag`, …) when a rule matched |
+| `cat` | the classification: `interaction`, `canary_invocation`, `correlation_signal` |
+| `rt`, `externalId` | time in milliseconds, event ID |
+| `deviceExternalId` | the instance name |
+| `cs1`..`cs4` | node ID, sensor ID, raw source key, every rule ID |
+| `msg` | the redacted one-line summary |
+
+A source that is not an address leaves `src` and `c6a2` out; `cs3` always has
+the raw key. The visitor's port is not recorded, so there is no `spt`. The
+header contains only catalog text and fixed words; text a visitor controls
+appears in extension values alone, with backslashes and equals signs escaped,
+and control characters, format characters and the Unicode line separators
+replaced by spaces.
+
+RFC 5424 uses facility local0
 (16), APP-NAME `AegisMesh`, NILVALUE host/procid, MSGID `observation`, six
 fractional timestamp digits and SD-ID `aegismesh@32473` (documentation PEN).
 Structured data quotes, backslashes and closing brackets are escaped; all
@@ -56,6 +78,7 @@ nanosecond decimal string, numeric severity, string body and typed string
 attributes. Supported timestamps are Unix epoch through Go's signed-nanosecond
 maximum (2262-04-11); others fail closed for this encoding. It is not OTLP/HTTP,
 gRPC, delivery, acknowledgement or collector interoperability evidence.
-ECS is NDJSON through `ecsexport`, with the unmodified native envelope and an
+ECS is NDJSON through `ecsexport` ([field mapping](ecs-export.md)), with the
+address in `source.ip`, the rule in `rule.*`, the unmodified native envelope and an
 additional `aegismesh.node_id` field distinguishing colliding fleet IDs.
 Golden/escaping/fuzz-seed tests prove local bytes; no external SIEM was tested.

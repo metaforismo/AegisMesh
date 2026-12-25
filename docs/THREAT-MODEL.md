@@ -549,6 +549,18 @@ settings. Mitigations by threat:
   Residual: a principal holding every permission (built-in admin or an
   equivalent custom role) still has full authority; POS-021 flags service
   accounts given high-risk permissions through custom roles.
+- **Learning from analysis without reading evidence.** A custom role can hold
+  `analysis.read` without `evidence.read`. By decision (ADR-0030) it learns
+  counts, rule and technique ids, the ids and kinds of the decoys with
+  proposals, the oldest retained time and the period each figure covers. The
+  digest leaves out example visits for it. `/recommendations` also gives it
+  the ids and payload hashes of up to 1,000 proposals' source events. That
+  response has no event times, source addresses, paths or other content, and
+  an id cannot be opened without `evidence.read`. Residual: such a role can
+  estimate how many events matched which rule on which decoy, and a payload
+  hash can confirm a complete stored observation the holder already has or can
+  guess in full, including its source address. Do not give `analysis.read` to
+  someone who must not learn that much. All built-in roles hold both.
 - **Settings tampering.** Off by default. Only an allowlist of console-only
   keys (session lifetime ≥ 900 s, idle timeout, key lifetimes, banner,
   organization name, default window, posture acceptances) is editable; listeners,

@@ -209,7 +209,7 @@ Authenticated (`viewer` and above unless noted):
 | GET | `/api/v1/events` | `{ "events": [EventSummary], "next_cursor": "", "total_matched": 120 }` |
 | GET | `/api/v1/events/{id}` | `EventDetail` |
 | GET | `/api/v1/events/stream` | `text/event-stream`, see below |
-| GET | `/api/v1/sources?window=&limit=` | `{ "sources": [SourceSummary] }` — `window` is `1h\|24h\|7d` (default `24h`), ranked by events, `limit` default 50, max 200 |
+| GET | `/api/v1/sources?window=&sort=&limit=&cursor=` | `{ "sources": [SourceSummary], "total", "by_severity", "sort", "window", "as_of", "next_cursor", "window_coverage" }` — `window` is `1h\|24h\|7d` (default `24h`), `sort` is `events` (default), `severity`, `last_seen` or `canary_touches`, `limit` default 50, max 200. See [round 11](#round-11-numbers-that-agree-and-say-what-they-cover) |
 | GET | `/api/v1/sources/{source}` | `{ "source": SourceSummary, "events": [EventSummary], "next_cursor": "" }` (accepts `cursor`, `limit`). `{source}` is one percent-encoded path segment (IPv6 literals and keys containing `/` included), ≤255 bytes decoded |
 | GET | `/api/v1/sensors` | `{ "sensors": [Sensor] }` |
 | GET | `/api/v1/rules` | `{ "rules": [Rule] }` |
@@ -540,10 +540,10 @@ field or dependency is introduced. UI and dev mock support are separate work.
 
 | GET route | Role | Selection and response |
 |---|---|---|
-| `/api/v1/sessions` | viewer | `window=1h\|24h\|7d` (default 24h), exact `source` (<=255 bytes), `limit` (default 50, 1..200), `cursor`; `{sessions:[Session],total_matched,next_cursor,as_of,window,bounds}` |
-| `/api/v1/sessions/{id}` | viewer | No query; `Session` fields plus `{timeline:[TimelineEvent],phases:[Phase],timeline_truncated,bounds}` |
+| `/api/v1/sessions` | viewer | `window=1h\|24h\|7d` (default 24h), exact `source` (<=255 bytes), `severity` (minimum), `reading`, `rule`, `group`, `limit` (default 50, 1..200), `cursor`; `{sessions:[Session],total_matched,next_cursor,as_of,window,bounds,window_coverage}`. Filters: [round 11](#round-11-numbers-that-agree-and-say-what-they-cover) |
+| `/api/v1/sessions/{id}` | viewer | No query; `Session` fields plus `{timeline:[TimelineEvent],phases:[Phase],timeline_truncated,other_visits,cases,bounds}`; `cases` is `null` without `investigations.read` |
 | `/api/v1/coverage` | viewer | `window` as above; `{frameworks:[{framework,techniques:[{id,name,rule_ids,observed_event_count,last_seen}]}],since,until,interpretation,bounds}` |
-| `/api/v1/export/indicators` | analyst | Exactly one of `session=<id>`, `source=<key>`, `investigation=<id>`, `window=<window>`; required `format=stix\|csv\|txt`; attachment |
+| `/api/v1/export/indicators` | analyst | Exactly one of `session=<id>`, `source=<key>`, `investigation=<id>`, `campaign=<id>`, `window=<window>`; required `format=stix\|csv\|txt`; attachment |
 | `/api/v1/sessions/{id}/report` | analyst | No query; deterministic `text/markdown` attachment; when `console.organization_name` is set, the Scope section adds an `Organization: …` line after the tenant, quoted and fenced like all report text |
 | `/api/v1/investigations/{id}/report` | analyst | No query; deterministic `text/markdown` attachment, including attached notes; same optional `Organization: …` line |
 
@@ -578,7 +578,8 @@ exact. Sort sessions by last seen descending, then session ID ascending.
 Cursors are HMAC authenticated, tenant/process scoped, and bind source, window,
 snapshot digest and the first page's `as_of`. Limits may change between pages.
 Changed evidence, changed filters, restart, tampering, cross-endpoint or
-cross-tenant reuse returns 400; restart pagination without the cursor.
+cross-tenant reuse returns 400; restart pagination without the cursor. The
+severity, reading, rule and group filters are bound the same way.
 
 `Session` fields (arrays and maps are present even when empty):
 
@@ -592,7 +593,7 @@ cross-tenant reuse returns 400; restart pagination without the cursor.
   "classification_counts":{"interaction":7,"correlation_signal":1},
   "rule_ids":["LLM-001","COR-005"], "max_severity":"low",
   "frameworks":[{"framework":"mitre-attack","id":"T1595","name":"Active Scanning"}],
-  "cadence":{"min_gap_ms":0,"median_gap_ms":100,"p90_gap_ms":200,
+  "cadence":{"interactions":7,"min_gap_ms":0,"median_gap_ms":100,"p90_gap_ms":200,
     "events_per_minute":60,"regularity":0.75},
   "automation":{"assessment":"inconclusive",
     "evidence":[{"code":"insufficient_events","detail":"fixed explanatory prose"}]}
@@ -605,15 +606,20 @@ severity). Sensors and kinds are unique/sorted and independently capped at 64,
 with `sensors_truncated`; rule IDs and framework references are unique/sorted
 catalog values. Classifications count retained envelopes, including signals.
 
-Cadence uses all retained session events: nonnegative adjacent gaps, upper
-median (`sorted[len/2]`), nearest-rank p90 (`ceil(.9*gap_count)-1`), and rate
-`(event_count-1)/elapsed_minutes`. Rate is zero for zero elapsed time. Regularity
-is the fraction of gaps whose absolute distance from the upper median is
-<=25% of that median; for a zero median, only zero gaps count. No gaps yields
-all zeros. Zero timestamps/gaps can reflect clock precision or scheduling.
+There is one definition of pace. `cadence`, the actor signals, the automation
+evidence, the timeline's `gap_ms` and the source page's `inter_arrival` all
+measure the gaps between the visitor's **own interactions**. Correlation
+signals are left out: the tool appends them about a millisecond after their
+trigger, which used to fake a fast pace and gave one visit two medians.
+`interactions` counts the events measured. Gaps are nonnegative and adjacent;
+the median is the upper median (`sorted[len/2]`), p90 is nearest-rank
+(`ceil(.9*gap_count)-1`), and the rate is `(interactions-1)/elapsed_minutes`,
+zero for zero elapsed time. Regularity is the fraction of gaps whose absolute
+distance from the upper median is <=25% of that median; for a zero median, only
+zero gaps count. No gaps yields all zeros. Zero timestamps/gaps can reflect
+clock precision or scheduling.
 
-Automation **separately excludes correlation-signal events from timing and
-minimum-count checks** to avoid artificial sub-second gaps. At least eight
+Automation uses the same interactions for timing and minimum counts. At least eight
 non-signal events are required for any assessment other than `inconclusive`.
 With eight or more, any listed predicate yields
 `consistent_with_automation`; otherwise `mixed` means none of these selected
@@ -625,8 +631,9 @@ Evidence codes, in deterministic order:
 - `regular_cadence`: median in [1000,30000] ms and at most one interaction gap
   outside median +/-25%.
 - `agent_canary`, `correlation_cadence`, `multi_surface_enumeration`,
-  `honeytoken_replay`, `cross_sensor_replay`: AGT-001, COR-005, COR-006,
-  HT-001 and COR-008 respectively were present in sampled session rules.
+  `credential_stuffing`, `honeytoken_replay`, `cross_sensor_replay`: AGT-001,
+  COR-005, COR-006, COR-007, HT-001 and COR-008 respectively were present in
+  sampled session rules.
 - `insufficient_events`: fewer than eight non-signal observations, even when
   one of the rule predicates is present. Evidence remains listed.
 
@@ -635,7 +642,8 @@ LLM attribution or a claim that an observed technique succeeded.
 
 Detail timeline contains the **first 200** chronological session events:
 `{event_id,node_id,time,gap_ms,sensor,kind,classification,rule_ids,summary}`.
-`node_id` is `local` for local events. `gap_ms` is null on the first event.
+`node_id` is `local` for local events. `gap_ms` is the time since the visitor's
+previous interaction: null on the first one and on correlation signals.
 Phases segment that same capped timeline into contiguous runs:
 `{stage,first_seen,last_seen,event_ids}`. Static precedence is:
 
@@ -662,12 +670,23 @@ AGT-001 references the defender-mirrored technique as documented in the AI pack.
 
 ### Indicator downloads
 
-Only literal IPv4/IPv6 source keys are eligible. IPv4-mapped IPv6 normalizes to
+**Addresses that are not globally reachable are left out of every format**:
+loopback, private, link-local, shared (100.64.0.0/10), multicast, unspecified
+and otherwise reserved ranges. Blocking them would hurt the operator's own host
+or network and identifies nobody. The output says how many addresses and events
+were left out and why, for example `loopback 1, private 2`. Documentation ranges
+(RFC 5737, 3849 and 9637) stay in, and TXT marks them: no real peer has them, and
+the seeded demo consists of them. This cannot recognise the operator's own
+public addresses; review the list before using it.
+
+Only literal IPv4/IPv6 source keys are eligible, including the bracketed form
+sensors store for IPv6 peers (`[2001:db8::1]`). IPv4-mapped IPv6 normalizes to
 IPv4; zone identifiers, hostnames, host:port values, empty keys and other strings
 are skipped and counted. No DNS lookup or provider validation occurs. Deduplicate
 canonical IPs and origin-qualified event references. Confidence is **15/100**,
 deliberately low: decoy contact is an observation. Session scope includes its
-sampled context; source scope includes all sampled events for that key;
+sampled context; campaign scope includes every sampled event of every member
+visit, so all sources and not only the 20 the campaign lists; source scope includes all sampled events for that key;
 investigation scope resolves only attached local bare event IDs, preserving
 legacy annotation semantics; window scope selects individual events.
 
@@ -678,8 +697,10 @@ No input selects a filesystem path. All downloads add:
 `X-AegisMesh-Scanned-Events`, `X-AegisMesh-Scan-Limit`,
 `X-AegisMesh-Scan-Truncated`. Indicators add
 `X-AegisMesh-Skipped-Non-IP-Sources` and `X-AegisMesh-Skipped-Non-IP-Events`.
-CSV with no indicators contains only its header; skip counts remain in headers
-(and CLI stderr). TXT includes skip counts even when empty.
+They also add `X-AegisMesh-Indicators`, `X-AegisMesh-Excluded-Addresses`,
+`X-AegisMesh-Excluded-Events` and `X-AegisMesh-Excluded-Reasons`.
+CSV with no indicators contains only its header; skip and exclusion counts
+remain in headers (and CLI stderr). TXT includes skip counts even when empty.
 
 STIX follows [OASIS STIX 2.1](https://docs.oasis-open.org/cti/stix/v2.1/os/stix-v2.1-os.html):
 a bundle of synthetic instance identity, low-confidence IP indicators, evidence
@@ -689,7 +710,9 @@ OWASP mappings remain in sessions/reports; they are not emitted as ATT&CK/ATLAS
 attack patterns. Indicator patterns are `[ipv4-addr:value = 'IP']` or
 `[ipv6-addr:value = 'IP']`, `pattern_type:stix`, `pattern_version:2.1`, with
 `valid_from`, created/modified timestamps and descriptions preserving uncertainty.
-The export summary note includes skipped counts. Every contained SDO/SRO has
+The export summary note includes skipped and excluded counts. A window of a few
+hundred addresses can exceed the STIX object bound; the 503 then names CSV and
+TXT, which hold one line per address. Every contained SDO/SRO has
 `spec_version:"2.1"`; the bundle itself has no spec_version, per the specification.
 IDs are deterministic RFC 4122 UUIDv5 (DNS namespace, JSON array name including
 type). Identity namespace derives from trusted console state directory plus
@@ -701,7 +724,8 @@ new immutable ID. No TAXII delivery or validation against an external SIEM is
 claimed; tests check required properties, patterns, UUIDs and resolved references.
 
 CSV columns: `indicator,type,first_seen,last_seen,event_count,confidence,
-interpretation,skipped_non_ip_sources,skipped_non_ip_events`. Only IPs populate
+interpretation,skipped_non_ip_sources,skipped_non_ip_events,
+excluded_non_global_addresses,excluded_non_global_events,excluded_reasons`. Only IPs populate
 the indicator column. TXT has one canonical IP per line after a **PROPOSED
 blocklist for operator review; never applied by AegisMesh** comment header.
 
@@ -728,8 +752,8 @@ not a declaration that an incident occurred or a forensic chain of custody.
 
 Audit adds successful `export.indicators`, `session.report` and
 `investigation.report` reads; audit must append before response bytes. Targets
-are session/investigation IDs where selected, never raw source keys or note
-text. Audit exhaustion/failure returns 503 and no attachment. Existing
+are the session, investigation or campaign ID or the window where selected
+(empty for a source scope), never raw source keys or note text. Audit exhaustion/failure returns 503 and no attachment. Existing
 `authz.denied` applies to insufficient roles. Sensors, policy and stored evidence
 remain immutable through all these routes.
 
@@ -747,7 +771,7 @@ None adds an egress destination or sensor/configuration mutation.
 | `GET /api/v1/honeytokens?window=24h` | viewer | `{honeytokens:[Honeytoken],bounds:Bounds}`; same windows/default |
 
 Export events accepts **exactly one** of `session`, `source`, `investigation`,
-`window`, matching indicator download scopes and validation. Session context
+`campaign`, `window`, matching indicator download scopes and validation. Session context
 can extend beyond the selected window; investigations resolve attached local
 IDs only. Selection is newest-8192 sampled; native lookups are origin-qualified,
 with a conservative 2 MiB input budget, and missing references fail closed.
@@ -771,6 +795,9 @@ ten largest event counts with stable ID ties and static catalog title/severity.
 New techniques are unique `{framework,id,name}` references absent from the
 preceding window, sorted by framework then ID. Open investigations count every
 current annotation whose status is not closed, independent of evidence window.
+`visitor_events` is `totals.events` without correlation signals, and
+`visit_groups`, `window_coverage` and `previous_window_coverage` are those of
+[round 11](#round-11-numbers-that-agree-and-say-what-they-cover).
 Recommendations use at most 4096 current-window local verified envelopes, at
 most 20 proposed dry-run recommendations; forwarded, over-cap and evicted
 references are counted explicitly. This is on demand, without scheduling.
@@ -848,14 +875,16 @@ sensitive reads: `event.read` is audited with `local|node_id:event_id` before
 response bytes, even for viewers. Audit unavailable/exhausted means 503 with
 no envelope. This also applies to HEAD's GET handler semantics.
 
-Inter-arrival uses **all** retained events for the exact source, independent of
-page limit, cursor or the 8192 analysis sample. It sorts by index timestamp /
-append order and counts each nonnegative adjacent gap, including equal-time
-arrivals and correlation signals. Buckets have exclusive upper bounds
+Inter-arrival uses all of the exact source's own retained interactions,
+independent of page limit, cursor or the 8192 analysis sample. Correlation
+signals are not interactions and are left out, so a source with one visit shows
+the same gaps here as on the visit. It sorts by index timestamp / append order
+and counts each nonnegative adjacent gap, including equal-time arrivals and the
+pauses between visits. Buckets have exclusive upper bounds
 100 ms, 1 s, 10 s, 1 min, 5 min, 30 min, then infinity (`lt_ms:null`). Thus exact
-1 s enters the `<10 s` bucket. Sum of counts is retained source count minus
-one. This includes generated signals and clock/scheduling artifacts; it is not
-an automation assessment. No events yields zero counts. No new query parameter
+1 s enters the `<10 s` bucket. Sum of counts is the number of
+retained interactions minus one. Clock and scheduling artifacts are included;
+it is not an automation assessment. No events yields zero counts. No new query parameter
 is accepted on source detail.
 
 Malformed/duplicate/unknown query parameters or bodies on the new GET routes
@@ -942,6 +971,7 @@ expiry are still required. The CLI's `aegismesh posture` output is unchanged.
 // Session additions (list, detail, campaign detail)
 {"campaign_id":"cmp_… or null",
  "actor":{"assessment":"possibly_ai_agent","summary":"Behaviour is consistent with … not attribution.",
+   "basis":["tool_call_chaining"],
    "signals":[{"code":"tool_call_chaining","label":"MCP tools were discovered and then called in a chain",
      "strength":"strong","present":true,"detail":"3 tool call(s) across 2 tool(s); tools/list before first call: true"}]}}
 // Posture check
@@ -1108,8 +1138,8 @@ principal → `{"version":1,"items":[{"id","group","label","risk"}]}`):
 
 | Permission | Risk | Routes | Built-in |
 |---|---|---|---|
-| `evidence.read` | low | overview, events, event detail, stream, sources, sensors, rules, node, decoys, honeytokens, attacker sessions, campaigns | viewer |
-| `analysis.read` | low | digest, posture, coverage, recommendations | viewer |
+| `evidence.read` | low | overview, events, event detail, stream, sources, sensors, rules, node, decoys, honeytokens, attacker sessions, visit groups, campaigns | viewer |
+| `analysis.read` | low | digest (counts only without `evidence.read`), posture, coverage, recommendations (event ids and payload hashes, [below](#what-analysisread-alone-shows)) | viewer |
 | `investigations.read` | low | `GET /investigations[/{id}]` | viewer |
 | `fleet.read` | low | `GET /fleet`, `/fleet/nodes[/{id}]` | viewer |
 | `keys.self` | low | `/me/keys` (managed accounts only) | viewer |
@@ -1389,3 +1419,145 @@ investigation (the console disables the button while one is in flight).
 and `investigations.json` (`aegismesh.investigations/v2`; the legacy bare map
 is read and migrated in memory, rewritten on the next change). Both are
 strict-decoded and fail start-up when corrupt.
+
+## Round 11: numbers that agree and say what they cover
+
+Everything here is additive: no field was renamed or removed.
+
+### Visit groups
+
+`GET /api/v1/visit-groups?window=1h|24h|7d` (`evidence.read`, default `24h`)
+groups the window's visits by what they did. Every number is computed over all
+sampled visits of the window, never over a page of them. The digest returns the
+same grouping as `visit_groups`, and `/sessions?group=<code>` lists exactly the
+visits a group counts.
+
+A real response from the large seeded history, with later examples and groups cut:
+
+```json
+{"window":"24h","as_of":"2026-12-25T03:04:50.354686Z","visitors":359,"visits":448,
+ "groups":[
+  {"code":"planted_credential_reused","label":"Planted credential used on another decoy","rule_id":"COR-008",
+   "visitors":75,"visits":77,"new_visitors":75,"last_seen":"2026-12-25T02:43:38.597562000Z",
+   "examples":[{"id":"f8be46271d16bb13816334693c37635d","source":"192.0.2.157",
+     "first_seen":"2026-12-25T02:43:01.132562000Z","last_seen":"2026-12-25T02:43:38.597562000Z",
+     "duration_ms":37465,"event_count":16,"sensors":["correlate","demo-http","demo-mcp"],
+     "sensor_kinds":["correlation","http","mcp"],
+     "classification_counts":{"canary_invocation":4,"correlation_signal":5,"interaction":7},
+     "rule_ids":["AGT-001","COR-003","COR-004","COR-005","COR-006","COR-008","HT-001","LLM-001","LLM-004","MCP-001","MCP-002","PRB-001"],
+     "max_severity":"critical","campaign_id":"cmp_a8dae168afe0",
+     "actor":{"assessment":"possibly_ai_agent","summary":"Behaviour is consistent with an AI agent or LLM-driven tool (agent_canary_followed); this is an observation, not attribution.","basis":["agent_canary_followed"]}}]},
+  {"code":"planted_credential_returned","label":"Planted credential sent back","rule_id":"HT-001",
+   "visitors":75,"visits":77,"new_visitors":0,"last_seen":"2026-12-25T02:43:38.597562000Z","examples":[]}],
+ "ungrouped":{"visitors":102,"visits":109},"examples_withheld":false,
+ "note":"Counts are distinct source keys and visits in the retained analysis sample; a visitor can be in several groups. Observations, not incidents or identities.",
+ "window_coverage":{"since":"2026-12-24T03:04:50.354686Z","until":"2026-12-25T03:04:50.354686Z",
+   "oldest_readable":"2026-12-24T02:25:16.484562000Z","status":"full","limited_by":"analysis_sample"},
+ "bounds":{"index":{"events":13321,"capacity":50000,"oldest":"2026-12-23T11:05:14.241562000Z","history":"truncated"},"scanned_events":8192,"scan_limit":8192,"scan_truncated":true}}
+```
+
+| Code, in list order | Visits that |
+|---|---|
+| `planted_credential_reused` | matched COR-008 |
+| `planted_credential_returned` | matched HT-001 |
+| `planted_instruction_followed` | matched AGT-001 |
+| `many_credentials_tried` | matched COR-007 |
+| `credential_collection` | matched EXF-001 |
+| `rule:<ID>` | matched any other catalog rule of severity high or critical; most severe first, then by ID |
+| `reads_as_person` | have the reading `likely_human` |
+| `canary_touched` | called a decoy tool (`canary_invocation`) |
+
+Codes are stable; labels are neutral names, not sentences. Empty groups are
+omitted. Groups overlap: `new_visitors` counts the visitors no earlier group in
+the list has, so a view can drop a group that adds nobody. `examples` holds at
+most three visits of different visitors, preferring visitors and shapes no
+earlier group showed. `ungrouped` counts the visits in no group. A visit belongs
+to the window when any part of it does, as in the session list.
+
+### What analysis.read alone shows
+
+`/digest` needs only `analysis.read`. Example visits name sources and sessions,
+so without `evidence.read` the digest returns counts only: `examples` is `[]`,
+`last_seen` is `""`, `examples_withheld` is `true` and `note` says why. The
+caller's permissions are resolved on each request and no grouped result is
+cached. The CLI digest reads local files as the operator and keeps the examples
+in JSON; Markdown never contains them.
+
+`/recommendations` also needs only `analysis.read`, on purpose. It returns no
+source address, time, path or other event content. For each proposal it returns:
+
+- fixed words: `schema`, `mode`, `interpretation`, `kind`, `status`, `summary`,
+  `operator_review`, `next_steps`, `false_positive_notes`;
+- `id`, a hash of the proposal; `classification`; `rule_ids`; `sensor_id` and
+  `sensor_kind` of the decoy;
+- `evidence[]`: `event_id`, `payload_sha256`, `integrity_scope`, `verification`;
+- when present, `conflicts[]` (`code`, `rule_ids`, `resolution`, `note`) and
+  `source_resolution` (counts of `resolved` and `unresolved` source events).
+
+An event id cannot be opened without `evidence.read`. A payload hash can confirm
+a complete stored observation someone already has or can guess in full. No
+built-in role is affected: all of them hold both permissions.
+
+### Session filters
+
+`/sessions` accepts, combined with AND: `severity` (`info..critical`, minimum),
+`reading` (`possibly_ai_agent`, `likely_automated`, `likely_human`,
+`inconclusive`), `rule` (a catalog ID) and `group` (a code above). An unknown
+value is 400 `invalid_argument`. `total_matched` counts all matches.
+
+### Source order and paging
+
+`sort=severity` orders by highest severity, then last seen; every order ends
+with the source key. `total` is the number of sources in the window and
+`by_severity` counts them by highest severity, over the whole window and not the
+page:
+
+```json
+{"as_of":"2026-12-25T03:04:50.357347Z","by_severity":{"critical":75,"high":130,"info":0,"low":141,"medium":8,"none":5},
+ "next_cursor":"eyJzIjoic291cmNlcyIs…","sort":"severity","total":359,"window":"24h",
+ "sources":[{"source":"192.0.2.157","events":60,"first_seen":"2026-12-24T20:18:20.674562000Z","last_seen":"2026-12-25T02:43:38.597562000Z",
+   "sensors":["correlate","demo-http","demo-mcp","demo-ssh","demo-tcp"],"kinds":["correlation","http","mcp","ssh","tcp"],
+   "canary_invocations":4,"signals":9,"max_severity":"critical"}],
+ "window_coverage":{"since":"2026-12-24T03:04:50.357347Z","until":"2026-12-25T03:04:50.357347Z","oldest_readable":"2026-12-23T11:05:14.241562000Z","status":"full","limited_by":"index_byte_budget"}}
+```
+
+The cursor is signed and bound to window and sort; reusing it with others is
+400. It keeps the first page's window and continues after the last source shown,
+so new evidence does not invalidate it. Eviction between two pages can repeat a
+source, never hide one.
+
+### What a figure covers
+
+`window_coverage` accompanies the overview, digest, sessions, sources and visit
+groups; the overview and digest add `previous_window_coverage` for the window
+they compare with.
+
+| Field | Meaning |
+|---|---|
+| `since`, `until` | the requested window |
+| `oldest_readable` | time of the oldest event these figures could read, or `""` |
+| `status` | `full`: every stored event since the window began can be read. `partial`: older events of the window (possibly all) are out of reach. `unknown`: history is `unavailable`, so what is missing is not known |
+| `limited_by` | what keeps older events out of reach, even when the window is full: `index_event_limit` (`console.index_max_events`), `index_byte_budget` (64 MiB), `analysis_sample` (newest 8,192 events), `history_unavailable`, or `""` |
+
+It speaks of evidence still stored. What on-disk retention already deleted is
+not known to the console. The overview also separates what visitors did from
+what the tool wrote; 7 days of the same history:
+
+```json
+{"visitor_events":11558,"tool_signals":1763,"previous_visitor_events":0,
+ "window_coverage":{"since":"2026-12-18T03:04:50.479575Z","until":"2026-12-25T03:04:50.479575Z",
+   "oldest_readable":"2026-12-23T11:05:14.241562000Z","status":"partial","limited_by":"index_byte_budget"}}
+```
+
+`visitor_events + tool_signals == totals.events`. Compare with the previous
+window only when `previous_window_coverage.status` is `full`.
+
+### Related visits and open cases
+
+`GET /sessions/{id}` adds `other_visits`: the same source's other visits in the
+analysis sample, with `count`, `max_severity`, `latest` (a visit summary or
+`null`) and up to ten `visits`, newest first. `cases` lists the investigations
+that are not closed and hold events of this visit,
+`[{"id":"inv_…","title":"Session from 192.0.2.157: 16 events","status":"open","events":16}]`,
+or `null` when the caller lacks `investigations.read`. `null` means withheld,
+`[]` means none.
