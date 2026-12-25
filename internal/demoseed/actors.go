@@ -14,6 +14,8 @@ type step struct {
 	index  int
 	source string
 	kind   string // http | tcp | mcp | ssh
+	// scenario names the seeded kind of visitor; it never reaches evidence.
+	scenario string
 
 	// http
 	method, path, userAgent, body, authorization, apiKey string
@@ -130,20 +132,24 @@ func (p *planner) schedule(steps []step, low, high time.Duration) []step {
 
 // next plans one actor from the weighted scenario mix.
 func (p *planner) next() []step {
+	scenario, plan := "replay", p.replay
 	switch n := p.rng.IntN(100); {
 	case n < 25:
-		return p.scanner()
+		scenario, plan = "scanner", p.scanner
 	case n < 40:
-		return p.credentialStuffing()
+		scenario, plan = "credential stuffing", p.credentialStuffing
 	case n < 55:
-		return p.agent()
+		scenario, plan = "agent", p.agent
 	case n < 80:
-		return p.campaign()
+		scenario, plan = "campaign", p.campaign
 	case n < 95:
-		return p.human()
-	default:
-		return p.replay()
+		scenario, plan = "person", p.human
 	}
+	steps := plan()
+	for i := range steps {
+		steps[i].scenario = scenario
+	}
+	return steps
 }
 
 // scanner sweeps HTTP paths at sub-second cadence, sometimes TCP and SSH too.

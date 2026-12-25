@@ -7,10 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math"
 	"sort"
 	"time"
 
+	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/rulecatalog"
 )
@@ -25,15 +25,6 @@ const (
 	// SensorLimit bounds each summary's distinct sensor and kind lists.
 	SensorLimit = 64
 )
-
-// Cadence describes sorted inter-event gaps; the first event has no gap.
-type Cadence struct {
-	MinGapMS        float64 `json:"min_gap_ms"`
-	MedianGapMS     float64 `json:"median_gap_ms"`
-	P90GapMS        float64 `json:"p90_gap_ms"`
-	EventsPerMinute float64 `json:"events_per_minute"`
-	Regularity      float64 `json:"regularity"`
-}
 
 // Observation explains a measured predicate, never a client identity or verdict.
 type Observation struct {
@@ -77,9 +68,11 @@ type Session struct {
 
 // TimelineEvent carries safe display metadata and an origin for fleet collisions.
 type TimelineEvent struct {
-	EventID        string   `json:"event_id"`
-	NodeID         string   `json:"node_id"`
-	Time           string   `json:"time"`
+	EventID string `json:"event_id"`
+	NodeID  string `json:"node_id"`
+	Time    string `json:"time"`
+	// GapMS is the time since the visitor's previous interaction: null on its
+	// first one and on the tool's own correlation signals.
 	GapMS          *float64 `json:"gap_ms"`
 	Sensor         string   `json:"sensor"`
 	Kind           string   `json:"kind"`
@@ -232,9 +225,9 @@ func summarize(tenant string, events []evidenceindex.Summary) Session {
 	s.Sensors = s.Sensors[:min(len(s.Sensors), SensorLimit)]
 	s.SensorKinds = s.SensorKinds[:min(len(s.SensorKinds), SensorLimit)]
 	s.Frameworks = Mappings(s.RuleIDs)
-	s.Cadence = cadence(events)
-	s.Automation = automation(events, rules)
 	items := interactions(events)
+	s.Cadence = cadence(items)
+	s.Automation = automation(items, rules)
 	s.steps, s.stepsTruncated = collapse(items)
 	s.client = singleClient(items)
 	s.Actor = assessActor(items, rules)
@@ -286,53 +279,20 @@ func Mappings(ids []string) []rulecatalog.FrameworkMapping {
 	return out
 }
 
-func cadence(events []evidenceindex.Summary) Cadence {
-	c := Cadence{}
-	if len(events) < 2 {
-		return c
-	}
-	gaps := make([]float64, 0, len(events)-1)
-	for i := 1; i < len(events); i++ {
-		gaps = append(gaps, float64(Time(events[i]).Sub(Time(events[i-1])))/float64(time.Millisecond))
-	}
-	sort.Float64s(gaps)
-	c.MinGapMS, c.MedianGapMS = gaps[0], gaps[len(gaps)/2]
-	c.P90GapMS = gaps[int(math.Ceil(.9*float64(len(gaps))))-1]
-	regular := 0
-	for _, gap := range gaps {
-		if math.Abs(gap-c.MedianGapMS) <= c.MedianGapMS/4 {
-			regular++
-		}
-	}
-	c.Regularity = float64(regular) / float64(len(gaps))
-	duration := Time(events[len(events)-1]).Sub(Time(events[0])).Minutes()
-	if duration > 0 {
-		c.EventsPerMinute = float64(len(events)-1) / duration
-	}
-	return c
-}
-
-func automation(events []evidenceindex.Summary, rules map[string]bool) Automation {
+func automation(items []interaction, rules map[string]bool) Automation {
 	a := Automation{Assessment: "inconclusive", Evidence: []Observation{}}
-	// Timing uses actual interactions only. Appended signals have artificial
-	// near-zero gaps and must not manufacture timing evidence.
-	interactions := []evidenceindex.Summary{}
-	for _, e := range events {
-		if e.Classification != "correlation_signal" {
-			interactions = append(interactions, e)
-		}
-	}
-	c := cadence(interactions)
-	if len(interactions) >= MinAutomationEvents && c.MedianGapMS < 1000 {
+	c := cadence(items)
+	if len(items) >= MinAutomationEvents && c.MedianGapMS < 1000 {
 		a.Evidence = append(a.Evidence, Observation{"sub_second_cadence", "Median interaction gap below 1000 ms; timestamps alone do not establish reactions or intent."})
 	}
-	if len(interactions) >= MinAutomationEvents && c.MedianGapMS >= 1000 && c.MedianGapMS <= 30000 && c.Regularity >= float64(len(interactions)-2)/float64(len(interactions)-1) {
+	if len(items) >= MinAutomationEvents && c.MedianGapMS >= 1000 && c.MedianGapMS <= 30000 && c.Regularity >= float64(len(items)-2)/float64(len(items)-1) {
 		a.Evidence = append(a.Evidence, Observation{"regular_cadence", "Median interaction gap at most 30 s, with at most one gap outside 25% of the median."})
 	}
 	for _, predicate := range []struct{ id, code, detail string }{
 		{"AGT-001", "agent_canary", "AGT-001 observed an instruction marker from decoy content; this does not prove an LLM client."},
 		{"COR-005", "correlation_cadence", "COR-005 fired in the retained sequence."},
 		{"COR-006", "multi_surface_enumeration", "COR-006 observed multiple AI surface families."},
+		{"COR-007", "credential_stuffing", "COR-007 observed many distinct credential attempts; consistent with credential stuffing."},
 		{"HT-001", "honeytoken_replay", "HT-001 observed an operator-owned decoy credential marker inbound."},
 		{"COR-008", "cross_sensor_replay", "COR-008 linked a decoy credential observation to earlier contact on another sensor."},
 	} {
@@ -340,8 +300,8 @@ func automation(events []evidenceindex.Summary, rules map[string]bool) Automatio
 			a.Evidence = append(a.Evidence, Observation{predicate.code, predicate.detail})
 		}
 	}
-	if len(interactions) < MinAutomationEvents {
-		a.Evidence = append(a.Evidence, Observation{"insufficient_events", fmt.Sprintf("At least %d non-signal events are required; retained %d.", MinAutomationEvents, len(interactions))})
+	if len(items) < MinAutomationEvents {
+		a.Evidence = append(a.Evidence, Observation{"insufficient_events", fmt.Sprintf("At least %d non-signal events are required; retained %d.", MinAutomationEvents, len(items))})
 		return a
 	}
 	a.Assessment = "mixed"
@@ -354,15 +314,20 @@ func automation(events []evidenceindex.Summary, rules map[string]bool) Automatio
 // SessionDetail segments the capped timeline using rule/kind stage precedence.
 func SessionDetail(s Session) Detail {
 	d := Detail{Session: s, Timeline: []TimelineEvent{}, Phases: []Phase{}, TimelineTruncated: len(s.Events) > TimelineLimit}
-	for i, e := range s.Events[:min(len(s.Events), TimelineLimit)] {
+	previous := time.Time{}
+	for _, e := range s.Events[:min(len(s.Events), TimelineLimit)] {
 		node := "local"
 		if e.Node != nil {
 			node = e.Node.ID
 		}
 		var gap *float64
-		if i > 0 {
-			value := float64(Time(e).Sub(Time(s.Events[i-1]))) / float64(time.Millisecond)
-			gap = &value
+		if e.Classification != event.ClassificationCorrelationSignal {
+			at := Time(e)
+			if !previous.IsZero() {
+				value := float64(at.Sub(previous)) / float64(time.Millisecond)
+				gap = &value
+			}
+			previous = at
 		}
 		d.Timeline = append(d.Timeline, TimelineEvent{e.ID, node, e.Time, gap, e.Sensor.ID, e.Sensor.Kind, e.Classification, e.RuleIDs, e.Summary})
 		stage := eventStage(e)

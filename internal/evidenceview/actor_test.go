@@ -64,7 +64,7 @@ func TestSignalRegularCadence(t *testing.T) {
 		{"one outlier", timed(9, 5*time.Second, 5*time.Second, 5*time.Second, 5*time.Second, 5*time.Second, 5*time.Second, 5*time.Second, time.Minute), nil, true},
 		{"two outliers", timed(9, 5*time.Second, 5*time.Second, 5*time.Second, time.Minute, 5*time.Second, 5*time.Second, 5*time.Second, time.Minute), nil, false},
 		{"too slow", timed(8, 31*time.Second), nil, false},
-		{"COR-005 alone", timed(2, time.Second), rules("COR-005"), true},
+		{"COR-005 does not vouch for the visit", timed(9, 5*time.Second, 5*time.Second, 5*time.Second, time.Minute), rules("COR-005"), false},
 	})
 }
 
@@ -85,6 +85,22 @@ func TestSignalRulePredicates(t *testing.T) {
 	})
 	runSignal(t, "multi_surface_sweep", signalMultiSurfaceSweep, []signalCase{
 		{"absent", nil, rules("COR-005"), false}, {"COR-002", nil, rules("COR-002"), true}, {"COR-006", nil, rules("COR-006"), true},
+	})
+	runSignal(t, "fast_or_steady_run", signalFastOrSteadyRun, []signalCase{
+		{"absent", nil, rules("COR-007"), false}, {"COR-005", nil, rules("COR-005"), true},
+	})
+	runSignal(t, "many_credentials_tried", signalManyCredentials, []signalCase{
+		{"absent", nil, rules("COR-005"), false}, {"COR-007", nil, rules("COR-007"), true},
+	})
+}
+
+func TestSignalBrowserClient(t *testing.T) {
+	browser := timed(3, time.Second)
+	browser[0].client, browser[2].client = evidenceindex.ClientBrowser, evidenceindex.ClientBrowser
+	mixed := timed(3, time.Second)
+	mixed[0].client, mixed[2].client = evidenceindex.ClientBrowser, evidenceindex.ClientLibrary
+	runSignal(t, "browser_client_family", signalBrowserClient, []signalCase{
+		{"every named client", browser, nil, true}, {"mixed", mixed, nil, false}, {"none", timed(3, time.Second), nil, false},
 	})
 }
 
@@ -129,7 +145,10 @@ func TestSignalAdaptiveAfterError(t *testing.T) {
 	otherSensor[0].status, otherSensor[1].path, otherSensor[1].sensor = 400, otherSensor[0].path, "other"
 	stillFailing := timed(3, time.Second)
 	stillFailing[0].status, stillFailing[1].path, stillFailing[1].status = 405, stillFailing[0].path, 405
+	head := timed(3, time.Second)
+	head[0].method, head[0].status, head[1].method, head[1].path = "HEAD", 405, "GET", head[0].path
 	runSignal(t, "adaptive_after_error", signalAdaptiveAfterError, []signalCase{
+		{"HEAD then GET is a client fallback", head, nil, false},
 		{"corrected fast", corrected, nil, true},
 		{"too slow", slow, nil, false},
 		{"404 is not request-shape error", notFound, nil, false},
@@ -156,7 +175,10 @@ func TestSignalTypoCorrections(t *testing.T) {
 			{at: actorEpoch.Add(gap), kind: "http", sensor: "web", path: second, status: 200},
 		}
 	}
+	enumeration := pair("/backup1", "/backup2", 404, 4*time.Second)
+	enumeration[1].status = 404
 	runSignal(t, "typo_corrections", signalTypoCorrections, []signalCase{
+		{"enumeration finds nothing", enumeration, nil, false},
 		{"transposition", pair("/v1/modles", "/v1/models", 404, 4*time.Second), nil, true},
 		{"machine speed", pair("/v1/modles", "/v1/models", 404, 100*time.Millisecond), nil, false},
 		{"not 404", pair("/v1/modles", "/v1/models", 200, 4*time.Second), nil, false},
@@ -190,9 +212,15 @@ func TestActorRule(t *testing.T) {
 		{"sdk only automated", 20, []string{"sdk_client_family"}, AssessmentAutomated},
 		{"replay is not agent evidence", 20, []string{"honeytoken_replayed", "multi_surface_sweep"}, AssessmentInconclusive},
 		{"few events", 7, []string{"regular_cadence"}, AssessmentInconclusive},
-		{"human", 9, []string{"human_think_time"}, AssessmentHuman},
-		{"typo human", 9, []string{"typo_corrections"}, AssessmentHuman},
-		{"conflict", 9, []string{"human_think_time", "sub_second_bursts"}, AssessmentInconclusive},
+		{"pauses alone", 9, []string{"human_think_time"}, AssessmentInconclusive},
+		{"typo alone", 9, []string{"typo_corrections"}, AssessmentInconclusive},
+		{"browser alone", 9, []string{"browser_client_family"}, AssessmentInconclusive},
+		{"pauses and browser", 9, []string{"human_think_time", "browser_client_family"}, AssessmentHuman},
+		{"pauses and typo", 9, []string{"human_think_time", "typo_corrections"}, AssessmentHuman},
+		{"pauses do not cancel automation", 9, []string{"human_think_time", "sdk_client_family"}, AssessmentAutomated},
+		{"stuffing", 9, []string{"many_credentials_tried"}, AssessmentAutomated},
+		{"cadence rule", 9, []string{"fast_or_steady_run"}, AssessmentAutomated},
+		{"conflict", 9, []string{"human_think_time", "browser_client_family", "many_credentials_tried"}, AssessmentInconclusive},
 		{"absence is not human", 30, nil, AssessmentInconclusive},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -200,8 +228,8 @@ func TestActorRule(t *testing.T) {
 			for _, code := range tc.present {
 				present[code] = true
 			}
-			got, summary := actorRule(tc.n, present)
-			if got != tc.want || summary == "" {
+			got, summary, basis := actorRule(tc.n, present)
+			if got != tc.want || summary == "" || basis == nil || (len(basis) == 0) != (got == AssessmentInconclusive) {
 				t.Fatalf("%s: %q", got, summary)
 			}
 			for _, word := range []string{"certain", "confirmed", "definitely", "is an AI"} {
@@ -225,18 +253,97 @@ func TestSessionActorListsEverySignal(t *testing.T) {
 	signal.Classification = event.ClassificationCorrelationSignal
 	signal.RuleIDs = []string{"COR-005"}
 	session := Sessions("t", append(events, signal))[0]
-	if len(session.Actor.Signals) != 10 || session.Actor.Assessment != AssessmentAutomated {
+	if len(session.Actor.Signals) != 13 || session.Actor.Assessment != AssessmentAutomated {
 		t.Fatalf("%+v", session.Actor)
 	}
 	codes := []string{}
 	for _, s := range session.Actor.Signals {
 		codes = append(codes, s.Code)
 	}
-	want := "regular_cadence,sub_second_bursts,agent_canary_followed,honeytoken_replayed,tool_call_chaining,sdk_client_family,adaptive_after_error,human_think_time,typo_corrections,multi_surface_sweep"
+	want := "regular_cadence,sub_second_bursts,agent_canary_followed,honeytoken_replayed,tool_call_chaining,sdk_client_family,adaptive_after_error,human_think_time,typo_corrections,multi_surface_sweep,fast_or_steady_run,many_credentials_tried,browser_client_family"
 	if strings.Join(codes, ",") != want {
 		t.Fatal(codes)
 	}
 	if session.Automation.Assessment != "consistent_with_automation" {
 		t.Fatal("existing automation field changed")
+	}
+}
+
+// TestActorNeverContradictsStrongerObservation reproduces the operator's
+// report: a stuffing visit with irregular pauses must not read as a person.
+func TestActorNeverContradictsStrongerObservation(t *testing.T) {
+	irregular := []time.Duration{3 * time.Second, 11 * time.Second, 5 * time.Second, 40 * time.Second, 7 * time.Second, 2 * time.Second, 19 * time.Second}
+	browsing := timed(9, irregular...)
+	for i := range browsing {
+		browsing[i].client = evidenceindex.ClientBrowser
+	}
+	for _, tc := range []struct {
+		name  string
+		items []interaction
+		rules map[string]bool
+		want  string
+	}{
+		{"stuffing with irregular pauses", timed(9, irregular...), rules("COR-007"), AssessmentAutomated},
+		{"cadence rule with irregular pauses", timed(9, irregular...), rules("COR-005"), AssessmentAutomated},
+		{"irregular pauses alone", timed(9, irregular...), nil, AssessmentInconclusive},
+		{"browser with irregular pauses", browsing, nil, AssessmentHuman},
+		{"browser with irregular pauses and stuffing", browsing, rules("COR-007"), AssessmentInconclusive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := assessActor(tc.items, tc.rules); got.Assessment != tc.want {
+				t.Fatalf("%s (%s), want %s", got.Assessment, got.Summary, tc.want)
+			}
+		})
+	}
+}
+
+// TestPaceIgnoresToolSignals: every pace figure of a session describes the
+// visitor's own interactions, with one median and one share of steady gaps.
+func TestPaceIgnoresToolSignals(t *testing.T) {
+	events := []evidenceindex.Summary{}
+	at := time.Duration(0)
+	for i, gap := range []time.Duration{0, 4313, 2500, 9000, 3000, 6100, 4900, 12000, 4400} {
+		at += gap * time.Millisecond
+		e := sample(2*i, at)
+		events = append(events, e)
+		if i%2 == 1 { // the tool appends its signals 1 ms after an observation
+			signal := sample(2*i+1, at+time.Millisecond)
+			signal.Classification = event.ClassificationCorrelationSignal
+			signal.RuleIDs = []string{"COR-005"}
+			events = append(events, signal)
+		}
+	}
+	session := Sessions("t", events)[0]
+	if session.Cadence.MedianGapMS != 4900 || session.Cadence.MinGapMS != 2500 || session.Cadence.Interactions != 9 {
+		t.Fatalf("cadence includes the tool's own signals: %+v", session.Cadence)
+	}
+	outliers := 0
+	for _, signal := range session.Actor.Signals {
+		if signal.Code != "regular_cadence" {
+			continue
+		}
+		var count int
+		var median float64
+		if _, err := fmt.Sscanf(signal.Detail, "median gap %f ms, %d outlier(s) of %d", &median, &outliers, &count); err != nil {
+			t.Fatal(signal.Detail, err)
+		}
+		if signal.Present || median != session.Cadence.MedianGapMS || count != 8 ||
+			session.Cadence.Regularity != float64(count-outliers)/float64(count) {
+			t.Fatalf("%+v against %+v", signal, session.Cadence)
+		}
+	}
+	previous := time.Time{}
+	for _, e := range SessionDetail(session).Timeline {
+		now, _ := time.Parse(time.RFC3339Nano, e.Time)
+		if e.Classification == event.ClassificationCorrelationSignal {
+			if e.GapMS != nil {
+				t.Fatalf("a tool signal carries a visitor gap: %+v", e)
+			}
+			continue
+		}
+		if previous.IsZero() != (e.GapMS == nil) || e.GapMS != nil && *e.GapMS != float64(now.Sub(previous))/float64(time.Millisecond) {
+			t.Fatalf("gap %v at %s", e.GapMS, e.Time)
+		}
+		previous = now
 	}
 }
