@@ -11,7 +11,6 @@ import (
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
-	"github.com/metaforismo/aegismesh/internal/observe"
 )
 
 // scenarioMixed marks a visit holding steps of two seeded visitors that drew
@@ -39,23 +38,30 @@ func seededVisits(t *testing.T, name string) []labelled {
 	cfg.Correlation.Enabled = &enabled
 	anchor := time.Date(2026, 12, 25, 2, 0, 0, 0, time.UTC)
 	steps := planSteps(profile, cfg, anchor)
-	index, err := evidenceindex.New(50000, observe.NewRegistry())
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Only the newest events reach the analysis sample; projecting those alone
+	// keeps the large seed affordable under the race detector.
+	newest := make([]event.Envelope, 0, 2*evidenceindex.AnalysisLimit)
 	scenarios, next := map[string]string{}, 0
 	if _, err := Generate(profile, cfg, anchor, func(e event.Envelope) error {
 		if e.Classification != event.ClassificationCorrelationSignal {
 			scenarios[e.ID] = steps[next].scenario
 			next++
 		}
-		index.Add(e)
+		if len(newest) == cap(newest) {
+			newest = newest[:copy(newest, newest[evidenceindex.AnalysisLimit:])]
+		}
+		newest = append(newest, e)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
+	sample := []evidenceindex.Summary{}
+	for _, e := range newest[max(0, len(newest)-evidenceindex.AnalysisLimit):] {
+		summary, _, _ := evidenceindex.Project(e)
+		sample = append(sample, summary)
+	}
 	out := []labelled{}
-	for _, visit := range evidenceview.Sessions("local", index.Analysis().Events) {
+	for _, visit := range evidenceview.Sessions("local", sample) {
 		scenario := ""
 		for _, e := range visit.Events {
 			switch found := scenarios[e.ID]; {

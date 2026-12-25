@@ -47,11 +47,23 @@ var largeIndex = sync.OnceValues(func() (*evidenceindex.Index, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = demoseed.Generate(profile, cfg, time.Now(), func(e event.Envelope) error {
-		index.Add(e)
+	// The byte budget keeps about 13,300 of these events; adding only the
+	// newest 16,384 or more leaves the same index for a fraction of the work.
+	const keep = 16384
+	newest := make([]event.Envelope, 0, 2*keep)
+	if _, err = demoseed.Generate(profile, cfg, time.Now(), func(e event.Envelope) error {
+		if len(newest) == cap(newest) {
+			newest = newest[:copy(newest, newest[keep:])]
+		}
+		newest = append(newest, e)
 		return nil
-	})
-	return index, err
+	}); err != nil {
+		return nil, err
+	}
+	for _, e := range newest {
+		index.Add(e)
+	}
+	return index, nil
 })
 
 func largeServer(t *testing.T) *Server {
