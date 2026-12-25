@@ -1,6 +1,6 @@
-// Notification rows and the day-grouped list, shared by the bell's panel
-// and the Inbox screen. Every string from the server is a Text node; a row
-// links only to a route lib/notify.js validated.
+// Notices as rows, shared by the bell's panel and the Inbox. Every string
+// from the server is a Text node; a row links only to a route lib/notify.js
+// validated.
 
 import { h } from '../lib/dom.js';
 import { KIND_META, groupByDay } from '../lib/notify.js';
@@ -17,32 +17,35 @@ export function kindMark(kind, { word = true } = {}) {
     word ? h('span', { class: 'nkind__word' }, meta.label) : h('span', { class: 'visually-hidden' }, meta.label));
 }
 
-// One notification. `onOpen(it)` runs before the link navigates (marks it
-// read); `onRead(it)` marks it read without leaving.
-export function notificationRow(it, { onOpen, onRead, now } = {}) {
+// One notice. `hrefOf(it)` where the row leads (its own link by default);
+// `onOpen(it)` runs when it is followed; `onRead(it)` marks it read without
+// leaving. The whole row is the target.
+export function notificationRow(it, { onOpen, onRead, now, hrefOf = (x) => x.href } = {}) {
   const unread = !it.read;
-  const title = it.href
-    ? h('a', { class: 'notify-item__title', href: it.href, 'data-notify-link': '' }, unread ? h('span', { class: 'visually-hidden' }, 'Unread: ') : null, it.title)
-    : h('span', { class: 'notify-item__title' }, unread ? h('span', { class: 'visually-hidden' }, 'Unread: ') : null, it.title);
-  if (it.href && onOpen) title.addEventListener('click', () => onOpen(it));
+  const to = hrefOf(it);
+  const words = [unread ? h('span', { class: 'visually-hidden' }, 'Unread: ') : null, it.title];
+  const title = to
+    ? h('a', { class: 'notify-item__title', href: to, 'data-notify-link': '', 'data-row-link': '' }, words)
+    : h('span', { class: 'notify-item__title' }, words);
+  if (to && onOpen) title.addEventListener('click', () => onOpen(it));
   let mark = null;
   if (unread && onRead) {
     mark = h('button', { class: ['btn', 'btn--ghost', 'btn--sm', 'btn--icon', 'notify-item__read'], type: 'button', 'aria-label': `Mark as read: ${it.title}`, title: 'Mark as read' }, icon('check', { size: 'sm' }));
     mark.addEventListener('click', (e) => {
       e.preventDefault();
+      e.stopPropagation?.();
       onRead(it);
     });
   }
-  return h('li', { class: ['notify-item', unread ? 'is-unread' : ''], 'data-notify-id': it.id },
-    h('span', { class: 'notify-item__dot', 'aria-hidden': 'true' }),
+  return h('li', { class: ['notify-item', unread ? 'is-unread' : ''], 'data-notify-id': it.id, 'data-id': it.id },
+    h('span', { class: 'notify-item__mark' }, kindMark(it.kind, { word: false })),
     h('div', { class: 'notify-item__body' },
+      title,
+      it.summary ? h('p', { class: 'notify-item__summary' }, it.summary) : null,
       h('p', { class: 'notify-item__meta' },
-        kindMark(it.kind),
         sevChip(it.severity),
         it.created_at ? timeEl(it.created_at, { relative: true, now }) : null,
-        it.group_count > 1 ? h('span', { class: 'notify-item__count', title: 'Repeats within 10 minutes are counted here rather than listed again' }, `${formatCount(it.group_count)} times`) : null),
-      title,
-      it.summary ? h('p', { class: 'notify-item__summary' }, it.summary) : null),
+        it.group_count > 1 ? h('span', { class: 'notify-item__count', title: 'Repeats are counted here rather than listed again' }, `${formatCount(it.group_count)} times`) : null)),
     mark);
 }
 

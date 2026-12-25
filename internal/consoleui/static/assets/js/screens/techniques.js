@@ -1,39 +1,56 @@
-// Technique matrix (GET /coverage): for each framework, the techniques the
-// rule catalog relates its rules to, and how many indexed events in the
-// window cited one of those rules. It answers "which techniques do our rules
-// relate to, and what did we observe": not coverage, completeness,
-// compliance, technique execution or attribution. The API's own
-// `interpretation` sentence is shown verbatim as interface text.
+// Techniques: which of the techniques our rules relate to had events, and
+// which did not. The three frameworks stand side by side, each with what was
+// seen on top, longest bar first, and what was not as a quiet list under it.
+// It is never coverage, technique execution or attribution.
 
 import { h, mount } from '../lib/dom.js';
-import { href, normalizeWindow, normalizeFramework, TECHNIQUE_FRAMEWORKS } from '../lib/route.js';
-import { formatCount } from '../lib/format.js';
+import { href, normalizeWindow, TECHNIQUE_FRAMEWORKS } from '../lib/route.js';
+import { formatCount, formatRelative } from '../lib/format.js';
 import { frameworkLabel, boundsNote } from '../lib/story.js';
-import { glossaryEntry } from '../lib/glossary.js';
-import { pageHead, panel, segmented, timeEl, helpTip, caveat, empty } from '../ui/components.js';
-import { icon } from '../ui/icons.js';
+import { pageHead, segmented, empty } from '../ui/components.js';
 
 const WINDOWS = [['1h', '1h'], ['24h', '24h'], ['7d', '7d']];
+const WHEN = { '1h': 'the last hour', '24h': 'the last 24 hours', '7d': 'the last 7 days' };
 const TECH_ID = /^[A-Za-z0-9.]{1,32}$/;
 const RULE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 
-// Events citing any of the technique's rules. The events filter takes one
-// rule; with several, the cell links to the first and lists the others.
-function cell(t, since) {
-  const rules = (Array.isArray(t.rule_ids) ? t.rule_ids : []).filter((r) => RULE_ID.test(r));
-  const n = Number(t.observed_event_count) || 0;
-  const observed = n > 0;
-  const body = [
-    h('span', { class: 'tcell__head' }, h('code', { class: 'tcell__id' }, String(t.id)), observed ? h('span', { class: 'tcell__count' }, formatCount(n)) : h('span', { class: 'tcell__none' }, 'not observed')),
-    h('span', { class: 'tcell__name' }, String(t.name || '')),
-    h('span', { class: 'tcell__rules' }, rules.map((r) => h('code', null, r))),
-    h('span', { class: 'tcell__seen' }, observed ? ['Last seen ', timeEl(t.last_seen, { relative: true })] : 'No event in this window cited these rules'),
-  ];
-  const cls = ['tcell', observed ? 'tcell--observed' : 'tcell--quiet'];
-  const label = `${t.id} ${t.name}: ${observed ? `${formatCount(n)} events` : 'not observed'} in the window; rules ${rules.join(', ') || 'none'}`;
-  return observed && rules.length
-    ? h('a', { class: cls, href: href('events', { rule: rules[0], since }), 'aria-label': `${label}. Open events citing ${rules[0]}`, 'data-tech': TECH_ID.test(t.id) ? t.id : null }, body)
-    : h('div', { class: cls, role: 'group', 'aria-label': label, 'data-tech': TECH_ID.test(t.id) ? t.id : null }, body);
+const seenOf = (t) => Number(t?.observed_event_count) || 0;
+const rulesOf = (t) => (Array.isArray(t?.rule_ids) ? t.rule_ids : []).filter((r) => RULE_ID.test(r));
+
+// Seen first, most events first; the rest keep the catalog's order.
+export function splitTechniques(list) {
+  const all = (Array.isArray(list) ? list : []).filter((t) => t && typeof t === 'object');
+  return { seen: all.filter((t) => seenOf(t) > 0).sort((a, b) => seenOf(b) - seenOf(a)), quiet: all.filter((t) => seenOf(t) === 0), all };
+}
+
+// The events filter takes one rule. A technique with several leads to its
+// first, and each rule is a link of its own.
+function seenRow(t, max, since) {
+  const rules = rulesOf(t);
+  const n = seenOf(t);
+  const fill = h('span', { class: 'bar-list__fill' });
+  fill.style.transform = `scaleX(${(n / Math.max(1, max)).toFixed(4)})`;
+  const name = [h('code', { class: 'tech__id' }, String(t.id)), h('span', { class: 'tech__name' }, String(t.name || ''))];
+  return h('li', { class: 'tech', 'data-tech': TECH_ID.test(t.id) ? t.id : null },
+    h('p', { class: 'tech__top' },
+      rules.length ? h('a', { class: 'tech__link', href: href('events', { rule: rules[0], since }), title: `Events citing ${rules[0]}` }, name) : h('span', { class: 'tech__link' }, name),
+      h('strong', { class: 'tech__n' }, formatCount(n), h('span', { class: 'visually-hidden' }, ' events'))),
+    h('span', { class: 'bar-list__track', 'aria-hidden': 'true' }, fill),
+    h('p', { class: 'tech__sub' }, h('span', { class: 'tech__rules' }, rules.map((r) => h('a', { href: href('events', { rule: r, since }) }, h('code', null, r)))), h('span', null, `seen ${formatRelative(t.last_seen)}`)));
+}
+
+function framework(f, list, since) {
+  const s = splitTechniques(list);
+  const max = seenOf(s.seen[0]);
+  return h('section', { class: ['area', 'techs'], id: `fw-${f}`, 'aria-labelledby': `fw-${f}-t` },
+    h('div', { class: 'techs__head' },
+      h('h2', { id: `fw-${f}-t`, tabindex: '-1' }, frameworkLabel(f)),
+      h('p', null, h('strong', null, formatCount(s.seen.length)), ` of ${formatCount(s.all.length)} had events`),
+      h('span', { class: 'techs__tally', 'aria-hidden': 'true' }, [...s.seen, ...s.quiet].map((t) => h('i', { class: seenOf(t) ? 'is-seen' : '' })))),
+    s.seen.length ? h('ol', { class: 'techs__seen', 'aria-label': 'Had events, most first' }, s.seen.map((t) => seenRow(t, max, since))) : h('p', { class: 'quiet' }, 'None had events.'),
+    s.quiet.length ? [
+      h('h3', { class: 'techs__sub' }, 'No events'),
+      h('ul', { class: 'techs__quiet' }, s.quiet.map((t) => h('li', { 'data-tech': TECH_ID.test(t.id) ? t.id : null, title: rulesOf(t).length ? `Related rules: ${rulesOf(t).join(', ')}` : null }, h('code', null, String(t.id)), h('span', null, String(t.name || '')))))] : null);
 }
 
 export default {
@@ -41,48 +58,36 @@ export default {
   async render(root, ctx) {
     const window = normalizeWindow(ctx.route.query.window);
     const res = await ctx.api.coverage(window, { signal: ctx.signal });
-    const frameworks = (Array.isArray(res.frameworks) ? res.frameworks : []).filter((f) => TECHNIQUE_FRAMEWORKS.includes(f?.framework));
+    const given = Array.isArray(res.frameworks) ? res.frameworks : [];
     const since = typeof res.since === 'string' ? res.since : '';
-    let active = normalizeFramework(ctx.route.query.f);
-    const gridSlot = h('div');
-    const tabs = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Framework' });
+    const cols = TECHNIQUE_FRAMEWORKS.map((f) => [f, given.find((x) => x?.framework === f)?.techniques || []]).filter(([, l]) => l.length);
+    const every = cols.flatMap(([, l]) => l);
+    const seen = every.filter((t) => seenOf(t) > 0).length;
 
-    const paint = () => {
-      const fw = frameworks.find((f) => f.framework === active) || { techniques: [] };
-      const list = Array.isArray(fw.techniques) ? fw.techniques : [];
-      const seen = list.filter((t) => Number(t.observed_event_count) > 0).length;
-      mount(tabs, TECHNIQUE_FRAMEWORKS.map((f) => {
-        const n = (frameworks.find((x) => x.framework === f)?.techniques || []).filter((t) => Number(t.observed_event_count) > 0).length;
-        const b = h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': String(f === active), tabindex: f === active ? '0' : '-1', 'aria-controls': 'tech-grid' }, frameworkLabel(f), h('span', { class: 'tab__count' }, ` ${n}`));
-        b.addEventListener('click', () => ctx.navigate(href('techniques', { window, f })));
-        b.addEventListener('keydown', (e) => {
-          const i = TECHNIQUE_FRAMEWORKS.indexOf(active);
-          const j = e.key === 'ArrowRight' ? (i + 1) % 3 : e.key === 'ArrowLeft' ? (i + 2) % 3 : -1;
-          if (j >= 0) { e.preventDefault(); ctx.navigate(href('techniques', { window, f: TECHNIQUE_FRAMEWORKS[j] })); }
-        });
-        return b;
-      }));
-      mount(gridSlot,
-        h('p', { class: 'tgrid__summary' }, `${formatCount(seen)} of ${formatCount(list.length)} related techniques had events in the window.`),
-        list.length ? h('div', { class: 'tgrid', id: 'tech-grid', role: 'tabpanel' }, list.map((t) => cell(t, since)))
-          : empty('No techniques', 'The rule catalog relates no rule to this framework.', null, { icon: 'matrix' }));
-      const focus = ctx.route.query.t;
-      if (typeof focus === 'string' && TECH_ID.test(focus)) gridSlot.querySelector(`[data-tech="${focus}"]`)?.classList.add('is-target');
+    // A link may point at one framework (`f`) and one technique (`t`).
+    const point = (r, scroll) => {
+      for (const el of root.querySelectorAll('.is-target')) el.classList.remove('is-target');
+      const f = TECHNIQUE_FRAMEWORKS.includes(r.query.f) ? r.query.f : '';
+      const area = f ? root.querySelector(`#fw-${f}`) : null;
+      const t = typeof r.query.t === 'string' && TECH_ID.test(r.query.t) ? r.query.t : '';
+      const cell = t ? (area || root).querySelector(`[data-tech="${t}"]`) : null;
+      cell?.classList.add('is-target');
+      if (scroll && (cell || area)) (cell || area).scrollIntoView({ block: cell ? 'center' : 'start' });
     };
-    paint();
 
+    ctx.tools?.(segmented({ label: 'Time window', options: WINDOWS, value: window, onChange: (w) => ctx.navigate(href('techniques', { window: w, f: ctx.route.query.f || '' })) }));
     mount(root,
       pageHead({
-        title: h('span', { class: 'title-help' }, 'Techniques', helpTip(glossaryEntry('mapping'))),
-        subtitle: 'The framework techniques the detection and correlation rules relate to, and how many indexed events in the window cited those rules.',
-        hint: 'Switch frameworks with the tabs, then open an observed cell to see the events that cited it.',
-        actions: segmented({ label: 'Time window', options: WINDOWS, value: window, onChange: (w) => ctx.navigate(href('techniques', { window: w, f: active })) }),
+        title: seen ? `${formatCount(seen)} of ${formatCount(every.length)} related techniques had events` : `No related technique had events in ${WHEN[window]}`,
+        lead: every.length ? ['Counted by the rules that fired: not coverage, and not proof a technique was used.', res.bounds?.scan_truncated ? h('span', { class: 'page-head__qual' }, ' Older events are past the scan limit.') : null] : null,
+        about: [
+          ['What is counted', 'The techniques the detection and correlation rules relate to, and how many events in the window cited those rules. The relations are editorial.'],
+          ['What “no events” means', 'No related rule fired in this window. It does not mean the technique was absent, or that it would be detected. One with events means a related rule fired, not that the technique was used or succeeded.'],
+          typeof res.interpretation === 'string' && res.interpretation ? ['From the server', res.interpretation] : null,
+          ['What it is built from', boundsNote(res.bounds)],
+        ],
       }),
-      caveat({ id: 'techniques-coverage', title: 'Not a coverage claim.', summary: 'Observed means a related rule fired; not observed does not mean absent.' },
-        h('p', null, typeof res.interpretation === 'string' && res.interpretation ? res.interpretation : 'Editorial rule relations and retained observations.'),
-        h('p', null, 'An unobserved technique means no rule related to it fired in this window, not that the technique was absent or is detectable. An observed one means a related rule fired, not that the technique was used or succeeded.')),
-      h('p', { class: 'page-note' }, icon('info', { size: 'sm' }), h('span', null, boundsNote(res.bounds))),
-      panel({ primary: true, title: tabs, body: gridSlot }));
-    return { update: (r) => { active = normalizeFramework(r.query.f); paint(); } };
+      cols.length ? h('div', { class: 'techgrid' }, cols.map(([f, l]) => framework(f, l, since))) : h('div', { class: 'area' }, empty('No rule relates to a framework here', '', h('a', { class: 'btn', href: href('rules') }, 'See the rules'), { icon: 'matrix' })));
+    return { update: (r) => point(r, true), mounted: () => point(ctx.route, Boolean(ctx.route.query.f || ctx.route.query.t)) };
   },
 };

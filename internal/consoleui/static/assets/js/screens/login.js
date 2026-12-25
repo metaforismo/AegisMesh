@@ -4,19 +4,40 @@ import { banner } from '../ui/components.js';
 import { icon, brandMark } from '../ui/icons.js';
 import { signInOptions, loginErrorMessage, OIDC_LOGIN_PATH } from '../lib/auth.js';
 import { organizationText } from '../ui/shell.js';
+import { railPath, trackDash, markPath } from '../lib/track.js';
 
-// A fixed constellation (not data): nodes and the links of a small mesh,
-// drawn faintly behind the sign-in card.
-const NODES = [[180, 160], [420, 90], [610, 230], [860, 120], [1040, 260], [260, 420], [520, 470], [780, 400], [980, 560], [140, 640], [400, 700], [700, 660], [1080, 720]];
-const LINKS = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 2], [6, 7], [7, 3], [7, 8], [4, 8], [5, 9], [9, 10], [10, 6], [10, 11], [11, 7], [11, 12], [8, 12]];
+// The picture behind the sign-in form is the product's own drawing, empty of
+// data: four lanes, and visits crossing them. A fixed sketch, not a report;
+// it is hidden from assistive technology.
+const LANES = [118, 346, 574, 802];
+const VISITS = [
+  { x1: 70, x2: 330, on: [0, 2], tone: 'quiet', texture: 'plain', weight: 1.5, cls: 'interaction', dy: -52 },
+  { x1: 180, x2: 470, on: [1], tone: 'medium', texture: 'auto', weight: 2, cls: 'interaction', dy: -34 },
+  { x1: 110, x2: 250, on: [3], tone: 'quiet', texture: 'person', weight: 1.5, cls: 'interaction', dy: 26 },
+  { x1: 300, x2: 690, on: [0, 1, 3], tone: 'critical', texture: 'agent', weight: 3.5, cls: 'canary_invocation', dy: 14 },
+  { x1: 410, x2: 640, on: [2], tone: 'quiet', texture: 'person', weight: 1.5, cls: 'interaction', dy: 32 },
+  { x1: 560, x2: 800, on: [2, 3], tone: 'high', texture: 'plain', weight: 2.75, cls: 'correlation_signal', dy: -26 },
+  { x1: 620, x2: 850, on: [0, 1], tone: 'quiet', texture: 'auto', weight: 1.5, cls: 'interaction', dy: -48 },
+  { x1: 740, x2: 860, on: [1], tone: 'quiet', texture: 'plain', weight: 1.5, cls: 'interaction', dy: 46 },
+];
 
-function mesh() {
-  const el = svg('svg', { class: 'login__mesh', viewBox: '0 0 1200 800', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true', focusable: 'false' },
-    LINKS.map(([a, b]) => svg('line', { x1: NODES[a][0], y1: NODES[a][1], x2: NODES[b][0], y2: NODES[b][1] })),
-    NODES.map(([cx, cy]) => svg('circle', { cx, cy, r: 3 })));
-  // Stagger the slow breathing so the mesh never pulses in unison.
-  el.querySelectorAll('circle').forEach((c, i) => c.style.setProperty('--d', `${-((i * 1.7) % 9).toFixed(1)}s`));
-  return el;
+function sketch() {
+  const svgEl = svg('svg', { class: 'login__field', viewBox: '0 0 920 920', preserveAspectRatio: 'xMinYMid slice', 'aria-hidden': 'true', focusable: 'false' },
+    LANES.map((y) => svg('rect', { class: 'field__lane', x: 0, y: y - 110, width: 1840, height: 220, rx: 4 })));
+  for (const [i, v] of VISITS.entries()) {
+    const ys = v.on.map((k) => LANES[k] + v.dy);
+    const parts = [];
+    if (ys.length > 1) parts.push(svg('path', { class: ['tline', 'tline--quiet', 'tline--stem'], d: `M${v.x1} ${ys[0]}V${ys[ys.length - 1]}` }));
+    for (const y of ys) {
+      const p = svg('path', { class: ['tline', `tline--${v.tone}`], d: railPath(v.x1, v.x2, y, { texture: v.texture, seed: 977 + i, amp: 2.4 }) });
+      p.style.strokeWidth = String(v.weight);
+      const dash = trackDash(v.texture, v.weight);
+      if (dash) p.style.strokeDasharray = dash;
+      parts.push(p, svg('path', { class: ['tmark', `tmark--${v.cls}`], d: markPath(v.cls, v.x2, y, 5) }));
+    }
+    svgEl.appendChild(svg('g', null, parts));
+  }
+  return svgEl;
 }
 
 // The token form. Collapsed behind "Use an operator token" when single
@@ -36,7 +57,7 @@ function tokenForm({ api, onLogin, collapsed }) {
     h('div', { class: 'field' },
       h('label', { class: 'field__label', for: 'token' }, 'Operator token'),
       input,
-      h('span', { class: 'field__hint', id: 'token-hint' }, 'Printed once by ', h('code', null, 'aegismesh console token'), '. The token is exchanged for a session cookie and is not stored by the browser.')),
+      h('span', { class: 'field__hint', id: 'token-hint' }, 'Printed once by ', h('code', null, 'aegismesh console token'), '. It is swapped for a session cookie and not kept in the browser.')),
     error,
     submit);
 
@@ -108,7 +129,7 @@ export default {
       const sso = ssoButton(opts.displayName);
       parts.push(h('div', { class: 'login__sso-block' },
         sso,
-        h('p', { class: ['field__hint', 'login__sso-note'] }, 'OpenID Connect single sign-on. Experimental: you are sent to your identity provider and back.')));
+        h('p', { class: 'field__hint' }, 'Single sign-on is experimental. You go to your identity provider and come back.')));
       focus = () => sso.focus();
     }
     if (opts.oidc && opts.token) parts.push(h('div', { class: 'login__divider', role: 'separator' }, h('span', null, 'or')));
@@ -134,19 +155,16 @@ export default {
     const org = organizationText(meta?.organization_name);
     const bannerText = typeof meta?.sign_in_banner === 'string' ? meta.sign_in_banner.trim().slice(0, 2000) : '';
     mount(root, h('main', { class: 'login', id: 'main' },
-      mesh(),
-      h('div', { class: 'login__card' },
+      h('div', { class: 'login__art' }, sketch()),
+      h('div', { class: 'login__side' },
         h('div', { class: 'brand' }, brandMark(), h('span', { class: 'brand__word' }, 'AegisMesh')),
-        org ? h('p', { class: 'login__org' }, org) : null,
-        h('h1', { id: 'page-title', tabindex: '-1' }, 'Operator console'),
-        bannerText ? h('section', { class: 'login__banner', 'aria-label': 'Notice from your organisation' },
-          h('p', { class: 'login__banner-title' }, icon('info', { size: 'sm' }), 'Before you sign in'),
-          h('p', { class: 'login__banner-text' }, bannerText)) : null,
-        h('p', { class: 'login__lede' }, 'Decoys record what attackers try. This console reads it back to you: observations, never verdicts.'),
-        notice ? banner('info', null, notice) : null,
-        errorBlock,
-        parts),
-      h('p', { class: 'login__foot muted' }, meta?.version ? `AegisMesh ${meta.version} · API ${meta.api_version || 'v1'}` : 'AegisMesh')));
+        h('div', { class: 'login__card' },
+          h('h1', { id: 'page-title', tabindex: '-1' }, org ? `Sign in to ${org}` : 'Sign in to AegisMesh'),
+          bannerText ? h('section', { class: 'login__banner', 'aria-label': 'Notice from your organisation' }, h('p', null, bannerText)) : null,
+          notice ? banner('info', null, notice) : null,
+          errorBlock,
+          parts),
+        h('p', { class: 'login__foot' }, meta?.version ? `AegisMesh ${meta.version}, API ${meta.api_version || 'v1'}` : 'AegisMesh'))));
     focus();
   },
 };

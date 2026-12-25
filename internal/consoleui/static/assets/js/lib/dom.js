@@ -10,7 +10,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const ALLOWED_ATTRS = new Set([
   'id', 'class', 'role', 'type', 'name', 'value', 'title', 'placeholder',
   'for', 'href', 'tabindex', 'lang', 'dir', 'autocomplete', 'spellcheck',
-  'maxlength', 'minlength', 'min', 'max', 'step', 'rows', 'cols', 'colspan',
+  'maxlength', 'minlength', 'min', 'max', 'step', 'rows', 'cols', 'colspan', 'rowspan',
   'scope', 'datetime', 'disabled', 'checked', 'selected', 'readonly',
   'required', 'hidden', 'open', 'multiple', 'inputmode', 'enterkeyhint',
   'method', 'novalidate', 'aria-hidden', 'popover', 'popovertarget', 'label',

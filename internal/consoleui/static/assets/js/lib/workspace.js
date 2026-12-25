@@ -226,6 +226,109 @@ export function filterInvestigations(list, { status = '', assignee = 'anyone' } 
 
 export const eventCountOf = (i) => (Number.isInteger(i?.event_count) ? i.event_count : Array.isArray(i?.event_ids) ? i.event_ids.length : 0);
 
+// Open work first, then what is being watched, then closed; within each, the
+// higher priority, then the latest change.
+export function orderCases(list) {
+  const t = (i) => Date.parse(i?.updated_at) || 0;
+  return [...(Array.isArray(list) ? list : [])].sort((a, b) => INVESTIGATION_STATUSES.indexOf(a.status) - INVESTIGATION_STATUSES.indexOf(b.status)
+    || PRIORITIES.indexOf(b.priority) - PRIORITIES.indexOf(a.priority) || t(b) - t(a));
+}
+
+// The list's title: work not closed, and how much of it is yours. `mine` is
+// left out where the server has no assignee.
+export function casesAnswer(list, meId = '') {
+  const all = Array.isArray(list) ? list : [];
+  const live = all.filter((i) => i.status !== 'closed');
+  if (!all.length) return 'No investigations yet';
+  if (!live.length) return `No open cases, ${all.length} closed`;
+  const head = `${live.length} open case${live.length === 1 ? '' : 's'}`;
+  if (!meId || !live.some((i) => 'assignee' in i)) return head;
+  const mine = live.filter((i) => i.assignee === meId).length;
+  if (live.length === 1) return `${head}, ${mine ? '' : 'not '}assigned to you`;
+  return `${head}, ${mine === 0 ? 'none' : mine === live.length ? 'all' : mine} assigned to you`;
+}
+
+// ---- Coming back to a case ------------------------------------------------------
+
+// When this browser last showed each case, so a return can say what others
+// changed since. Case ids and times only, the newest 200, per browser.
+export const SEEN_KEY = 'aegismesh.cases-seen';
+export function readCaseSeen(storage) {
+  try {
+    const raw = JSON.parse(storage?.getItem(SEEN_KEY) || '{}');
+    return Object.fromEntries(Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).filter(([k, v]) => isOpaqueId(k) && isTime(v)).slice(-200));
+  } catch {
+    return {};
+  }
+}
+export function writeCaseSeen(storage, id, at) {
+  if (!isOpaqueId(id) || !isTime(at)) return false;
+  const all = readCaseSeen(storage);
+  delete all[id];
+  try {
+    storage?.setItem(SEEN_KEY, JSON.stringify(Object.fromEntries([...Object.entries(all), [id, at]].slice(-200))));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Whether a feed entry is news to the reader: later than their last visit
+// and not their own doing.
+export function isNews(x, since, { meId = '', meName = '' } = {}) {
+  if (!since || !x?.at || Date.parse(x.at) <= Date.parse(since)) return false;
+  if (x.type === 'note') return !meName || x.author !== meName;
+  return !meId || x.actorId !== meId;
+}
+
+// The attached events of one source as a visit the drawing understands: the
+// same events in time order with the gaps between them. No reading is
+// claimed, because the server gave none for this set.
+export function evidenceTrack(group, id = '') {
+  const list = (group?.events || []).filter((e) => isTime(e.time)).slice().sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  const at = (e) => Date.parse(e.time);
+  return {
+    id, source: group?.source || '', max_severity: group?.maxSeverity || '', event_count: list.length, phases: [],
+    duration_ms: list.length ? at(list[list.length - 1]) - at(list[0]) : 0,
+    timeline: list.map((e, i) => ({ event_id: e.id, node_id: 'local', time: e.time, gap_ms: i ? at(e) - at(list[i - 1]) : null, sensor: e.sensor?.id || '', kind: e.sensor?.kind || '', classification: e.classification, rule_ids: Array.isArray(e.rule_ids) ? e.rule_ids : [], summary: e.summary })),
+  };
+}
+
+// The newest attached event per source, latest first: where to look for
+// what came after.
+export function newestPerSource(events) {
+  const by = new Map();
+  for (const e of Array.isArray(events) ? events : []) {
+    if (typeof e?.source !== 'string' || !e.source || !isTime(e.time)) continue;
+    if (!by.has(e.source) || Date.parse(e.time) > Date.parse(by.get(e.source))) by.set(e.source, e.time);
+  }
+  return [...by].map(([source, time]) => ({ source, time })).sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+}
+
+// What to do next, from what the record says: nothing here is a verdict, and
+// every step is the reader's to take. `fresh` is how many newer events the
+// case's sources sent (null while unknown); the page lists them itself.
+export function nextSteps(inv, { status = inv?.status, assignee = inv?.assignee, fresh = null, canWrite = false, meId = '', rules = [] } = {}) {
+  const out = [];
+  const notes = Array.isArray(inv?.notes) ? inv.notes.length : 0;
+  if (status !== 'closed') {
+    if (canWrite && meId && 'assignee' in (inv || {}) && !assignee) out.push({ key: 'take' });
+    if (canWrite && !notes) out.push({ key: 'note' });
+    const mine = new Set(summaryOf(inv).ruleIds);
+    const told = new Set();
+    for (const r of Array.isArray(rules) ? rules : []) {
+      if (out.filter((x) => x.key === 'check').length >= 3) break;
+      const text = typeof r?.guidance === 'string' ? r.guidance.trim() : '';
+      if (!mine.has(r?.id) || !text || told.has(text)) continue;
+      told.add(text);
+      out.push({ key: 'check', rule: r.id, text });
+    }
+    if (canWrite && notes && status === 'open') out.push({ key: 'watch' });
+    if (canWrite && notes && status === 'monitoring' && fresh === 0) out.push({ key: 'close' });
+  } else if (fresh && canWrite) out.push({ key: 'reopen' });
+  return out;
+}
+
 // ---- Opening a case from a campaign or a session ------------------------------
 
 const clip = (s, n) => (Array.from(s).length > n ? `${Array.from(s).slice(0, n - 1).join('')}…` : s);

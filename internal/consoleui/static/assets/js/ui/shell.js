@@ -1,55 +1,58 @@
-// Application frame: navigation, top bar, theme switch.
+// Application frame: one top bar with five areas, a second row with the pages
+// of the current area, and on phones a tab bar with the areas at the bottom.
+// Search, help, notifications, tenant and account stay at the right.
 
 import { h, mount } from '../lib/dom.js';
-import { capitalize } from '../lib/taxonomy.js';
 import { toCan, ROUTE_PERMS, principalRoleName } from '../lib/perms.js';
 import { tenantInfo } from '../lib/tenant.js';
 import { authMethodLabel } from '../lib/auth.js';
 import { formatDateTime, setTimeZone, zoneName } from '../lib/format.js';
 import { setDefaultWindow } from '../lib/route.js';
 import { icon, brandMark } from './icons.js';
-import { parseDensity, nextDensity } from '../lib/viz.js';
+import { parseDensity } from '../lib/viz.js';
 import { popoverOrigin } from '../lib/motion.js';
+import { lossNotice } from '../lib/loss.js';
 
 export { brandMark };
 
-// Navigation is data: a screen appears here and in the palette by adding an
-// item (and a route in lib/route.js plus a descriptor in screens/index.js).
-// A screen whose permission (lib/perms.js ROUTE_PERMS) the principal lacks
-// is left out of the sidebar, the palette and the shortcut sheet.
-// Screens for new API endpoints slot into the group they belong to; nothing
-// is listed before it exists.
+// Navigation is data: five areas in the top bar, each with its pages in the
+// second row. A screen appears here, in the palette and in the shortcut
+// sheet by adding an item (and a route in lib/route.js plus a descriptor in
+// screens/index.js). A screen whose permission (lib/perms.js ROUTE_PERMS)
+// the principal lacks is left out everywhere, and an area with no page left
+// is left out too. `help`: reached from the help button, not from an area.
 export const NAV = [
-  { group: 'Observe', items: [
-    { route: 'overview', label: 'Overview', href: '#/overview', icon: 'overview', keys: 'g o' },
-    // The bell is the inbox's home; the screen is in the palette and the
-    // shortcut sheet, not the sidebar, and only when the server has it.
-    { route: 'inbox', label: 'Inbox', href: '#/inbox', icon: 'bell', keys: 'g y', sidebar: false, feature: 'notifications' },
-    { route: 'digest', label: 'Digest', href: '#/digest', icon: 'digest', keys: 'g b' },
+  { group: 'Watch', icon: 'field', items: [
+    { route: 'overview', label: 'Field', href: '#/overview', icon: 'field', keys: 'g o' },
     { route: 'events', label: 'Events', href: '#/events', also: ['event'], icon: 'events', keys: 'g e' },
-    { route: 'sources', label: 'Sources', href: '#/sources', also: ['source'], icon: 'sources', keys: 'g s' },
+    { route: 'digest', label: 'Digest', href: '#/digest', icon: 'digest', keys: 'g b' },
   ] },
-  { group: 'Understand', items: [
+  { group: 'Visitors', icon: 'users', items: [
     { route: 'sessions', label: 'Sessions', href: '#/sessions', also: ['attack_session'], icon: 'story', keys: 'g c' },
+    { route: 'sources', label: 'Sources', href: '#/sources', also: ['source'], icon: 'sources', keys: 'g s' },
     { route: 'campaigns', label: 'Campaigns', href: '#/campaigns', also: ['campaign'], icon: 'campaign', keys: 'g m' },
     { route: 'techniques', label: 'Techniques', href: '#/techniques', icon: 'matrix', keys: 'g t' },
+  ] },
+  { group: 'Cases', icon: 'investigations', items: [
     { route: 'investigations', label: 'Investigations', href: '#/investigations', also: ['investigation'], icon: 'investigations', keys: 'g i' },
     { route: 'recommendations', label: 'Recommendations', href: '#/recommendations', icon: 'recommendations', keys: 'g r' },
+    // Listed only when the server has the inbox.
+    { route: 'inbox', label: 'Inbox', href: '#/inbox', icon: 'inbox', keys: 'g y', feature: 'notifications' },
   ] },
-  { group: 'Deception', items: [
+  { group: 'Decoys', icon: 'decoy', items: [
     { route: 'decoys', label: 'Decoys', href: '#/decoys', icon: 'decoy', keys: 'g d' },
     { route: 'honeytokens', label: 'Honeytokens', href: '#/honeytokens', icon: 'key', keys: 'g k' },
     { route: 'sensors', label: 'Sensors', href: '#/sensors', icon: 'sensors', keys: 'g n' },
     { route: 'rules', label: 'Rules', href: '#/rules', icon: 'rules', keys: 'g u' },
   ] },
-  { group: 'Operate', items: [
+  { group: 'System', icon: 'node', items: [
     { route: 'posture', label: 'Posture', href: '#/posture', icon: 'posture', keys: 'g p' },
     { route: 'node', label: 'Node', href: '#/node', icon: 'node' },
     { route: 'fleet', label: 'Fleet', href: '#/fleet', also: ['fleet_node'], icon: 'fleet', tag: 'Experimental' },
     { route: 'audit', label: 'Audit trail', href: '#/audit', icon: 'audit', keys: 'g a' },
     { route: 'settings', label: 'Settings', href: '#/settings', also: ['settings_account', 'settings_role'], icon: 'settings', keys: 'g ,' },
   ] },
-  { group: 'Help', items: [
+  { group: 'Help', help: true, items: [
     { route: 'guide', label: 'Guide', href: '#/guide', icon: 'guide', keys: 'g h' },
   ] },
 ];
@@ -57,9 +60,11 @@ export const NAV = [
 // Server features the interface found at sign-in (round 8: the inbox).
 // A NAV item with `feature` is listed only while the feature is on.
 const features = new Set();
+const featureListeners = new Set();
 export function setFeature(name, on) {
   if (on) features.add(name);
   else features.delete(name);
+  for (const fn of featureListeners) fn();
 }
 export const hasFeature = (name) => !name || features.has(name);
 
@@ -69,7 +74,6 @@ export const isApple = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platfo
 
 const THEME_KEY = 'aegismesh.theme';
 const THEMES = ['system', 'light', 'dark'];
-const THEME_ICON = { system: 'monitor', light: 'sun', dark: 'moon' };
 
 function readTheme() {
   try {
@@ -135,45 +139,25 @@ export function cycleTheme() {
   return setTheme(THEMES[(THEMES.indexOf(currentPrefs.theme) + 1) % THEMES.length]);
 }
 
-const THEME_LABEL = { system: 'Match the system', light: 'Light', dark: 'Dark' };
-const THEME_HINT = { system: 'Follows the operating system', light: 'Always light', dark: 'Always dark' };
+const THEME_LABEL = { system: 'System', light: 'Light', dark: 'Dark' };
 
-// An explicit choice: System, Light or Dark, in a top-bar menu (a native
-// popover growing out of its button, like every menu). The current
-// choice carries a check and the word "Current".
-function themeControl() {
-  const btn = h('button', { class: ['btn', 'btn--ghost', 'btn--icon'], type: 'button', popovertarget: 'theme-menu' });
-  // References kept here, so painting never queries the DOM.
-  const items = THEMES.map((t) => {
-    const check = h('span', { class: 'menu__check', 'aria-hidden': 'true' });
-    const hint = h('span', { class: 'menu__hint' });
-    const button = h('button', { class: 'menu__item', type: 'button', 'data-theme-choice': t },
-      check, icon(THEME_ICON[t], { size: 'sm' }), h('span', { class: 'menu__label' }, THEME_LABEL[t]), hint);
-    button.addEventListener('click', () => { hideMenu(menu); setTheme(t); btn.focus(); });
-    return { t, button, check, hint };
+// Appearance lives in the account menu: a row of choices per preference, the
+// current one pressed. Also in Settings, Preferences.
+function choiceRow(label, options, listeners, current, pick) {
+  const id = `menu-${label.toLowerCase()}`;
+  const buttons = options.map(([v, text]) => {
+    const b = h('button', { type: 'button' }, text);
+    b.addEventListener('click', () => pick(v));
+    return [v, b];
   });
-  const menu = h('div', { class: 'menu', id: 'theme-menu', popover: 'auto', tabindex: '-1', 'aria-labelledby': 'theme-menu-title' },
-    h('p', { class: 'menu__title', id: 'theme-menu-title' }, 'Color theme'),
-    h('ul', { class: 'menu__list' }, items.map((i) => h('li', null, i.button))),
-    h('p', { class: 'menu__note' }, 'Also in Settings, Preferences.'));
-  let current = currentPrefs.theme;
-  const paint = (theme) => {
-    current = theme;
-    mount(btn, icon(THEME_ICON[theme]));
-    btn.setAttribute('aria-label', `Color theme: ${THEME_LABEL[theme]}. Choose a theme.`);
-    btn.setAttribute('title', `Theme: ${capitalize(theme)}`);
-    for (const i of items) {
-      const on = i.t === theme;
-      i.button.setAttribute('aria-current', on ? 'true' : 'false');
-      mount(i.check, on ? icon('check', { size: 'sm' }) : null);
-      i.hint.textContent = on ? 'Current' : THEME_HINT[i.t];
-    }
-  };
-  anchoredMenu(menu, btn, { focusOnOpen: () => items.find((i) => i.t === current)?.button });
-  themeListeners.add(paint);
-  paint(currentPrefs.theme);
-  return [btn, menu];
+  const paint = (now) => { for (const [v, b] of buttons) b.setAttribute('aria-pressed', String(v === now)); };
+  listeners.add(paint);
+  paint(current);
+  return h('div', { class: 'menu__row' }, h('span', { class: 'menu__key', id }, label), h('div', { class: 'segmented', role: 'group', 'aria-labelledby': id }, buttons.map(([, b]) => b)));
 }
+
+const themeRow = () => choiceRow('Theme', THEMES.map((t) => [t, THEME_LABEL[t]]), themeListeners, currentPrefs.theme, setTheme);
+const densityRow = () => choiceRow('Rows', [['comfortable', 'Comfortable'], ['compact', 'Compact']], densityListeners, parseDensity(currentPrefs.density), (density) => changePref({ density }));
 
 // ---- Row density -----------------------------------------------------------
 // Comfortable or compact rows, remembered in this browser (a convenience,
@@ -193,68 +177,15 @@ export function applyDensity(d = readDensity()) {
   document.documentElement.setAttribute('data-density', parseDensity(d));
 }
 
-function densityControl() {
-  const btn = h('button', { class: ['btn', 'btn--ghost', 'btn--icon'], type: 'button' });
-  const paint = (d) => {
-    // A toggle keeps one name; aria-pressed says whether it is on.
-    btn.replaceChildren(icon(d === 'compact' ? 'rows-dense' : 'rows-loose'));
-    btn.setAttribute('aria-label', 'Compact rows');
-    btn.setAttribute('title', d === 'compact' ? 'Rows: compact' : 'Rows: comfortable');
-    btn.setAttribute('aria-pressed', String(d === 'compact'));
-  };
-  btn.addEventListener('click', () => {
-    changePref({ density: nextDensity(currentPrefs.density) });
-  });
-  densityListeners.add(paint);
-  paint(parseDensity(currentPrefs.density));
-  return btn;
-}
-
-// ---- Sidebar rail ------------------------------------------------------------
-// A collapsed sidebar shows icons only (labels stay in the accessible name
-// and a tooltip). Remembered in this browser; '1' or nothing.
-
-const RAIL_KEY = 'aegismesh.rail';
-const readRail = () => {
-  try {
-    return globalThis.localStorage?.getItem(RAIL_KEY) === '1';
-  } catch {
-    return false;
-  }
-};
-
-export function applyRail(on = readRail()) {
-  document.documentElement.toggleAttribute('data-rail', Boolean(on));
-}
-
-function railToggle() {
-  const btn = h('button', { class: ['btn', 'btn--ghost', 'btn--sm', 'rail-toggle'], type: 'button' });
-  const paint = (on) => {
-    btn.replaceChildren(icon(on ? 'chevron-right' : 'chevron-left', { size: 'sm' }), h('span', { class: 'rail-toggle__label' }, on ? 'Expand' : 'Collapse sidebar'));
-    btn.setAttribute('aria-pressed', String(on));
-    btn.setAttribute('aria-label', on ? 'Expand the sidebar' : 'Collapse the sidebar to icons');
-  };
-  btn.addEventListener('click', () => {
-    const next = !readRail();
-    try {
-      globalThis.localStorage?.setItem(RAIL_KEY, next ? '1' : '0');
-    } catch {
-      // Storage may be unavailable; the choice still applies to this page.
-    }
-    applyRail(next);
-    paint(next);
-  });
-  paint(readRail());
-  return btn;
-}
-
 // ---- Top-bar menus ------------------------------------------------------------
 
 // Native popovers (light dismiss, Esc and the top layer come from the
 // platform). Placement is computed geometry, written through CSSOM under the
 // button that opens them, and the transform-origin points at that button so
 // the 160ms entrance (components.css, .menu) grows out of it.
+const menus = new Set();
 function anchoredMenu(menu, button, { focusOnOpen } = {}) {
+  menus.add(menu);
   menu.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
     const r = button.getBoundingClientRect();
@@ -320,18 +251,16 @@ function tenantControl(session, onSwitchTenant) {
 }
 
 // The principal's button and its account menu: identity, how the session
-// signed in, the active tenant, when it expires, and sign out.
+// signed in, when it expires, appearance, and sign out.
 function accountControl(session, meta, onLogout, me) {
   const p = session?.principal || {};
   // A custom role's id is not a name: /me.role_name (round 6) says it.
   const role = p.role ? principalRoleName(p.role, me?.role_name) : 'Unknown role';
   const info = tenantInfo(session);
   const name = p.name || 'unknown';
-  const button = h('button', { class: ['btn', 'btn--ghost', 'top-user'], type: 'button', popovertarget: 'account-menu', 'aria-label': `Account: ${name}, ${role}` },
-    h('span', { class: 'top-user__avatar', 'aria-hidden': 'true' }, String(name).slice(0, 1).toUpperCase()),
-    h('span', { class: 'top-user__name', 'aria-hidden': 'true', title: name }, name),
-    h('span', { class: 'chip', 'aria-hidden': 'true' }, role));
-  const signOut = h('button', { class: ['btn', 'btn--block', 'menu__action'], type: 'button' }, icon('sign-out'), 'Sign out');
+  const initial = () => h('span', { class: 'top-user__avatar', 'aria-hidden': 'true' }, String(name).slice(0, 1).toUpperCase());
+  const button = h('button', { class: ['btn', 'btn--ghost', 'top-user'], type: 'button', popovertarget: 'account-menu', title: `${name}, ${role}`, 'aria-label': `Account: ${name}, ${role}` }, initial());
+  const signOut = h('button', { class: ['btn', 'btn--block'], type: 'button' }, icon('sign-out'), 'Sign out');
   const go = (href, ico, label) => h('li', null, h('a', { class: 'menu__item', href }, h('span', { class: 'menu__check', 'aria-hidden': 'true' }, icon(ico, { size: 'sm' })), h('span', { class: 'menu__label' }, label)));
   signOut.addEventListener('click', () => { hideMenu(menu); onLogout?.(); });
   const rows = [
@@ -340,29 +269,40 @@ function accountControl(session, meta, onLogout, me) {
     session?.expires_at ? ['Session expires', formatDateTime(session.expires_at)] : null,
   ].filter(Boolean);
   const menu = h('div', { class: 'menu', id: 'account-menu', popover: 'auto', tabindex: '-1', 'aria-labelledby': 'account-menu-title' },
-    h('div', { class: 'menu__head' },
-      h('span', { class: 'top-user__avatar', 'aria-hidden': 'true' }, String(name).slice(0, 1).toUpperCase()),
+    h('div', { class: 'menu__head' }, initial(),
       h('div', null,
         h('p', { class: 'menu__name', id: 'account-menu-title' }, name),
         h('p', { class: 'menu__sub' }, role))),
-    h('dl', { class: 'menu__kv' }, rows.map(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
-    h('ul', { class: ['menu__list', 'menu__links'] },
+    h('ul', { class: 'menu__list' },
       go('#/settings/profile', 'user', 'Your profile'),
       go('#/settings/preferences', 'settings', 'Preferences'),
       go('#/settings/sessions', 'devices', 'Sessions'),
       go('#/settings/keys', 'key', 'API keys')),
+    h('div', { class: 'menu__group' }, themeRow(), densityRow()),
+    h('dl', { class: 'menu__kv' }, rows.map(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
     signOut);
   anchoredMenu(menu, button);
   return [button, menu];
 }
 
-// The sidebar's reminder of how times are shown; follows the preference.
-function zoneLine() {
-  const p = h('p', { class: 'muted nav-foot__meta' });
-  const paint = () => { p.textContent = `Times in ${zoneName()}`; };
+// Help: the guide, the shortcuts, and what this console is.
+function helpControl(meta, { guide = true, onShortcuts } = {}) {
+  const button = h('button', { class: ['btn', 'btn--ghost', 'btn--icon', 'top-help'], type: 'button', popovertarget: 'help-menu', title: 'Help', 'aria-label': 'Help' }, icon('help'));
+  const item = (ico, label, hint) => [h('span', { class: 'menu__check', 'aria-hidden': 'true' }, icon(ico, { size: 'sm' })), h('span', { class: 'menu__label' }, label), hint ? h('kbd', null, hint) : null];
+  const keys = h('button', { class: 'menu__item', type: 'button' }, item('keyboard', 'Keyboard shortcuts', '?'));
+  keys.addEventListener('click', () => { hideMenu(menu); onShortcuts?.(); });
+  const zone = h('p', null);
+  const paint = () => { zone.textContent = `Times are shown in ${zoneName()}.`; };
   zoneListeners.add(paint);
   paint();
-  return p;
+  const menu = h('div', { class: 'menu', id: 'help-menu', popover: 'auto', tabindex: '-1', 'aria-label': 'Help' },
+    h('ul', { class: 'menu__list' },
+      guide ? h('li', null, h('a', { class: 'menu__item', href: '#/guide', 'data-route': 'guide' }, item('guide', 'Guide', 'g h'))) : null,
+      h('li', null, keys),
+      h('li', null, h('a', { class: 'menu__item', href: 'https://github.com/metaforismo/AegisMesh/blob/master/docs/architecture/console-api.md' }, item('external', 'API contract')))),
+    h('div', { class: 'menu__note' }, zone, h('p', null, `AegisMesh ${meta?.version || 'version unknown'}`)));
+  anchoredMenu(menu, button);
+  return [button, menu];
 }
 
 // ---- Shell -----------------------------------------------------------------
@@ -378,51 +318,89 @@ export function organizationText(v) {
   return Array.from(s).slice(0, 80).join('');
 }
 
-export function createShell({ session, meta, me = null, can = null, onLogout, onSearch, onSwitchTenant, bell = null }) {
+// The dismissed line about past losses, for this tab.
+const LOSS_KEY = 'aegismesh.loss-seen';
+function lossSeen(key) {
+  try {
+    if (key) globalThis.sessionStorage?.setItem(LOSS_KEY, key);
+    return globalThis.sessionStorage?.getItem(LOSS_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function createShell({ session, meta, me = null, can = null, onLogout, onSearch, onShortcuts, onSwitchTenant, bell = null }) {
   // A rebuilt shell (sign-in, tenant switch) replaces the old controls.
   themeListeners.clear();
   densityListeners.clear();
   zoneListeners.clear();
+  featureListeners.clear();
+  menus.clear();
   const allowed = toCan(can ?? session?.principal?.role);
-  const links = new Map();
-  const indicators = [];
 
-  const groups = NAV.map((g) => {
-    const items = g.items.filter((i) => i.sidebar !== false && allowed(ROUTE_PERMS[i.route]));
-    if (!items.length) return null;
-    const indicator = h('span', { class: 'nav-indicator', 'aria-hidden': 'true' });
-    const list = h('ul', { class: 'nav-list' }, indicator, items.map((i) => {
-      const a = h('a', { class: 'nav-link', href: i.href, 'data-route': i.route, title: i.label },
-        icon(i.icon),
-        h('span', { class: 'nav-link__label' }, i.label),
-        i.tag ? h('span', { class: 'nav-link__tag' }, i.tag) : null);
-      links.set(i.route, { a, indicator });
-      for (const alt of i.also || []) links.set(alt, { a, indicator });
-      return h('li', null, a);
+  const areas = NAV.filter((g) => !g.help)
+    .map((g) => ({ ...g, items: g.items.filter((i) => allowed(ROUTE_PERMS[i.route])) }))
+    .filter((g) => g.items.length);
+  const areaOf = (route) => areas.find((g) => g.items.some((i) => i.route === route || i.also?.includes(route)));
+  let current = '';
+
+  const areaLink = (g, tab) => {
+    const a = h('a', { class: tab ? 'tabbar__link' : 'area-link', href: g.items[0].href, 'data-area': g.group },
+      tab ? icon(g.icon, { size: 'lg' }) : null, h('span', null, g.group));
+    return { g, a };
+  };
+  const top5 = areas.map((g) => areaLink(g, false));
+  const tabs = areas.map((g) => areaLink(g, true));
+  const nav = h('nav', { class: 'shell__areas', id: 'primary-nav', 'aria-label': 'Areas' }, h('ul'));
+  const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Areas' }, h('ul'));
+
+  const pageList = h('ul', { class: 'pages__list' });
+  const pages = h('nav', { class: 'pages', 'aria-label': 'Pages' }, pageList);
+  let here = null;
+  const paintPages = () => {
+    const area = areaOf(current);
+    const items = (area?.items || []).filter((i) => hasFeature(i.feature));
+    here = null;
+    mount(pageList, items.map((i) => {
+      const at = i.route === current ? 'page' : i.also?.includes(current) ? 'true' : null;
+      const li = h('li', null, h('a', {
+      class: 'nav-link', href: i.href, 'data-route': i.route,
+      'aria-current': at, title: i.tag ? `${i.label} (${i.tag.toLowerCase()})` : null,
+    }, i.label, i.tag ? h('span', { class: 'visually-hidden' }, ` (${i.tag.toLowerCase()})`) : null));
+      if (at) here = li;
+      return li;
     }));
-    indicators.push(indicator);
-    return h('div', { class: 'nav-group' }, h('p', { class: 'nav-group__label' }, g.group), list);
-  });
+    // An area opens on its first page this server and this role have; one
+    // with nothing to open is not listed.
+    for (const [bar, entries] of [[nav, top5], [tabbar, tabs]]) {
+      mount(bar.firstChild, entries.map(({ g, a }) => {
+        const first = g.items.find((i) => hasFeature(i.feature));
+        if (!first) return null;
+        a.setAttribute('href', first.href);
+        if (g === area) a.setAttribute('aria-current', 'true');
+        else a.removeAttribute('aria-current');
+        return h('li', null, a);
+      }));
+    }
+  };
+  paintPages();
+  featureListeners.add(paintPages);
 
   const orgTop = h('span', { class: 'top-org', title: 'Organisation' });
-  const orgNav = h('p', { class: 'nav-org' });
-  // Every printed page (Digest, a session story, a campaign, any screen)
-  // opens with who it belongs to and when it was printed. Hidden on screen.
+  // Every printed page opens with who it belongs to and when it was printed.
   const printOrg = h('span', { class: 'print-head__org' });
   const printWhen = h('span', { class: 'print-head__when' });
   const tenantName = tenantInfo(session).show ? tenantInfo(session).active : '';
   const printHead = h('div', { class: 'print-head', 'aria-hidden': 'true' },
     printOrg,
-    h('span', { class: 'print-head__product' }, brandMark(), 'AegisMesh', tenantName ? ` · tenant ${tenantName}` : ''),
+    h('span', { class: 'print-head__product' }, brandMark(), 'AegisMesh', tenantName ? `, tenant ${tenantName}` : ''),
     printWhen);
   const setOrganization = (v) => {
     const text = organizationText(v);
-    orgTop.textContent = text;
-    orgNav.textContent = text;
-    printOrg.textContent = text;
-    orgTop.hidden = !text;
-    orgNav.hidden = !text;
-    printOrg.hidden = !text;
+    for (const el of [orgTop, printOrg]) {
+      el.textContent = text;
+      el.hidden = !text;
+    }
   };
   printWhenOf = () => {
     printWhen.textContent = `Printed ${formatDateTime(new Date().toISOString())}${session?.principal?.name ? ` by ${session.principal.name}` : ''}`;
@@ -430,60 +408,32 @@ export function createShell({ session, meta, me = null, can = null, onLogout, on
   printWhenOf();
   setOrganization(meta?.organization_name);
 
-  const nav = h('nav', { class: 'shell__nav', id: 'primary-nav', 'aria-label': 'Primary' },
-    h('a', { class: 'brand', href: '#/overview', 'aria-label': 'AegisMesh, go to the overview' }, brandMark(), h('span', { class: 'brand__word' }, 'AegisMesh')),
-    orgNav,
-    groups,
-    h('div', { class: 'nav-foot' },
-      railToggle(),
-      zoneLine(),
-      h('p', { class: 'muted nav-foot__meta' }, `Version ${meta?.version || 'unknown'}`),
-      h('a', { href: 'https://github.com/metaforismo/AegisMesh/blob/master/docs/architecture/console-api.md' }, 'API contract')));
-
-  const scrim = h('div', { class: 'nav-scrim', 'aria-hidden': 'true' });
-  const toggle = h('button', {
-    class: ['btn', 'btn--ghost', 'btn--icon', 'nav-toggle'], type: 'button', 'aria-controls': 'primary-nav', 'aria-expanded': 'false', 'aria-label': 'Menu',
-  }, icon('menu'));
-  const setOpen = (open) => {
-    nav.classList.toggle('is-open', open);
-    scrim.classList.toggle('is-open', open);
-    toggle.setAttribute('aria-expanded', String(open));
-    if (open) nav.querySelector('a[aria-current="page"], a')?.focus();
-  };
-  toggle.addEventListener('click', () => setOpen(!nav.classList.contains('is-open')));
-  scrim.addEventListener('click', () => setOpen(false));
-  nav.addEventListener('click', (e) => { if (e.target.closest?.('a')) setOpen(false); });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && nav.classList.contains('is-open')) {
-      setOpen(false);
-      toggle.focus();
-    }
-  });
-
-  const searchKey = isApple() ? '⌘K' : 'Ctrl K';
-  const search = h('button', { class: ['btn', 'top-search'], type: 'button', 'aria-keyshortcuts': isApple() ? 'Meta+K' : 'Control+K' },
+  const search = h('button', { class: ['btn', 'top-search'], type: 'button', 'aria-label': 'Search or jump to a page', 'aria-keyshortcuts': isApple() ? 'Meta+K' : 'Control+K' },
     icon('search'),
-    h('span', { class: 'top-search__label' }, 'Search or jump to…'),
-    h('kbd', { class: 'top-search__kbd' }, searchKey));
+    h('span', { class: 'top-search__label' }, 'Search'),
+    h('kbd', { class: 'top-search__kbd' }, isApple() ? '⌘K' : 'Ctrl K'));
   search.addEventListener('click', () => onSearch?.());
 
   const liveSlot = h('div', { class: 'top-live', 'aria-live': 'polite' });
+  // Controls of the current screen that belong to the whole page (the time
+  // window): filled by the screen, emptied on every route change.
+  const toolSlot = h('div', { class: 'subbar__tools' });
   const top = h('header', { class: 'shell__top' },
-    toggle,
+    h('a', { class: 'brand', href: '#/overview', 'aria-label': 'AegisMesh, go to the field' }, brandMark(), h('span', { class: 'brand__word' }, 'AegisMesh')),
     orgTop,
-    search,
-    h('div', { class: 'top-spacer' }),
-    liveSlot,
-    bell ? [bell.button, bell.panel, bell.live] : null,
-    densityControl(),
-    themeControl(),
-    tenantControl(session, onSwitchTenant),
-    accountControl(session, meta, onLogout, me));
+    nav,
+    h('div', { class: 'top-end' },
+      search,
+      bell ? [bell.button, bell.panel, bell.live] : null,
+      helpControl(meta, { guide: allowed(ROUTE_PERMS.guide), onShortcuts }),
+      tenantControl(session, onSwitchTenant),
+      accountControl(session, meta, onLogout, me)));
+  const sub = h('div', { class: 'subbar' }, pages, liveSlot, toolSlot);
 
   const main = h('main', { class: 'shell__main', id: 'main' });
   const root = h('div', { class: 'shell' },
     h('a', { class: 'skip-link', href: '#/skip' }, 'Skip to content'),
-    printHead, nav, scrim, top, main);
+    printHead, top, sub, main, tabbar);
   // The skip link is a hash URL (CSP-friendly) intercepted here.
   root.firstChild.addEventListener('click', (e) => {
     e.preventDefault();
@@ -497,10 +447,7 @@ export function createShell({ session, meta, me = null, can = null, onLogout, on
     notice?.remove();
     const close = h('button', { class: ['btn', 'btn--sm'], type: 'button' }, 'Dismiss');
     notice = h('section', { class: 'notice-bar', 'aria-label': 'Notice from your organisation' },
-      icon('info', { size: 'sm' }),
-      h('div', { class: 'notice-bar__body' },
-        h('p', { class: 'notice-bar__title' }, 'Notice from your organisation'),
-        h('p', { class: 'notice-bar__text' }, String(text))),
+      h('p', { class: 'notice-bar__text' }, h('span', { class: 'notice-bar__from' }, meta?.organization_name ? `${organizationText(meta.organization_name)}: ` : 'Your organisation: '), String(text)),
       close);
     close.addEventListener('click', () => {
       notice?.remove();
@@ -508,32 +455,43 @@ export function createShell({ session, meta, me = null, can = null, onLogout, on
       onDismiss?.();
       main.querySelector('#page-title')?.focus({ preventScroll: true });
     });
-    main.prepend(notice);
+    sub.before(notice);
   };
 
-  let placed = false;
+  // Evidence being lost (GET /node): one line over every screen, because
+  // each count under it is then missing something. While the disk is low it
+  // cannot be dismissed; about the past it can, until the count grows.
+  let lossKey = '';
+  let lossLine = null;
+  const setNode = (node) => {
+    const l = lossNotice(node);
+    if ((l?.key || '') === lossKey) return;
+    lossKey = l?.key || '';
+    lossLine?.remove();
+    lossLine = null;
+    if (!l || (l.level !== 'now' && lossSeen() === l.key)) return;
+    const close = l.level === 'now' ? null : h('button', { class: ['btn', 'btn--ghost', 'btn--icon', 'btn--sm'], type: 'button', 'aria-label': 'Dismiss', title: 'Dismiss' }, icon('close', { size: 'sm' }));
+    lossLine = h('div', { class: ['loss-bar', `loss-bar--${l.level}`], role: 'status' },
+      icon('warn', { size: 'sm' }),
+      h('p', null, h('strong', null, l.title), ' ', h('span', null, l.detail)),
+      h('a', { href: '#/node' }, l.level === 'now' ? 'What to do' : 'Details'), close);
+    close?.addEventListener('click', () => { lossSeen(l.key); lossLine?.remove(); lossLine = null; });
+    // The Node page opens with the same thing at length.
+    lossLine.hidden = current === 'node';
+    sub.after(lossLine);
+  };
+
   return {
-    root, main, liveSlot, nav, setOrganization, showNotice,
-    // `instant`: the route change came from the keyboard (g-sequence, the
-    // palette, Enter), so the indicator jumps instead of sliding.
-    setActive(routeName, { instant = false } = {}) {
+    root, main, liveSlot, toolSlot, nav, setOrganization, showNotice, setNode,
+    setActive(routeName) {
       // A route change (palette, g-sequence, back) closes the top-bar menus.
-      for (const m of root.querySelectorAll('.menu')) hideMenu(m);
-      for (const { a } of links.values()) a.removeAttribute('aria-current');
-      const hit = links.get(routeName);
-      hit?.a.setAttribute('aria-current', 'page');
-      // One read (offsetTop), then writes: the indicator slides to the link.
-      const top = hit ? hit.a.parentElement.offsetTop : 0;
-      for (const ind of indicators) {
-        const mine = hit?.indicator === ind;
-        const wasShown = ind.classList.contains('is-shown');
-        // Entering a group (or the first paint) places without sliding.
-        ind.classList.toggle('is-placing', instant || !placed || (mine && !wasShown));
-        if (mine) ind.style.transform = `translateY(${top}px)`;
-        ind.classList.toggle('is-shown', mine);
-      }
-      requestAnimationFrame(() => { for (const ind of indicators) ind.classList.remove('is-placing'); });
-      placed = true;
+      for (const m of menus) hideMenu(m);
+      if (bell) hideMenu(bell.panel);
+      current = routeName;
+      if (lossLine) lossLine.hidden = routeName === 'node';
+      paintPages();
+      // On phones the page row scrolls: keep the current page in view.
+      if (here && pages.scrollWidth > pages.clientWidth) pages.scrollLeft = Math.max(0, here.offsetLeft - 24);
     },
   };
 }

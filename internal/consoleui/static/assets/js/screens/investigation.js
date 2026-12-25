@@ -1,34 +1,44 @@
-// One investigation: the defender's working surface (round 8).
-//
-// Header: title, the status flow (open → monitoring → closed, what the API
-// supports), priority, assignee and where the case came from. Under it a
-// summary strip of the attached evidence. Then two columns from 1200px:
-// the evidence as a compact timeline grouped by source (detach in place),
-// and beside it the activity feed merged with the notes, with the composer
-// and its plain-text preview; report and exports in one place.
+// One investigation: the surface someone comes back to every day. What is
+// new since they were here comes first, then what is known, drawn and listed
+// by source; beside it what to do next, and what people wrote, newest first.
 //
 // Edits are optimistic: the page changes at once, the request runs, and on
 // failure the change is rolled back and the operator is told why. The
-// server's answer (the whole investigation) then redraws the feed and the
-// summary. An older server has no assignee, activity, summary or origin:
-// the page draws what it has and computes the summary from the events.
+// server's answer (the whole investigation) then redraws the notes and the
+// facts. An older server has no assignee, activity, summary or origin: the
+// page draws what it has and computes the summary from the events.
 
 import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
-import { PRIORITIES, isSeverity } from '../lib/taxonomy.js';
-import { formatCount, formatDateTime } from '../lib/format.js';
+import { PRIORITIES } from '../lib/taxonomy.js';
+import { formatCount, formatDateTime, formatRelative } from '../lib/format.js';
 import {
   STATUS_FLOW, STATUS_WORDS, MAX_EVIDENCE, normalizeOrigin, workspaceFeatures, summaryOf, groupEvidence, mergeFeed,
-  activityWords, assigneeOptions, eligibleAssignees, assigneeName,
+  activityWords, assigneeOptions, eligibleAssignees, assigneeName, readCaseSeen, writeCaseSeen, isNews, evidenceTrack, nextSteps,
 } from '../lib/workspace.js';
-import { isMissingEndpoint } from '../lib/insight.js';
+import { isMissingEndpoint, plural } from '../lib/insight.js';
 import { BUILTIN_PERMS } from '../lib/perms.js';
-import { pageHead, panel, kv, sevChip, chipList, evidence, glyph, empty, toast, openDialog, inputField, timeEl, labelFor, banner, copyable, segmented } from '../ui/components.js';
-import { eventHref } from './shared.js';
+import { pageHead, kv, sevChip, evidence, toast, openDialog, inputField, timeEl, labelFor, copyable, segmented } from '../ui/components.js';
+import { sessionTrackView, trackKey } from '../ui/track.js';
+import { eventLog, eventPage } from '../ui/eventlog.js';
+import { ruleChips } from './shared.js';
 import { downloadActions } from '../ui/downloads.js';
+import { freshEvidence, freshList, knownText } from '../ui/casebrief.js';
 import { icon } from '../ui/icons.js';
 
 const NOTE_MAX = 4000;
+// Events listed per source before the rest fold.
+const LISTED = 8;
+// Sources whose evidence is drawn; the others are listed.
+const DRAWN = 3;
+
+const storage = () => {
+  try {
+    return globalThis.localStorage || null;
+  } catch {
+    return null;
+  }
+};
 
 // Who the case may be assigned to: the server's list (round 8), else, for
 // someone who may read accounts, the accounts whose role reads
@@ -49,12 +59,8 @@ async function loadAssignees(ctx) {
   }
 }
 
-function originLine(origin) {
-  if (!origin) return null;
-  return origin.kind === 'campaign'
-    ? h('a', { class: 'ws-origin', href: href('campaigns', origin.id) }, icon('campaign', { size: 'sm' }), 'Opened from a campaign')
-    : h('a', { class: 'ws-origin', href: href('sessions', origin.id) }, icon('story', { size: 'sm' }), 'Opened from a session');
-}
+const section = (id, title, aside, ...body) => h('section', { class: ['casesec', `casesec--${id}`], 'aria-labelledby': `case-${id}` },
+  h('div', { class: 'area__head' }, h('h2', { id: `case-${id}` }, title), aside), body);
 
 export default {
   title: 'Investigation',
@@ -72,107 +78,110 @@ export default {
     const missing = eventIds.filter((eid) => !indexed.has(eid));
     const state = { title: inv.title || '(untitled)', status: inv.status, priority: inv.priority, assignee: inv.assignee || '' };
     const pendingNotes = [];
+    // When this browser last showed the case; now is remembered for next time.
+    const seenAt = readCaseSeen(storage())[id] || '';
+    writeCaseSeen(storage(), id, new Date().toISOString());
+    let fresh = null;
+    let freshKnown = false;
+    let rules = [];
 
     const failed = (err, what) => toast('error', `${what} was not saved and has been undone. ${err?.message || ''}`.trim());
 
     // ---- Regions redrawn from the server's answers -------------------------------
     const titleText = h('span', null, state.title);
     const updated = h('span', null, timeEl(inv.updated_at));
-    const evidenceTitle = h('span', null);
-    const paintEvidenceTitle = () => { evidenceTitle.textContent = `Evidence · ${formatCount(eventIds.length)} of ${MAX_EVIDENCE}`; };
-    paintEvidenceTitle();
-    const summarySlot = h('div');
+    const knownSlot = h('div');
+    const newSlot = h('div');
+    const nextSlot = h('div');
     const feedSlot = h('div');
-    const feedCount = h('span');
+    const evidenceCount = h('span', { class: 'note' });
+    const paintEvidenceCount = () => { evidenceCount.textContent = eventIds.length ? `${formatCount(eventIds.length)} of at most ${MAX_EVIDENCE} events` : ''; };
+    paintEvidenceCount();
 
-    const paintSummary = () => {
+    const paintKnown = () => {
       const s = summaryOf(inv);
-      const cell = (label, value, note) => h('div', { class: 'ws-sum__cell' }, h('dt', null, label), h('dd', null, value), note ? h('dd', { class: 'ws-sum__note' }, note) : null);
-      mount(summarySlot, h('section', { class: 'ws-sum', 'aria-label': 'What the attached evidence covers' },
-        h('dl', { class: 'ws-sum__grid' },
-          cell('Sources', s.sources === null ? '—' : formatCount(s.sources)),
-          cell('Sensors', chipList(s.sensors, { max: 2 })),
-          cell('First seen', s.firstSeen ? timeEl(s.firstSeen, { relative: true }) : '—'),
-          cell('Last seen', s.lastSeen ? timeEl(s.lastSeen, { relative: true }) : '—'),
-          cell('Max severity', sevChip(s.maxSeverity)),
-          cell('Rules', chipList(s.ruleIds, { max: 3 }))),
-        h('p', { class: 'ws-sum__basis' }, s.computed ? 'From the attached events still in the index, computed in your browser.' : 'From the attached events still in the index, computed by the server.')));
+      mount(knownSlot,
+        h('p', { class: 'known' }, s.maxSeverity ? [sevChip(s.maxSeverity), ' '] : null, knownText({ ...inv, event_ids: eventIds, event_count: eventIds.length })),
+        s.ruleIds.length ? h('p', { class: 'known__rules' }, ruleChips(s.ruleIds, undefined, { max: 12 })) : null);
+    };
+
+    const feedOf = () => mergeFeed(has.activity ? inv.activity : [], [...(Array.isArray(inv.notes) ? inv.notes : []), ...pendingNotes]);
+    const news = () => feedOf().filter((x) => isNews(x, seenAt, { meId, meName }));
+    const paintNew = () => {
+      const by = news();
+      mount(newSlot,
+        by.length ? h('p', { class: 'known' }, `${plural(by.length, 'change')} by others since you were here ${formatRelative(seenAt)}, marked below.`) : null,
+        freshKnown ? freshList(fresh) : h('p', { class: 'quiet' }, 'Reading newer events…'));
     };
 
     const feedItem = (x) => {
+      const isNew = isNews(x, seenAt, { meId, meName });
+      const flag = isNew ? h('span', { class: 'feed__new' }, 'New') : null;
       if (x.type === 'note') {
         return h('li', { class: ['feed__item', 'feed__item--note', x.pending ? 'is-pending' : ''] },
-          h('span', { class: 'feed__mark', 'aria-hidden': 'true' }, icon('digest', { size: 'sm' })),
-          h('div', { class: 'feed__body' },
-            h('p', { class: 'feed__line' }, h('span', { class: 'feed__who' }, x.author), ' added a note', h('span', { class: 'feed__when' }, x.pending ? 'saving…' : x.at ? timeEl(x.at, { relative: true }) : '')),
-            h('p', { class: 'note-text' }, x.text)));
+          h('p', { class: 'feed__line' }, h('span', { class: 'feed__who' }, x.author), h('span', { class: 'feed__when' }, x.pending ? 'saving…' : x.at ? timeEl(x.at, { relative: true }) : ''), flag),
+          h('p', { class: 'note-text' }, x.text));
       }
-      const w = activityWords(x.kind);
-      return h('li', { class: ['feed__item', 'feed__item--activity', `feed__item--${x.kind}`] },
-        h('span', { class: 'feed__mark', 'aria-hidden': 'true' }, icon(w.icon, { size: 'xs' })),
-        h('div', { class: 'feed__body' },
-          h('p', { class: 'feed__line' }, h('span', { class: 'feed__who' }, x.actorName), ` ${w.verb}`, x.detail ? h('span', { class: 'feed__detail' }, `: ${x.detail}`) : null, h('span', { class: 'feed__when' }, timeEl(x.at, { relative: true })))));
+      return h('li', { class: ['feed__item', 'feed__item--activity'] },
+        h('p', { class: 'feed__line' }, h('bdi', null, x.actorName), ` ${activityWords(x.kind).verb}`, x.detail ? `: ${x.detail}` : null, h('span', { class: 'feed__when' }, timeEl(x.at, { relative: true })), flag));
     };
     const paintFeed = () => {
-      const notes = [...(Array.isArray(inv.notes) ? inv.notes : []), ...pendingNotes];
-      const feed = mergeFeed(has.activity ? inv.activity : [], notes);
-      const noteCount = notes.length;
-      feedCount.textContent = has.activity ? `Activity and notes · ${formatCount(noteCount)} note${noteCount === 1 ? '' : 's'}` : `Notes · ${formatCount(noteCount)}`;
-      mount(feedSlot, inv.activity_truncated === true ? h('p', { class: 'feed__truncated' }, icon('history', { size: 'sm' }), 'Older activity is no longer kept here; the audit trail has every change.') : null, feed.length
-        ? h('ol', { class: 'feed', 'aria-label': 'Oldest first' }, feed.map(feedItem))
-        : empty('No notes yet', canWrite ? 'Record what you checked and what you concluded.' : '', null, { icon: 'investigations' }));
+      const feed = feedOf().reverse();
+      mount(feedSlot,
+        feed.length ? h('ol', { class: 'feed', 'aria-label': 'Notes and changes, newest first' }, feed.map(feedItem)) : h('p', { class: 'quiet' }, 'Nobody has written anything yet.'),
+        inv.activity_truncated === true ? h('p', { class: 'note' }, 'Older activity is in the audit trail.') : null);
     };
+
+    // What to do next, from the record. Each step does its thing in place.
+    const paintNext = () => {
+      const steps = nextSteps(inv, { status: state.status, assignee: state.assignee, fresh: freshKnown && fresh ? fresh.rows.reduce((n, r) => n + r.n, 0) : null, canWrite, meId, rules });
+      const act = (label, fn) => { const b = h('button', { class: ['btn', 'btn--sm'], type: 'button' }, label); b.addEventListener('click', fn); return b; };
+      const row = {
+        reopen: () => ['Its sources came back after it was closed.', act('Reopen it', () => setField('status', 'open'))],
+        take: () => ['Nobody has it.', act('Assign it to me', () => setField('assignee', meId))],
+        note: () => ['Nothing is written down yet.', act('Write a note', () => root.querySelector('#note-text')?.focus())],
+        check: (x) => [[h('code', { class: 'nextup__rule' }, x.rule), x.text], null],
+        watch: () => ['Read through, and only waiting for more?', act('Set to monitoring', () => setField('status', 'monitoring'))],
+        close: () => ['Nothing newer has come in.', act('Close it', () => setField('status', 'closed'))],
+      };
+      mount(nextSlot, steps.length ? h('ul', { class: 'nextup' }, steps.map((x) => { const [text, control] = row[x.key](x); return h('li', { class: 'nextup__item' }, h('p', null, text), control); })) : h('p', { class: 'quiet' }, state.status === 'closed' ? 'It is closed. The evidence and the notes stay.' : 'Nothing is waiting for you.'));
+    };
+
     // The server answers every change with the whole investigation.
     const settle = (res) => {
       if (!res || typeof res !== 'object') return;
       inv = res;
       if (res.updated_at) mount(updated, timeEl(res.updated_at));
-      paintSummary();
+      paintKnown();
+      paintNew();
+      paintNext();
       paintFeed();
     };
 
-    // ---- Status, priority, assignee ------------------------------------------
-    const flowButtons = new Map();
-    const flow = h('ol', { class: 'flow', 'aria-label': 'Status' }, STATUS_FLOW.map((s, i) => {
-      const words = STATUS_WORDS[s];
-      const inner = [h('span', { class: 'flow__num', 'aria-hidden': 'true' }, String(i + 1)), h('span', { class: 'flow__label' }, words.label)];
-      const el = canWrite
-        ? h('button', { class: 'flow__step', type: 'button', title: words.hint, 'aria-pressed': 'false' }, inner)
-        : h('span', { class: 'flow__step', title: words.hint }, inner);
-      flowButtons.set(s, el);
-      if (canWrite) el.addEventListener('click', () => setField('status', s));
-      return h('li', { class: 'flow__item' }, el, i < STATUS_FLOW.length - 1 ? h('span', { class: 'flow__arrow', 'aria-hidden': 'true' }, icon('chevron-right', { size: 'xs' })) : null);
-    }));
-    const paintFlow = () => {
-      const at = STATUS_FLOW.indexOf(state.status);
-      for (const [s, el] of flowButtons) {
-        const i = STATUS_FLOW.indexOf(s);
-        el.classList.toggle('is-current', s === state.status);
-        el.classList.toggle('is-done', at >= 0 && i < at);
-        if (canWrite) el.setAttribute('aria-pressed', String(s === state.status));
-        if (s === state.status) el.setAttribute('aria-current', 'step');
-        else el.removeAttribute('aria-current');
-      }
-    };
-    const prioritySlot = h('div', { class: 'ws-field__control' });
-    const paintPriority = () => mount(prioritySlot, canWrite
-      ? segmented({ label: 'Priority', options: PRIORITIES.map((p) => [p, labelFor(p)]), value: state.priority, onChange: (p) => setField('priority', p) })
-      : h('span', { class: 'chip' }, labelFor(state.priority || 'unknown')));
-
+    // ---- Status, assignee, priority ------------------------------------------
+    const statusSlot = h('div', { class: 'casebar__field' });
+    const prioritySlot = h('div', { class: 'casebar__field' });
+    const assigneeSlot = h('div', { class: 'casebar__field' });
     let options = assigneeOptions({ meId, meName, current: state.assignee || null, currentName: inv.assignee_name || '' });
-    const assigneeSlot = h('div', { class: 'ws-field__control' });
+    const label = (text, target) => (target ? h('label', { class: 'casebar__label', for: target }, text) : h('span', { class: 'casebar__label', 'aria-hidden': canWrite ? 'true' : null }, text));
+    const paintStatus = () => mount(statusSlot, label('Status'), canWrite
+      ? segmented({ label: 'Status', options: STATUS_FLOW.map((s) => [s, STATUS_WORDS[s].label]), value: state.status, onChange: (s) => setField('status', s) })
+      : h('strong', null, STATUS_WORDS[state.status]?.label || labelFor(state.status || 'unknown')));
+    const paintPriority = () => mount(prioritySlot, label('Priority'), canWrite
+      ? segmented({ label: 'Priority', options: PRIORITIES.map((p) => [p, labelFor(p)]), value: state.priority, onChange: (p) => setField('priority', p) })
+      : h('strong', null, labelFor(state.priority || 'unknown')));
     const paintAssignee = () => {
       if (!canWrite) {
-        mount(assigneeSlot, state.assignee ? h('span', { class: 'ws-assignee' }, icon('user', { size: 'sm' }), assigneeName({ ...inv, assignee: state.assignee }, options)) : h('span', { class: 'muted' }, 'Unassigned'));
+        mount(assigneeSlot, label('Assigned to'), h('strong', null, state.assignee ? assigneeName({ ...inv, assignee: state.assignee }, options) : 'Nobody'));
         return;
       }
-      const select = h('select', { class: 'select', id: 'ws-assignee', name: 'assignee' }, options.map(([v, label]) => h('option', { value: v, selected: v === state.assignee }, label)));
+      const select = h('select', { class: 'select', id: 'ws-assignee', name: 'assignee' }, options.map(([v, text]) => h('option', { value: v, selected: v === state.assignee }, text)));
       select.addEventListener('change', () => setField('assignee', select.value, select));
-      mount(assigneeSlot, select);
+      mount(assigneeSlot, label('Assigned to', 'ws-assignee'), select);
     };
 
     const LABEL = { status: 'Status', priority: 'Priority', assignee: 'Assignee' };
-    const paintAll = () => { paintFlow(); paintPriority(); paintAssignee(); };
+    const paintAll = () => { paintStatus(); paintPriority(); paintAssignee(); paintNext(); };
     async function setField(field, value, control) {
       const before = state[field];
       if (value === before) return;
@@ -231,49 +240,49 @@ export default {
       });
     }
 
-    // ---- Evidence ------------------------------------------------------------
+    // ---- Evidence, by source -------------------------------------------------
     const detach = async (eid, rowEl) => {
       const index = eventIds.indexOf(eid);
       const parent = rowEl?.parentNode;
       const nextSibling = rowEl?.nextSibling;
       eventIds = eventIds.filter((x) => x !== eid);
       rowEl?.remove();
-      paintEvidenceTitle();
+      paintEvidenceCount();
       try {
         settle(await ctx.api.detachEvent(id, eid));
         toast('ok', 'Evidence detached. Attach it again from the event if you need it back.');
       } catch (err) {
         eventIds.splice(Math.max(0, index), 0, eid);
         if (parent && rowEl) parent.insertBefore(rowEl, nextSibling);
-        paintEvidenceTitle();
+        paintEvidenceCount();
         failed(err, 'Detaching the event');
       }
     };
     const detachBtn = (eid, what) => {
       // Neutral, not danger red: detaching is undone by attaching again.
-      const b = h('button', { class: ['btn', 'btn--ghost', 'btn--sm', 'ev-row__detach'], type: 'button', 'aria-label': `Detach ${what}` }, 'Detach');
+      const b = h('button', { class: ['btn', 'btn--ghost', 'btn--sm'], type: 'button', 'aria-label': `Detach ${what}` }, 'Detach');
       b.addEventListener('click', () => detach(eid, b.closest('li')));
       return b;
     };
-    const evRow = (e) => h('li', { class: 'ev-row' },
-      h('span', { class: 'ev-row__when' }, timeEl(e.time, { relative: true })),
-      h('span', { class: 'ev-row__cls' }, glyph(e.classification)),
-      h('a', { class: 'ev-row__what', href: eventHref(e) }, evidence(e.summary, { max: 140 })),
-      h('span', { class: 'ev-row__meta' }, isSeverity(e.severity) ? sevChip(e.severity) : null, e.sensor?.id ? h('code', { class: 'ev-row__sensor' }, e.sensor.id) : null),
-      canWrite ? detachBtn(e.id, `event ${e.id}`) : null);
     const groups = groupEvidence(events);
-    const evidenceBody = groups.length
-      ? h('div', { class: 'ev-groups' }, groups.map((g) => h('section', { class: 'ev-group', 'aria-label': `Events from ${g.source || 'an unknown source'}` },
-        h('header', { class: 'ev-group__head' },
-          h('span', { class: 'ev-group__source' }, g.source ? h('a', { href: href('sources', g.source), title: 'Source profile' }, evidence(g.source, { max: 48 })) : h('span', { class: 'muted' }, 'No source')),
-          h('span', { class: 'ev-group__meta' }, `${formatCount(g.events.length)} event${g.events.length === 1 ? '' : 's'}`, ' · ', sevChip(g.maxSeverity), ' · ', chipList(g.sensors, { max: 2 }))),
-        h('ol', { class: 'ev-list' }, g.events.map(evRow)))))
-      : empty('No indexed evidence', canWrite ? 'Open an event and choose “Add to investigation”, or open an investigation from a campaign or a session.' : '');
+    const evidenceGroup = (g, i) => {
+      const log = eventLog(g.events.slice(0, LISTED), { label: `Events from ${g.source || 'an unknown source'}, newest first`, origin: false, source: false, hrefOf: eventPage, extra: canWrite ? (e) => detachBtn(e.id, `event ${e.id}`) : null });
+      const rest = g.events.slice(LISTED);
+      const more = rest.length ? h('button', { class: ['btn', 'btn--quiet', 'btn--sm'], type: 'button' }, `Show all ${formatCount(g.events.length)}`) : null;
+      more?.addEventListener('click', () => { log.append(rest); more.remove(); });
+      const track = i < DRAWN && g.events.length > 1 ? sessionTrackView(evidenceTrack(g, `${id}-${i}`), { compact: true, stepHref: (ev) => href('events', ev.event_id) }) : null;
+      return h('section', { class: 'evgroup', 'aria-label': `Evidence from ${g.source || 'an unknown source'}` },
+        h('div', { class: 'evgroup__head' },
+          h('h3', null, g.source ? h('a', { href: href('sources', g.source), title: 'Everything this source did' }, evidence(g.source, { max: 48 })) : 'No source recorded'),
+          h('span', { class: 'note' }, plural(g.events.length, 'event')), sevChip(g.maxSeverity)),
+        track ? h('div', { class: 'here' }, track.el) : null,
+        log.el, more);
+    };
 
     // ---- Notes composer ------------------------------------------------------
     let composer = null;
     if (canWrite) {
-      const area = h('textarea', { class: 'textarea', id: 'note-text', name: 'text', maxlength: NOTE_MAX, rows: 4, 'aria-describedby': 'note-count note-plain' });
+      const area = h('textarea', { class: 'textarea', id: 'note-text', name: 'text', maxlength: NOTE_MAX, rows: 4, prop: { value: '' }, 'aria-describedby': 'note-count note-plain' });
       const count = h('span', { class: 'field__hint', id: 'note-count' }, `0 / ${NOTE_MAX}`);
       const preview = h('div', { class: 'note-preview', hidden: true, 'aria-live': 'polite' });
       let mode = 'write';
@@ -289,9 +298,9 @@ export default {
       area.addEventListener('input', paintCount);
       const submit = h('button', { class: ['btn', 'btn--primary'], type: 'submit' }, 'Add note');
       composer = h('form', { class: ['stack', 'composer'] },
-        h('div', { class: 'composer__head' }, h('label', { class: 'field__label', for: 'note-text' }, 'New note'), modeSlot),
+        h('div', { class: 'composer__head' }, h('label', { class: 'field__label', for: 'note-text' }, 'What did you check, and what did you find?'), modeSlot),
         area, preview,
-        h('p', { class: 'composer__foot' }, count, h('span', { class: 'muted', id: 'note-plain' }, 'Plain text: what you type is what everyone reads; nothing is formatted. Note bodies are never written to the audit trail.')),
+        h('p', { class: 'composer__foot' }, count, h('span', { class: 'muted', id: 'note-plain' }, 'Plain text, read by everyone with access.')),
         h('div', { class: 'btn-row' }, submit));
       paintMode();
       let busy = false;
@@ -327,48 +336,60 @@ export default {
       });
     }
 
-    // ---- Report and exports, in one place -----------------------------------
-    const downloadsPanel = panel({ id: 'ws-exports', title: 'Report and exports', meta: 'The report carries the notes and attached events; indicators and event files cover the attached local events', body: downloadActions(ctx, { scope: { investigation: inv.id }, report: () => ctx.api.investigationReport(inv.id), what: 'this investigation' }) });
-    const toDownloads = h('button', { class: 'btn', type: 'button' }, icon('download', { size: 'sm' }), 'Report and exports');
-    toDownloads.addEventListener('click', () => {
-      downloadsPanel.scrollIntoView({ block: 'start' });
-      downloadsPanel.querySelector('button, a[href]')?.focus({ preventScroll: true });
-    });
+    // ---- What arrived since, and what the rules suggest ----------------------
+    freshEvidence(ctx, inv, ctx.signal).then((f) => {
+      if (ctx.signal?.aborted) return;
+      fresh = f;
+      freshKnown = true;
+      paintNew();
+      paintNext();
+    }).catch(() => {});
+    Promise.resolve(ctx.api.rules?.({ signal: ctx.signal })).then((r) => {
+      if (ctx.signal?.aborted || !Array.isArray(r?.rules)) return;
+      rules = r.rules;
+      paintNext();
+    }).catch(() => {});
 
-    paintSummary();
+    paintKnown();
+    paintNew();
     paintFeed();
     const origin = normalizeOrigin(inv.origin);
+    const from = origin ? [', from ', h('a', { class: 'lead-link', href: origin.kind === 'campaign' ? href('campaigns', origin.id) : href('sessions', origin.id) }, origin.kind === 'campaign' ? 'a campaign' : 'a session')] : null;
     mount(root,
       pageHead({
-        crumbs: [['Investigations', '#/investigations'], ['Investigation', null]],
-        actions: [renameBtn, toDownloads],
-        hint: canWrite ? 'Move the status along, assign it, read the evidence by source, and write down what you checked.' : 'Read the evidence by source and the activity. Changing it needs the permission to change investigations.',
+        crumbs: [['Investigations', '#/investigations'], ['Case', null]],
         title: titleText,
-        subtitle: h('span', { class: 'ws-sub' },
-          originLine(origin),
-          h('span', { class: 'muted' }, `Opened by ${inv.created_by || 'unknown'} · ${formatDateTime(inv.created_at)}`)),
+        lead: [`Opened by ${inv.created_by || 'unknown'} ${formatRelative(inv.created_at)}`, from, '.'],
+        actions: [renameBtn],
+        about: [
+          ['Changes', 'They apply at once and are audited. There is no edit lock: if two people change the same field, the last change wins, and the activity shows both.'],
+          ['What is known', `From the attached events still in the index, ${summaryOf(inv).computed ? 'worked out in your browser' : 'worked out by the server'}. The drawing shows attached evidence only, not everything the source did.`],
+          ['What is new', 'Events its sources sent after the newest one attached from each. They join the case only when someone attaches them. “New” on a note or a change means someone else added it after this browser last showed the case.'],
+          ['Notes', 'Plain text: what you type is what everyone reads. Note bodies are never written to the audit trail.'],
+          ['Report and files', 'The report carries the notes and the attached events. Indicators are IP sources only, at confidence 15 of 100; a blocklist is a proposal and is never applied. Event files cover the attached local events and are for you to import. Every download is audited.'],
+        ],
       }),
-      h('section', { class: 'ws-head', 'aria-label': 'Case state' },
-        h('div', { class: 'ws-field ws-field--flow' }, h('span', { class: 'ws-field__label', 'aria-hidden': 'true' }, 'Status'), flow),
-        h('div', { class: 'ws-field' }, h('span', { class: 'ws-field__label', 'aria-hidden': canWrite ? 'true' : null }, 'Priority'), prioritySlot),
-        has.assignee ? h('div', { class: 'ws-field' }, canWrite ? h('label', { class: 'ws-field__label', for: 'ws-assignee' }, 'Assignee') : h('span', { class: 'ws-field__label' }, 'Assignee'), assigneeSlot) : null,
-        canWrite ? h('p', { class: 'ws-head__note' }, 'Changes apply at once. There is no edit lock: if two people change the same field, the last change wins, and the activity shows both.') : null),
-      summarySlot,
-      h('div', { class: 'ws-layout' },
-        h('div', { class: 'ws-main' },
-          panel({
-            title: evidenceTitle, primary: true,
-            meta: 'Grouped by source, the most recent first; newest first within each',
-            body: [
-              evidenceBody,
-              missing.length ? banner('warn', `${missing.length} attached event${missing.length === 1 ? ' is' : 's are'} no longer indexed`,
-                h('p', null, 'They aged out of the in-memory index. The ids stay on the case; read the records with ', h('code', null, 'aegismesh inspect'), '.'),
-                h('ul', { class: 'plain-list' }, missing.map((eid) => h('li', { class: 'btn-row' }, copyable(eid, { label: 'event id' }), canWrite ? detachBtn(eid, `event ${eid}`) : null)))) : null,
-            ],
-          })),
-        h('div', { class: 'ws-side' },
-          panel({ title: feedCount, meta: has.activity ? 'Oldest first: who changed what, and every note' : 'Oldest first', body: [feedSlot, composer] }),
-          downloadsPanel,
-          panel({ title: 'Record', body: kv([['Investigation id', copyable(inv.id, { label: 'investigation id' })], ['Last updated', updated], origin ? ['Origin', h('span', null, labelFor(origin.kind), ' ', h('code', null, origin.id))] : null].filter(Boolean)) }))));
+      h('div', { class: 'casebar', role: 'group', 'aria-label': 'Case state' }, statusSlot, has.assignee ? assigneeSlot : null, prioritySlot),
+      h('div', { class: 'story-layout' },
+        h('div', { class: 'casemain' },
+          section('new', 'What is new', null, newSlot),
+          h('div', { class: ['area', 'area--list'] },
+            section('known', 'What we know', groups.some((g) => g.events.length > 1) ? h('span', null, trackKey()) : null, knownSlot),
+            groups.length ? groups.map(evidenceGroup) : h('p', { class: ['quiet', 'evgroup'] }, canWrite && !eventIds.length ? 'No evidence yet. Add it from any event, or open a case from a visit or a campaign.' : 'None of its events is in the index.'),
+            h('p', { class: 'evgroup__foot' }, evidenceCount),
+            missing.length ? h('details', { class: ['fold', 'evgroup'] },
+              h('summary', null, `${plural(missing.length, 'event')} aged out of the index`),
+              h('p', { class: 'note' }, 'The ids stay on the case. Read the records with ', h('code', null, 'aegismesh inspect'), '.'),
+              h('ul', { class: 'plain-list' }, missing.map((eid) => h('li', { class: 'btn-row' }, copyable(eid, { label: 'event id' }), canWrite ? detachBtn(eid, `event ${eid}`) : null)))) : null)),
+        h('div', { class: ['story-side', 'caseside'] },
+          h('section', { class: ['side', 'caseside__next'] }, h('h2', null, 'Next'), nextSlot),
+          h('section', { class: 'side' }, h('h2', null, 'Notes and changes'), composer, feedSlot),
+          h('section', { class: 'side' }, h('h2', null, 'Report and files'), downloadActions(ctx, { scope: { investigation: inv.id }, report: () => ctx.api.investigationReport(inv.id), what: 'this investigation', notes: false })),
+          h('section', { class: 'side' }, h('h2', null, 'Record'), kv([
+            ['Case id', copyable(inv.id, { label: 'case id' })],
+            ['Opened', formatDateTime(inv.created_at)],
+            ['Updated', updated],
+            origin ? [labelFor(origin.kind), h('code', { class: 'hash' }, origin.id)] : null,
+          ])))));
   },
 };

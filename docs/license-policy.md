@@ -117,7 +117,7 @@ the same PR that changes them.
 |---|---|---|---|
 | CycloneDX GoMod | `v1.10.0` through the Go checksum database | Apache-2.0 | Build-only application dependency inventory; no runtime import |
 | `golang.org/x/vuln/cmd/govulncheck` | `v1.7.0` | BSD-3-Clause | Build-only reachable-vulnerability gate |
-| Go builder image | `golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf` | upstream Go/Alpine notices | Build environment only; multi-platform index resolved from Docker Hub |
+| Go builder image | `golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa` | upstream Go/Alpine notices | Build environment only; multi-platform index resolved from Docker Hub |
 | Distroless runtime image | `gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab` | upstream Distroless/Debian notices | Minimal runtime filesystem; multi-platform index resolved from GCR |
 | GitHub Actions | full 40-character commit SHAs in workflow files | upstream action repositories | CI orchestration; a static gate rejects mutable references |
 
@@ -152,16 +152,52 @@ versions are unchanged. `make license-check` scans the entire resolved module
 graph, including test-only packages; current execution evidence is recorded in
 verification.md. No third-party source was copied or adapted into the repository.
 
-## Landing page assets review (2026-11-23, revised 2026-11-30)
+## Landing page assets review (2026-11-23, revised 2026-12-22)
 
 The static landing page (`site/index.html`, not hosted and not embedded in the
-binary) loads no third-party file. On 2026-11-23 it vendored four MIT stylesheets
-from the tasteskill design kit; the 2026-11-30 rebuild removed them (and their
-NOTICE entry): the page now loads the console's own `tokens.css` and its own
-`site/assets/landing/landing.css`, both Apache-2.0 project files.
+binary) loads only project files and, from the project's own copy, the two B612
+font files reviewed below; nothing from another host. It loads the console's
+`tokens.css` and `base.css` and its own `site/assets/landing/landing.css`, all
+Apache-2.0 project files. Its drawings are inline SVG made from the synthetic
+history of `aegismesh demo --console --seed small`, and its one console capture
+shows that history. Product names appear as plain text. Sources are listed in
+[`site/CREDITS.md`](../site/CREDITS.md).
 
-Declined for the same page: web fonts (OFL pairings are not an allowed licence
-above), stock photographs (Unsplash and CC licences are not allowed above) and
-third-party logos. The page uses the console's system font stacks, screenshots
-of the console's own development mock with synthetic data, and product names as
-plain text.
+On 2026-11-23 the page vendored four MIT stylesheets from the tasteskill design
+kit; the 2026-11-30 rebuild removed them and their NOTICE entry.
+
+Declined for the same page: OFL web fonts (not an allowed licence above), stock
+photographs (Unsplash and CC licences are not allowed above) and third-party
+logos.
+
+## Typeface review (2026-12-21)
+
+The operator console and the project site ship two font files, B612 Regular and
+B612 Bold: a typeface Airbus commissioned for cockpit displays, chosen by the
+project owner for legibility at small sizes. They are the only third-party files
+in the console UI and are data, not code. The system font stack stays behind them
+for every character the files do not cover, and for all monospace text.
+
+| Item | Record |
+|---|---|
+| Source | <https://github.com/polarsys/b612>, commit `48ac6ba67ecab8123e8e36d6aa05367db0c7b638` |
+| Copyright | Copyright (c) 2012, AIRBUS (airbus-group.com). All rights reserved. |
+| Licence used | Eclipse Distribution License v1.0, whose text is the BSD 3-Clause License: allowed as BSD-3-Clause |
+| Other licences named upstream | Eclipse Public License 2.0 and SIL Open Font License 1.1. Neither is on the allowed list and neither is relied on |
+| Modification | Subset with fontTools to Latin, Latin Extended-A and -B, common punctuation, four arrows and a few maths signs, and packed as WOFF2 |
+| `b612-regular.woff2` | sha256 `a17691875d2216e34b5ed44fae293cfb6b47cbca8a178660aa3fcb8fe66f691f` |
+| `b612-bold.woff2` | sha256 `8f25422dcfc023f78df58c04419c7f088870d2f4428fcf1c1ebc67e5a6a609f9` |
+
+Two facts to know when reviewing this:
+
+- The upstream README says the material is available "under the terms of the
+  Eclipse Public License v2.0 and Eclipse Distribution License v1.0 and the SIL
+  Open Font License v1.1". It is read here as the Eclipse projects' usual offer of
+  a choice between them; the word used is "and". No reserved font name is declared.
+- The metadata inside the font files names only the SIL Open Font License. The
+  Eclipse Distribution License is stated in the repository, not in the files.
+
+B612 is a trademark of The Eclipse Foundation; the name is used only to identify
+the font. The licence text is in `internal/consoleui/third_party/b612/LICENSE` and
+the notice in `NOTICE`. `internal/consoleui/embed_test.go` pins both checksums and
+fails if any other font is embedded.

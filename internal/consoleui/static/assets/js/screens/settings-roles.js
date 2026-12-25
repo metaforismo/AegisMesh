@@ -88,7 +88,6 @@ function holdersText(assigned, { inline = false } = {}) {
 
 export async function rolesPage(v) {
   const { ctx } = v;
-  v.hint = 'Open a role to read its permissions. Custom roles can be changed here; built-in roles are fixed and can be duplicated.';
   const [loaded, catalogue] = await Promise.all([loadRoles(ctx), loadCatalogue(ctx)]);
   if (loaded.error) {
     if (loaded.error instanceof ApiError && loaded.error.status === 403) return notPermittedState(v.roleName, 'roles', 'accounts.read');
@@ -98,6 +97,15 @@ export async function rolesPage(v) {
   const canManage = ctx.can('roles.manage') && !older;
   const risk = rolesRisk(items);
   const create = canManage ? h('a', { class: ['btn', 'btn--primary'], href: href('settings', 'roles', 'new') }, icon('plus', { size: 'sm' }), 'Create role') : null;
+  const custom = risk.custom;
+  v.title = `${plural(items.length, 'role')}, ${custom} custom`;
+  v.lead = [risk.high ? `${plural(risk.high, 'custom role')} can grant access or change the console. ` : '', custom && risk.unused ? `${risk.unused} ${risk.unused === 1 ? 'is' : 'are'} held by nobody.` : ''].filter(Boolean);
+  v.about = [
+    ['Built-in roles', 'Fixed, so that configured operators and single sign-on mappings always mean the same thing. To adjust one, duplicate it.'],
+    ['Custom roles', `For managed accounts.${limits.max_roles ? ` At most ${formatCount(limits.max_roles)}.` : ''}`],
+    ...['high', 'elevated', 'low'].map((k) => [riskMeta(k).label, riskMeta(k).text]),
+    !older && !canManage ? ['Changing roles', `Creating or changing them needs “${permissionLabel('roles.manage', catalogue)}”, which your role does not include.`] : null,
+  ].filter(Boolean);
   const highOf = (r) => (r.permissions || []).filter((p) => catalogue.find((c) => c.id === p)?.risk === 'high').length;
 
   const list = table({
@@ -116,22 +124,9 @@ export async function rolesPage(v) {
     rows: items,
   });
 
-  const summary = panel({
-    title: 'Risk summary',
-    body: h('div', { class: 'roles-risk' },
-      h('dl', { class: ['figures', 'figures--roles'] },
-        h('div', { class: 'figures__item' }, h('dt', null, 'Custom roles'), h('dd', null, formatCount(risk.custom), limits.max_roles ? h('span', { class: 'muted' }, ` of ${formatCount(limits.max_roles)}`) : null)),
-        h('div', { class: 'figures__item' }, h('dt', null, 'With high-risk permissions'), h('dd', null, formatCount(risk.high))),
-        h('div', { class: 'figures__item' }, h('dt', null, 'Held by nobody'), h('dd', null, formatCount(risk.unused)))),
-      h('ul', { class: 'risk-legend' }, ['high', 'elevated', 'low'].map((k) => h('li', null, riskMark(k), h('span', { class: 'muted' }, riskMeta(k).text)))),
-      h('p', { class: 'muted' }, 'Configured operators and single sign-on identities use the built-in roles (set in the config file and the identity provider’s role mapping). Custom roles are for managed accounts.')),
-  });
-
   return h('div', { class: 'stack-lg' },
     older ? olderServerState(OLDER()) : null,
-    !older && !canManage ? h('p', { class: ['page-note'] }, icon('info', { size: 'sm' }), h('span', null, `You can read roles. Creating or changing them needs “${permissionLabel('roles.manage', catalogue)}”.`)) : null,
-    panel({ title: 'Roles', primary: true, flush: true, meta: `${plural(items.length, 'role')}: ${plural(items.filter((r) => r.builtin).length, 'built-in')}, ${plural(risk.custom, 'custom')}`, actions: create, body: list }),
-    summary);
+    panel({ title: 'Roles', flush: true, actions: create, body: list }));
 }
 
 // ---- The matrix -------------------------------------------------------------------
@@ -170,38 +165,50 @@ function matrix(catalogue, { granted, editable, onChange }) {
   return { el: h('div', { class: 'perm-matrix' }, groups), set: (id, on) => { const i = inputs.get(id); if (i) { i.checked = on; i.dispatchEvent(new Event('change')); } } };
 }
 
-// "What this role can and cannot do", redrawn as permissions change; with
-// the pending difference against the saved role.
-function summaryPanel(catalogue) {
-  const body = h('div', { class: 'role-summary' });
-  const el = panel({ title: 'What this role can and cannot do', body: h('div', { 'aria-live': 'polite' }, body) });
-  el.setAttribute('class', `${el.getAttribute('class') || ''} role-summary-panel`.trim());
+// What saving would do, or what the role allows today: redrawn at every
+// choice, because the consequence is the point and the boxes are the means.
+// `holders`: the accounts that hold the role, when they are known.
+function summaryPanel(catalogue, holders = []) {
+  const body = h('div', { class: 'consequence__in' });
+  const el = h('section', { class: ['area', 'consequence'], 'aria-live': 'polite', 'aria-label': 'What this role does' }, body);
+  const low = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+  const line = (sign, p) => h('li', { class: `consequence__${sign === '+' ? 'gain' : 'lose'}` },
+    h('span', { class: 'consequence__sign', 'aria-hidden': 'true' }, sign), h('span', null, low(p.label),
+      p.risk === 'high' ? h('span', { class: 'consequence__why' }, riskMark('high'), ' ', HIGH_RISK_WHY[p.id] || '') : null));
+  const who = (n) => {
+    const names = holders.slice(0, 3).map((a) => String(a.name || a.id));
+    if (!n) return 'Whoever is given this role';
+    return names.length ? `${names.join(', ')}${n > names.length ? ` and ${n - names.length} more` : ''}` : plural(n, 'account');
+  };
   return {
     el,
-    paint(perms, { saved = null, affected = 0 } = {}) {
+    paint(perms, { saved, affected }) {
       const s = roleSummary(perms, catalogue);
       const diff = saved ? permissionDiff(saved, perms, catalogue) : null;
-      const changed = diff && (diff.added.length || diff.removed.length);
+      const changed = Boolean(diff && (diff.added.length || diff.removed.length));
+      const get = (id) => catalogue.find((p) => p.id === id) || { id, label: id, risk: 'unknown' };
       mount(body,
-        h('p', { class: 'role-summary__count' }, permCountLine(perms, catalogue)),
-        changed ? h('div', { class: 'role-diff' },
-          h('p', { class: 'role-diff__title' }, 'Not saved yet'),
-          h('p', null, diffSentence(diff, affected)),
-          diffList(diff, catalogue)) : null,
-        s.high.length ? h('p', { class: 'role-summary__high' }, riskMark('high'), h('span', null, `It can ${s.high.length === 1 ? 'grant access or change behaviour in one way' : `grant access or change behaviour in ${s.high.length} ways`}: ${s.high.map((p) => p.label.charAt(0).toLowerCase() + p.label.slice(1)).join('; ')}.`)) : null,
-        h('div', { class: 'role-lists' },
-          h('div', null, h('p', { class: 'caps' }, 'Can'), s.can.length
-            ? h('ul', { class: ['role-list', 'role-list--can'] }, s.can.map((p) => h('li', null, icon('check', { size: 'sm' }), h('span', null, p.label))))
-            : h('p', { class: 'muted' }, 'Nothing yet. Choose permissions on the left.')),
-          s.cannot.length ? h('div', null, h('p', { class: 'caps' }, 'Cannot'), h('ul', { class: ['role-list', 'role-list--cannot'] }, s.cannot.map((p) => h('li', null, icon('close', { size: 'sm' }), h('span', null, p.label))))) : null));
+        changed ? h('div', { class: 'consequence__diff' },
+          h('h2', null, 'If you save this'),
+          h('p', { class: 'note' }, `Not saved yet. ${diffSentence(diff, affected)}`),
+          h('p', { class: 'consequence__who' }, h('strong', null, who(affected))),
+          diff.added.length ? [h('p', { class: 'consequence__lead' }, 'will be able to'), h('ul', null, diff.added.map((id) => line('+', get(id))))] : null,
+          diff.removed.length ? [h('p', { class: 'consequence__lead' }, 'will no longer be able to'), h('ul', null, diff.removed.map((id) => line('−', get(id))))] : null) : null,
+        h('div', { class: 'consequence__now' },
+          h('h2', null, changed ? 'Then this role can' : 'This role can'),
+          h('p', { class: 'note' }, `${permCountLine(perms, catalogue)}.`),
+          s.high.length && !changed ? h('ul', null, s.high.map((p) => line('+', p))) : null,
+          h('ul', { class: ['role-list', 'role-list--can'] }, (changed ? s.can : s.can.filter((p) => p.risk !== 'high')).map((p) => h('li', null, icon('check', { size: 'sm' }), h('span', null, p.label)))),
+          s.can.length ? null : h('p', { class: 'muted' }, 'Nothing yet. Choose permissions.'),
+          s.cannot.length ? h('details', { class: 'fold' }, h('summary', null, `And cannot (${s.cannot.length})`), h('ul', { class: ['role-list', 'role-list--cannot'] }, s.cannot.map((p) => h('li', null, icon('close', { size: 'sm' }), h('span', null, p.label))))) : null));
     },
   };
 }
 
 function diffList(diff, catalogue) {
   return h('ul', { class: 'role-diff__list' },
-    diff.added.map((id) => h('li', { class: 'role-diff__add' }, h('span', { class: 'role-diff__sign', 'aria-hidden': 'true' }, '+'), h('span', { class: 'visually-hidden' }, 'Adds '), permissionLabel(id, catalogue))),
-    diff.removed.map((id) => h('li', { class: 'role-diff__remove' }, h('span', { class: 'role-diff__sign', 'aria-hidden': 'true' }, '−'), h('span', { class: 'visually-hidden' }, 'Removes '), permissionLabel(id, catalogue))));
+    diff.added.map((id) => h('li', { class: 'role-diff__add' }, h('span', { class: 'consequence__sign', 'aria-hidden': 'true' }, '+'), h('span', { class: 'visually-hidden' }, 'Adds '), permissionLabel(id, catalogue))),
+    diff.removed.map((id) => h('li', { class: 'role-diff__remove' }, h('span', { class: 'consequence__sign', 'aria-hidden': 'true' }, '−'), h('span', { class: 'visually-hidden' }, 'Removes '), permissionLabel(id, catalogue))));
 }
 
 // Accounts holding a role, with links.
@@ -263,19 +270,28 @@ export async function roleEditor(v) {
   const editable = canManage && (creating || !role.builtin);
   const sourceName = source ? roleDisplayName(source) : '';
   v.detailName = creating ? (source ? `Copy of ${sourceName}` : 'New role') : roleDisplayName(role);
-  v.subtitle = creating ? 'A custom role for managed accounts' : role.builtin ? 'Built-in role: fixed, read-only' : 'Custom role';
-  v.hint = editable
-    ? 'Choose what the role allows. The summary on the right follows your choices; saving shows the difference first.'
-    : role?.builtin ? 'Built-in roles are fixed. Duplicate one to start a custom role from its permissions.' : `Read-only for you: changing roles needs “${permissionLabel('roles.manage', catalogue)}”.`;
+  v.lead = creating ? (source ? `Starts from ${sourceName}, which does not change.` : 'For managed accounts.')
+    : role.builtin ? 'Built-in role, fixed. Duplicate it to start a custom one from the same permissions.'
+      : editable ? (role.description ? String(role.description) : 'Custom role.') : `Read-only for you: changing roles needs “${permissionLabel('roles.manage', catalogue)}”.`;
+  v.about = [
+    ['When a change applies', 'On the next request of every account that holds the role.'],
+    ['High risk', 'These permissions can grant access or change how the console behaves for everyone. Each says why.'],
+    ['Built-in roles', 'Fixed, so that configured operators and single sign-on mappings always mean the same thing.'],
+  ];
 
   const saved = role ? [...(role.permissions || [])] : [];
   const granted = new Set(source ? source.permissions || [] : ['evidence.read']);
   const affected = role ? (assignedTotal(role.assigned) || accounts.filter((a) => a.role === role.id).length) : 0;
   const others = loaded.items.filter((r) => r.id !== id).map((r) => r.name);
-  const summary = summaryPanel(catalogue);
+  const summary = summaryPanel(catalogue, role ? accounts.filter((a) => a.role === role.id) : []);
   const coupledBox = h('div', { class: 'perm-coupled', 'aria-live': 'polite' });
+  const barLine = h('p', { class: 'savebar__say', role: 'status' });
   const repaint = () => {
     summary.paint([...granted], { saved: role ? saved : null, affected });
+    if (role) {
+      const d = permissionDiff(saved, [...granted], catalogue);
+      barLine.textContent = d.added.length || d.removed.length ? diffSentence(d, affected) : 'Nothing changed yet.';
+    } else barLine.textContent = `${permCountLine([...granted], catalogue)}.`;
     const msg = validateRolePermissions([...granted]);
     const coupled = msg && granted.size;
     mount(coupledBox, coupled ? h('div', { class: ['banner', 'banner--warn'] },
@@ -291,14 +307,8 @@ export async function roleEditor(v) {
     repaint();
     const dup = canManage && role.builtin ? h('a', { class: ['btn', 'btn--primary'], href: href('settings', 'roles', 'new', { from: role.id }) }, icon('copy', { size: 'sm' }), 'Duplicate as custom role') : null;
     return h('div', { class: 'stack-lg' },
-      role.builtin ? banner('info', 'Built-in role', 'Built-in roles are fixed so that configured operators and single sign-on mappings always mean the same thing. To adjust one, duplicate it as a custom role and change the copy.') : null,
-      h('div', { class: ['grid', 'role-layout'] },
-        panel({
-          title: 'Permissions', primary: true, meta: permCountLine(role.permissions, catalogue), actions: dup,
-          body: h('div', { class: 'stack' },
-            role.description ? h('p', { class: 'role-description' }, String(role.description)) : null,
-            mat.el),
-        }),
+      h('div', { class: 'role-layout' },
+        panel({ title: 'Permissions', actions: dup, body: mat.el }),
         summary.el),
       holdersPanel(role, accounts),
       role.builtin ? null : panel({ title: 'Record', body: kv([['Role id', h('code', null, role.id)], ['Created', role.created_at ? h('span', null, timeEl(role.created_at), role.created_by ? ` by ${role.created_by}` : '') : '—'], ['Updated', role.updated_at ? timeEl(role.updated_at, { relative: true }) : '—']]) }));
@@ -309,7 +319,7 @@ export async function roleEditor(v) {
   const nameInput = h('input', { class: 'input', type: 'text', maxlength: ROLE_NAME_MAX, autocomplete: 'off', spellcheck: 'false', prop: { value: creating ? (source ? `${sourceName} (custom)`.slice(0, ROLE_NAME_MAX) : '') : String(role.name || '') } });
   const name = formField({ label: 'Name', control: nameInput, hint: `Shown in the account role picker. 1 to ${ROLE_NAME_MAX} characters, unique.` });
   const descInput = h('textarea', { class: 'textarea', rows: 2, maxlength: ROLE_DESCRIPTION_MAX, prop: { value: creating ? (source?.description && !source.builtin ? String(source.description) : '') : String(role.description || '') } });
-  const desc = formField({ label: 'Description', control: descInput, optional: true, hint: 'Who the role is for and why it exists, for the next person who reviews access.' });
+  const desc = formField({ label: 'Description', control: descInput, optional: true, hint: 'Who it is for, for the next person who reviews access.' });
   const permField = {
     setError: (m) => { /* the coupled banner and the summary carry it */ if (m) mat.el.setAttribute('aria-invalid', 'true'); else mat.el.removeAttribute('aria-invalid'); },
     focus: () => mat.el.querySelector('input')?.focus(),
@@ -320,8 +330,8 @@ export async function roleEditor(v) {
   const form = h('form', { class: ['form', 'role-form'], novalidate: true },
     errors.el,
     h('div', { class: 'form__row' }, name.el, desc.el),
-    h('div', { class: 'stack' }, h('p', { class: 'field__label' }, 'Permissions'), h('p', { class: ['field__hint'] }, 'Grouped as the server’s catalogue groups them. High-risk permissions can grant access or change how the console behaves; each says why.'), coupledBox, mat.el),
-    h('div', { class: 'form__actions' }, submit, cancel, h('span', { class: 'top-spacer' }), del));
+    h('div', { class: 'stack' }, mat.el),
+    h('div', { class: 'savebar' }, coupledBox, h('div', { class: 'savebar__row' }, barLine, cancel, submit)));
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -392,11 +402,11 @@ export async function roleEditor(v) {
 
   repaint();
   return h('div', { class: 'stack-lg' },
-    creating && source ? banner('info', `Starting from ${sourceName}`, `The permissions of ${sourceName} are selected. Name the new role and adjust what it allows; ${sourceName} itself does not change.`) : null,
-    h('div', { class: ['grid', 'role-layout'] },
-      panel({ title: creating ? 'New custom role' : 'Edit role', primary: true, body: form }),
+    h('div', { class: 'role-layout' },
+      panel({ title: creating ? 'New custom role' : 'What it allows', body: form }),
       summary.el),
-    role ? holdersPanel(role, accounts) : null);
+    role ? holdersPanel(role, accounts) : null,
+    del ? h('p', { class: 'role-delete' }, del) : null);
 }
 
 export { CATALOGUE };
