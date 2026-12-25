@@ -23,11 +23,13 @@ type Input struct {
 	Tenant string
 	// Organization is the optional console.organization_name setting; it is
 	// rendered as inert quoted text in the scope section when non-empty.
-	Organization           string
-	Scope                  string
-	Bounds                 evidenceindex.Snapshot
-	Events                 []evidenceindex.Summary
-	Investigation          *investigations.Investigation
+	Organization  string
+	Scope         string
+	Bounds        evidenceindex.Snapshot
+	Events        []evidenceindex.Summary
+	Investigation *investigations.Investigation
+	// Evidence is the availability of the investigation's attached events.
+	Evidence               investigations.Evidence
 	Recommendations        recommend.Report
 	RecommendationMissing  int
 	RecommendationExcluded int
@@ -66,7 +68,22 @@ func Render(input Input) ([]byte, error) {
 	if input.Investigation != nil {
 		out.WriteString(MarkdownText("Title: " + input.Investigation.Title))
 		out.WriteString(MarkdownText("Status: " + input.Investigation.Status + "; priority: " + input.Investigation.Priority))
-		fmt.Fprintf(&out, "Attached references: %d; resolved in sampled index: %d; unavailable: %d.\n\n", len(input.Investigation.EventIDs), len(input.Events), len(input.Investigation.EventIDs)-len(input.Events))
+		counts := input.Evidence.Counts
+		fmt.Fprintf(&out, "Attached events: %d; kept with the investigation and matching their recorded hash: %d; only in the console index, which does not last: %d; gone: %d; altered: %d.\n\n",
+			len(input.Investigation.EventIDs), counts.Kept, counts.Indexed, counts.Gone, counts.Altered)
+		if input.Evidence.Unavailable() > 0 {
+			out.WriteString("Attached events this report cannot show:\n")
+			for _, item := range input.Evidence.Items {
+				if item.State != investigations.StateGone && (item.State != investigations.StateAltered || item.Indexed) {
+					continue
+				}
+				line := item.EventID + " | " + item.State + " | " + item.Reason
+				if item.PayloadSHA256 != "" {
+					line += " | SHA-256 observation payload when attached: " + item.PayloadSHA256
+				}
+				out.WriteString(MarkdownText(line))
+			}
+		}
 	}
 	fmt.Fprintf(&out, "Selected events: %d. Index events: %d; scan limit: %d; scanned: %d; scan truncated: %t.\n", len(input.Events), input.Bounds.Index.Events, input.Bounds.Limit, input.Bounds.Scanned, input.Bounds.Truncated)
 	out.WriteString(MarkdownText("Index history: " + input.Bounds.Index.History + "; oldest retained: " + input.Bounds.Index.Oldest))
@@ -132,8 +149,8 @@ func Render(input Input) ([]byte, error) {
 			out.WriteString(MarkdownText("Evidence: " + ref.EventID + " | SHA-256 observation payload: " + ref.PayloadSHA256))
 		}
 	}
-	fmt.Fprintf(&out, "Recommendation inputs unavailable after snapshot: %d; excluded (forwarded or above 4096-event cap): %d. At most 20 proposals.\n\n", input.RecommendationMissing, input.RecommendationExcluded)
-	out.WriteString("## Limits\n\nThe disposable index is bounded by count and bytes; only its newest 8192 events are scanned. Eviction, encryption, restart or forwarding can hide history. Session boundaries and IDs depend on the first retained event. Timeline and phase detail are capped at 200 events. Evidence is redacted before storage; this report contains projections, not raw credentials or prompts. Payload hashes establish consistency, not provenance or chain of custody. Source keys are observations, not actor identities; NAT, proxies, scanners and legitimate clients can share these behaviours. Recommendations use verified local evidence only; no cross-node recommendation generation.\n")
+	fmt.Fprintf(&out, "Recommendation inputs unavailable after snapshot: %d; excluded (forwarded, larger than 64 KiB or above 4096-event cap): %d. At most 20 proposals.\n\n", input.RecommendationMissing, input.RecommendationExcluded)
+	out.WriteString("## Limits\n\nThe disposable index is bounded by count and bytes; only its newest 8192 events are scanned, except that an investigation report covers every attached event that is kept with it or still indexed. Eviction, encryption, restart or forwarding can hide history. Session boundaries and IDs depend on the first retained event. Timeline and phase detail are capped at 200 events. Evidence is redacted before storage; this report contains projections, not raw credentials or prompts. Payload hashes establish consistency, not provenance or chain of custody. Source keys are observations, not actor identities; NAT, proxies, scanners and legitimate clients can share these behaviours. Recommendations use verified local evidence only; no cross-node recommendation generation.\n")
 	if out.Len() > indicatorexport.MaxBytes {
 		return nil, indicatorexport.ErrLimit
 	}

@@ -593,7 +593,8 @@ not ship an OTLP exporter. No export command sends data to a collector.
 `--format md` (`json` is the other format). It reads at most 8192 verified
 local events and fails closed above that input budget. It compares adjacent
 half-open windows at one captured UTC clock time. Open investigations are read
-without writes from the directory containing `investigations.json`, default
+without writes from the directory containing `investigations.json` (closed and
+archived ones are not counted; a store of an earlier format is read, not migrated), default
 `DATA/console/tenants/default`; use `--investigations-dir` for non-default
 configuration/tenants. An unavailable directory produces null and an explicit
 limit; corrupt, nonprivate or interrupted state fails closed. It does not infer

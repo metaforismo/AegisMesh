@@ -13,9 +13,10 @@ import (
 )
 
 // Version identifies the catalogue; it changes only when ids are added or split.
-const Version = 1
+const Version = 2
 
-// Risk levels. High means the permission can grant access or change behaviour.
+// Risk levels. High means the permission can grant access, change behaviour or
+// destroy evidence.
 const (
 	RiskLow      = "low"
 	RiskElevated = "elevated"
@@ -30,18 +31,21 @@ const (
 	ReportsDownload     = "reports.download"
 	InvestigationsRead  = "investigations.read"
 	InvestigationsWrite = "investigations.write"
-	AuditRead           = "audit.read"
-	AuditExport         = "audit.export"
-	FleetRead           = "fleet.read"
-	FleetManage         = "fleet.manage"
-	AccountsRead        = "accounts.read"
-	AccountsManage      = "accounts.manage"
-	RolesManage         = "roles.manage"
-	SessionsManage      = "sessions.manage"
-	SettingsRead        = "settings.read"
-	SettingsManage      = "settings.manage"
-	SystemRead          = "system.read"
-	KeysSelf            = "keys.self"
+	// InvestigationsDelete is separate from write because deletion destroys
+	// evidence copies that may exist nowhere else (ADR-0029).
+	InvestigationsDelete = "investigations.delete"
+	AuditRead            = "audit.read"
+	AuditExport          = "audit.export"
+	FleetRead            = "fleet.read"
+	FleetManage          = "fleet.manage"
+	AccountsRead         = "accounts.read"
+	AccountsManage       = "accounts.manage"
+	RolesManage          = "roles.manage"
+	SessionsManage       = "sessions.manage"
+	SettingsRead         = "settings.read"
+	SettingsManage       = "settings.manage"
+	SystemRead           = "system.read"
+	KeysSelf             = "keys.self"
 )
 
 // Built-in role ids. They double as the role names config operators and OIDC
@@ -66,7 +70,8 @@ var catalogue = []Info{
 	{EvidenceExport, "Evidence", "Download event and indicator exports", RiskElevated},
 	{ReportsDownload, "Evidence", "Download session and investigation reports", RiskElevated},
 	{InvestigationsRead, "Investigations", "Read investigations and their notes", RiskLow},
-	{InvestigationsWrite, "Investigations", "Create and edit investigations, notes and attached evidence", RiskElevated},
+	{InvestigationsWrite, "Investigations", "Create, edit and archive investigations, notes and attached evidence", RiskElevated},
+	{InvestigationsDelete, "Investigations", "Permanently delete archived investigations and the evidence kept with them", RiskHigh},
 	{AuditRead, "Audit", "Read and verify the audit trail", RiskElevated},
 	{AuditExport, "Audit", "Download the audit trail", RiskElevated},
 	{FleetRead, "Fleet", "Read fleet status and enrolled nodes", RiskLow},
@@ -98,7 +103,7 @@ func Valid(id string) bool {
 	return false
 }
 
-// HighRisk reports whether id can grant access or change behaviour.
+// HighRisk reports whether id can grant access, change behaviour or destroy evidence.
 func HighRisk(id string) bool {
 	for _, info := range catalogue {
 		if info.ID == id {
@@ -147,13 +152,17 @@ func Administers(ids []string) bool {
 // rules: roles.manage and settings.manage require accounts.manage, so a role
 // that can change behaviour can also see who holds which access; and
 // accounts.manage and sessions.manage require accounts.read, so a role never
-// changes principals it cannot list.
+// changes principals it cannot list; and investigations.delete requires
+// investigations.read, so a role never deletes cases it cannot see.
 func Coherent(ids []string) bool {
 	has := func(id string) bool { return slices.Contains(ids, id) }
 	if (has(RolesManage) || has(SettingsManage)) && !has(AccountsManage) {
 		return false
 	}
 	if (has(AccountsManage) || has(SessionsManage)) && !has(AccountsRead) {
+		return false
+	}
+	if has(InvestigationsDelete) && !has(InvestigationsRead) {
 		return false
 	}
 	return !has(SettingsManage) || has(SettingsRead)

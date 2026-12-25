@@ -100,9 +100,12 @@ func (s *Server) routeTable() []routeSpec {
 		{pattern: "GET /api/v1/investigations/assignees", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).assignees},
 		{pattern: "GET /api/v1/investigations/{id}", perm: permission.InvestigationsRead, group: "investigations", handle: (*Server).getCase},
 		{pattern: "PATCH /api/v1/investigations/{id}", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).patchCase},
+		{pattern: "DELETE /api/v1/investigations/{id}", perm: permission.InvestigationsDelete, group: "investigations", handle: (*Server).deleteCase},
+		{pattern: "POST /api/v1/investigations/{id}/archive", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).archiveCase},
+		{pattern: "POST /api/v1/investigations/{id}/restore", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).archiveCase},
 		{pattern: "POST /api/v1/investigations/{id}/notes", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).noteCase},
 		{pattern: "PUT /api/v1/investigations/{id}/events/{event_id}", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).attachCase},
-		{pattern: "DELETE /api/v1/investigations/{id}/events/{event_id}", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).attachCase},
+		{pattern: "DELETE /api/v1/investigations/{id}/events/{event_id}", perm: permission.InvestigationsWrite, group: "investigations", handle: (*Server).detachCase},
 		{pattern: "GET /api/v1/audit", perm: permission.AuditRead, group: "audit", handle: (*Server).readAudit},
 		{pattern: "GET /api/v1/audit/verify", perm: permission.AuditRead, group: "audit", handle: (*Server).verifyAudit},
 	}...)

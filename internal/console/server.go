@@ -75,6 +75,18 @@ type Options struct {
 	UI fs.FS
 	// Now supplies a trusted clock for session expiry and login throttling; nil uses time.Now.
 	Now func() time.Time
+	// EvidenceEncrypted reports that evidence is encrypted at rest. The console
+	// then never stores copies of attached events, which would be plaintext.
+	EvidenceEncrypted bool
+	// EvidenceScan visits the stored local evidence once at start-up, only when
+	// an investigation refers to events that have no copy and are not indexed.
+	EvidenceScan investigations.Scan
+	// EvidenceStored confirms that a local event is still in the stored segments,
+	// looking near its own time; false means it could not be confirmed.
+	EvidenceStored investigations.Stored
+	// EvidenceRoom reports whether n more bytes fit above the free-disk
+	// watermark of the file system holding StateDir; nil means always.
+	EvidenceRoom func(n int64) bool
 	// Sources reports where configuration values came from (config.Config.Sources);
 	// nil reports explicitly supplied values as "config".
 	Sources map[string]string
@@ -302,24 +314,44 @@ func New(opts Options) (_ *Server, err error) {
 	return server, nil
 }
 
-func (s *Server) openState(dir string) error {
+// keepPolicy decides whether investigations may hold copies of attached events.
+func (s *Server) keepPolicy(opts Options) investigations.KeepPolicy {
+	policy := investigations.KeepPolicy{MaxBytes: s.cfg.CaseEvidenceMaxBytes, Room: opts.EvidenceRoom}
+	switch {
+	case opts.EvidenceEncrypted:
+		policy.Refusal = investigations.ReasonEncryption
+	case s.cfg.CaseEvidenceMaxBytes < 0:
+		policy.Refusal = investigations.ReasonDisabled
+	}
+	return policy
+}
+
+func (s *Server) openState(dir string, opts Options) error {
 	auditLog, err := audit.New(dir)
 	if err != nil {
 		return fmt.Errorf("console audit: %w", err)
 	}
 
 	s.audit = auditLog
-	var cases *investigations.Store
-	if len(s.cfg.Tenants) > 1 {
-		cases, err = investigations.NewScoped(dir, s.index)
-	} else {
-		cases, err = investigations.New(dir)
+	// Only the local tenant has stored local evidence to search.
+	var scan investigations.Scan
+	var stored investigations.Stored
+	if s.tenantID == tenant.Local(s.cfg.LocalTenant) {
+		scan, stored = opts.EvidenceScan, opts.EvidenceStored
 	}
+	s.cases, err = investigations.Open(dir, investigations.Options{
+		Index: s.index, RequireIndexed: len(s.cfg.Tenants) > 1, Keep: s.keepPolicy(opts), Stored: stored,
+	})
 	if err != nil {
 		return fmt.Errorf("console investigations: %w", err)
 	}
-
-	s.cases = cases
+	for _, notice := range s.cases.Notices() {
+		s.log.Warn("console investigations: "+notice, "tenant", s.tenantID)
+	}
+	if err := s.cases.Adopt(scan); err != nil {
+		// Existing copies and references are intact; the next start tries again.
+		s.log.Warn("console investigations: not every attached event could be copied", "tenant", s.tenantID, "err", err)
+	}
 	inbox, err := notifications.Open(dir)
 	if err != nil {
 		return fmt.Errorf("console notifications: %w", err)

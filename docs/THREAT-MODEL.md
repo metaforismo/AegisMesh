@@ -297,7 +297,7 @@ live-only in the console; evictions affect the disposable index, never storage.
 Host resource contention from bounded queries and snapshot allocation remains
 possible; no hard total-process RSS or CPU isolation claim is made.
 
-Investigations use a fixed state filename and server-generated IDs. Atomic
+Investigations use server-generated IDs and filenames derived from a digest of them. Atomic
 write/fsync/rename protects each snapshot, and audit records are fsynced with a
 SHA-256 chain preserved across rotation. Neither request IDs nor evidence select
 a path. State must be private; symlinks/special files are rejected, and rooted
@@ -657,3 +657,19 @@ Detection rules added here (PRB-001, TRV-001, DRP-001) are observe-only and
 read request text only; they never fetch the URLs they match. The persistent
 SSH host key is a plaintext 0600 file at a fixed name under the data dir; it
 is never selected from configuration or peer input.
+
+## Evidence kept with investigations (ADR-0029)
+
+A case now holds verified copies of its events. That protects evidence from
+index eviction and retention, and makes some console actions able to destroy it.
+
+| Threat | Mitigation | Residual |
+|---|---|---|
+| Evidence of an open case disappears through retention or eviction | A copy is stored when the event is attached; missing copies are recovered from stored segments at start-up | Events over a bound, or attached while the disk is low, have no copy; the case says so for each event |
+| A user who may edit but not delete destroys evidence by detaching it | Detaching the last durable copy needs `investigations.delete`. Only a copy read back from a stored segment or another case counts, never the in-memory index; decided under the store's write lock, "cannot tell" counts as the last copy, refusals are audited | Retention can delete the confirming segment right after the detach: the operator's own policy, with the drop on record |
+| Evidence destroyed without a trace | Deleting a case and dropping a copy append their audit record first and stop if they cannot; limits, archiving, policy changes and migration never drop a copy | A same-UID local writer can delete the files; the case then reports `copy_missing` |
+| Copy altered on disk | The case records a SHA-256 of the whole envelope; a mismatch is reported and the content is not parsed, shown, exported or counted as another copy | A local writer who changes the copy and the case record together is not detected (consistency, not custody) |
+| Copies undo encryption at rest | With encryption enabled nothing is copied, not even the payload hash or severity | Copies made before encryption was enabled stay in plaintext, like older segments |
+| Copies fill the disk | 8 MiB per case, 256 MiB per tenant store by default, and none that would cross `storage.min_free_bytes` | Copies are not counted by `storage.retention.max_bytes` |
+| Copies keep data past a deletion duty | `console.case_evidence_max_bytes: -1`, or delete the case | Copies outlive `max_age_days` by design; files are unlinked, not overwritten |
+| Cross-tenant or cross-permission reads | Copies live in the tenant's store and are served by the event route with `evidence.read` and an `event.read` record | Case details show event summaries to holders of `investigations.read`, as before |

@@ -1,10 +1,10 @@
-// Package investigations persists bounded operator annotations separately from evidence.
+// Package investigations persists bounded operator annotations separately from
+// evidence, and keeps verified copies of the events a case was built from so
+// they outlive index eviction and retention (ADR-0029).
 // Untrusted annotation text is stored as data and never selects files or changes runtime behavior.
 package investigations
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,12 +17,22 @@ import (
 	"unicode/utf8"
 
 	"github.com/metaforismo/aegismesh/internal/console/auth"
-	"github.com/metaforismo/aegismesh/internal/console/stateio"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 )
 
-// MaxInvestigations bounds the number of persisted investigations.
+// MaxInvestigations bounds the number of investigations that are not archived.
 const MaxInvestigations = 1000
+
+// MaxArchived bounds archived investigations; deleting one makes room.
+const MaxArchived = 2000
+
+// MaxRecordBytes bounds one encoded case record, without its evidence copies.
+const MaxRecordBytes = 4 << 20
+
+// MaxTotalRecordBytes bounds all encoded case records of one store. It is twice
+// the size of the largest snapshot earlier versions could write, so migration
+// always fits.
+const MaxTotalRecordBytes = 64 << 20
 
 // MaxNotes bounds notes per investigation.
 const MaxNotes = 100
@@ -34,12 +44,6 @@ const MaxActivity = 200
 // MaxEvents bounds evidence references per investigation.
 const MaxEvents = 200
 
-// Schema versions the persisted snapshot. The unversioned legacy format (a
-// bare id → investigation map) is read and migrated in memory with empty
-// activity, no origin and no assignee; it is rewritten as Schema on the next
-// change.
-const Schema = "aegismesh.investigations/v2"
-
 // Activity kinds.
 const (
 	ActivityCreated  = "created"
@@ -50,6 +54,8 @@ const (
 	ActivityNote     = "note"
 	ActivityAttach   = "attach"
 	ActivityDetach   = "detach"
+	ActivityArchive  = "archive"
+	ActivityRestore  = "restore"
 )
 
 // Origin kinds.
@@ -72,6 +78,21 @@ var ErrNotFound = errors.New("investigation not found")
 
 // ErrLimit marks an exhausted count or encoded-state quota.
 var ErrLimit = errors.New("investigation quota reached")
+
+// ErrActiveLimit and ErrArchivedLimit say which count is exhausted; both are ErrLimit.
+var (
+	ErrActiveLimit   = fmt.Errorf("%w: %d active investigations maximum", ErrLimit, MaxInvestigations)
+	ErrArchivedLimit = fmt.Errorf("%w: %d archived investigations maximum", ErrLimit, MaxArchived)
+)
+
+// ErrArchived refuses changes to an archived investigation.
+var ErrArchived = errors.New("investigation is archived")
+
+// ErrLastCopy refuses to drop the only durable copy of an event that could be confirmed.
+var ErrLastCopy = errors.New("last copy of an event")
+
+// ErrNotArchived refuses deleting an investigation that was not archived first.
+var ErrNotArchived = errors.New("investigation is not archived")
 
 // Note is an operator annotation stored separately from sensor evidence.
 type Note struct {
@@ -142,7 +163,14 @@ type Investigation struct {
 	Activity []Activity `json:"activity,omitempty"`
 	// ActivityTruncated reports that older activity entries were dropped.
 	ActivityTruncated bool `json:"activity_truncated,omitempty"`
+	// ArchivedAt is the UTC archive time, or null for an active investigation.
+	ArchivedAt *string `json:"archived_at"`
+	// ArchivedBy is the display name of the principal who archived it, or null.
+	ArchivedBy *string `json:"archived_by"`
 }
+
+// Archived reports whether the investigation is archived and therefore read-only.
+func (i Investigation) Archived() bool { return i.ArchivedAt != nil }
 
 // Create carries validated fields for a new investigation.
 type Create struct {
@@ -176,112 +204,45 @@ type Seed struct {
 	AttachDetail string
 }
 
-// Store owns bounded investigation snapshots persisted by atomic replacement.
+// Store owns bounded investigations, one file per case, replaced atomically.
+//
+// Published records are immutable: a change builds a new record, persists it
+// and swaps the pointer, so readers never wait for a file sync.
 type Store struct {
-	index *evidenceindex.Index
-	mu    sync.Mutex
+	index          *evidenceindex.Index
+	requireIndexed bool
+	keep           KeepPolicy
+	stored         Stored
+
+	// write serializes changes and every file write.
+	write sync.Mutex
 	root  *os.Root
-	items map[string]Investigation
+	dir   *os.Root // the case files
+	// notices is written during Open only.
+	notices []string
+
+	// mu guards the maps and totals below; it is never held during I/O.
+	mu          sync.RWMutex
+	items       map[string]*record
+	recordBytes int64
+	keptBytes   int64
 }
 
-// NewScoped confines newly attached references to the tenant's index.
-func NewScoped(dir string, index *evidenceindex.Index) (*Store, error) {
-	store, err := New(dir)
-	if err == nil {
-		store.index = index
-	}
-	return store, err
+// record is one published case: its annotations, what is known about each
+// attached event, and its encoded size.
+type record struct {
+	item Investigation
+	refs []Ref
+	size int64
 }
 
-// New opens private state and fails closed on corrupt snapshots or interrupted writes.
-func New(dir string) (*Store, error) {
-	root, err := stateio.Open(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	if _, err := root.Lstat("investigations.json.tmp"); err == nil || !errors.Is(err, os.ErrNotExist) {
-		root.Close()
-		return nil, errors.New("console investigations: inspect stale temporary state before startup")
-	}
-
-	store := &Store{
-		root:  root,
-		items: map[string]Investigation{},
-	}
-
-	body, err := stateio.Read(root, "investigations.json", stateio.MaxStateBytes)
-	if errors.Is(err, os.ErrNotExist) {
-		return store, nil
-	}
-
-	if err != nil {
-		root.Close()
-		return nil, fmt.Errorf("inspect investigations.json before restart: %w", err)
-	}
-
-	items, err := decode(body)
-	if err != nil {
-		root.Close()
-		return nil, fmt.Errorf(
-			"%w: investigations.json corrupt, invalid or over quota; inspect state and restore a verified backup", ErrInvalid,
-		)
-	}
-	store.items = items
-	return store, nil
-}
-
-type snapshot struct {
-	Schema string                   `json:"schema"`
-	Items  map[string]Investigation `json:"items"`
-}
-
-// decode reads the versioned snapshot strictly, or the legacy bare map, and
-// migrates legacy records to an empty activity log without origin or assignee.
-func decode(body []byte) (map[string]Investigation, error) {
-	var probe map[string]json.RawMessage
-	if err := json.Unmarshal(body, &probe); err != nil || probe == nil {
-		return nil, ErrInvalid
-	}
-	var items map[string]Investigation
-	if _, versioned := probe["schema"]; versioned {
-		var data snapshot
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&data); err != nil || decoder.More() || data.Schema != Schema || data.Items == nil {
-			return nil, ErrInvalid
-		}
-		items = data.Items
-	} else {
-		if err := json.Unmarshal(body, &items); err != nil || items == nil {
-			return nil, ErrInvalid
-		}
-		for id, item := range items {
-			item.Activity, item.ActivityTruncated = []Activity{}, false
-			item.Origin, item.Assignee, item.AssigneeName = nil, nil, nil
-			items[id] = item
+func (r *record) ref(eventID string) (Ref, bool) {
+	for _, ref := range r.refs {
+		if ref.EventID == eventID {
+			return ref, true
 		}
 	}
-	if len(items) > MaxInvestigations {
-		return nil, ErrInvalid
-	}
-	for id, item := range items {
-		if item.Activity == nil {
-			item.Activity = []Activity{}
-		}
-		if item.Notes == nil {
-			item.Notes = []Note{}
-		}
-		if item.EventIDs == nil {
-			item.EventIDs = []string{}
-		}
-		item.Events = nil
-		items[id] = item
-		if id != item.ID || validate(item) != nil {
-			return nil, ErrInvalid
-		}
-	}
-	return items, nil
+	return Ref{}, false
 }
 
 func validText(text string, min, max int) bool {
@@ -313,7 +274,7 @@ func validActivity(entry Activity) bool {
 	}
 	switch entry.Kind {
 	case ActivityCreated, ActivityStatus, ActivityPriority, ActivityTitle, ActivityAssignee, ActivityNote,
-		ActivityAttach, ActivityDetach:
+		ActivityAttach, ActivityDetach, ActivityArchive, ActivityRestore:
 		return true
 	}
 	return false
@@ -338,6 +299,18 @@ func validate(investigation Investigation) error {
 		investigation.Assignee != nil && (!principalIDPattern.MatchString(*investigation.Assignee) ||
 			!printable(*investigation.AssigneeName, 80)) {
 		return ErrInvalid
+	}
+
+	if (investigation.ArchivedAt == nil) != (investigation.ArchivedBy == nil) {
+		return ErrInvalid
+	}
+	if investigation.ArchivedAt != nil {
+		if _, err := time.Parse(time.RFC3339Nano, *investigation.ArchivedAt); err != nil {
+			return ErrInvalid
+		}
+		if *investigation.ArchivedBy != "" && !printable(*investigation.ArchivedBy, 80) {
+			return ErrInvalid
+		}
 	}
 
 	for _, entry := range investigation.Activity {
@@ -383,12 +356,16 @@ func copyItem(investigation Investigation) Investigation {
 		id, name := *investigation.Assignee, *investigation.AssigneeName
 		investigation.Assignee, investigation.AssigneeName = &id, &name
 	}
+	if investigation.ArchivedAt != nil {
+		at, by := *investigation.ArchivedAt, *investigation.ArchivedBy
+		investigation.ArchivedAt, investigation.ArchivedBy = &at, &by
+	}
 	investigation.Events = nil
 	return investigation
 }
 
-// record appends an activity entry, dropping the oldest beyond MaxActivity.
-func record(investigation *Investigation, actor Actor, kind, detail string) {
+// logChange appends an activity entry, dropping the oldest beyond MaxActivity.
+func logChange(investigation *Investigation, actor Actor, kind, detail string) {
 	investigation.Activity = append(investigation.Activity, Activity{
 		At: time.Now().UTC().Format(time.RFC3339Nano), ActorID: actor.ID, ActorName: truncateRunes(actor.Name, 80),
 		Kind: kind, Detail: detail,
@@ -414,34 +391,6 @@ func truncateRunes(text string, max int) string {
 	return text
 }
 
-func (s *Store) save(investigation Investigation) error {
-	if err := validate(investigation); err != nil {
-		return err
-	}
-
-	next := make(map[string]Investigation, len(s.items)+1)
-	for id, item := range s.items {
-		next[id] = item
-	}
-
-	next[investigation.ID] = investigation
-	body, err := json.Marshal(snapshot{Schema: Schema, Items: next})
-	if err != nil {
-		return err
-	}
-
-	if len(body) > stateio.MaxStateBytes {
-		return ErrLimit
-	}
-
-	if err = stateio.Atomic(s.root, "investigations.json", body); err != nil {
-		return err
-	}
-
-	s.items = next
-	return nil
-}
-
 // Create validates and atomically persists a new investigation with a fresh id.
 func (s *Store) Create(input Create, actor string) (Investigation, error) {
 	return s.CreateBy(input, Actor{Name: actor}, nil)
@@ -458,11 +407,11 @@ func (s *Store) CreateBy(input Create, actor Actor, seed *Seed) (Investigation, 
 			return Investigation{}, ErrNotFound
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.write.Lock()
+	defer s.write.Unlock()
 
-	if len(s.items) >= MaxInvestigations {
-		return Investigation{}, ErrLimit
+	if active, _ := s.counts(); active >= MaxInvestigations {
+		return Investigation{}, ErrActiveLimit
 	}
 
 	id, err := auth.Token()
@@ -493,10 +442,17 @@ func (s *Store) CreateBy(input Create, actor Actor, seed *Seed) (Investigation, 
 		investigation.Origin = &origin
 		created = "created from " + origin.Kind + " " + origin.ID
 	}
-	record(&investigation, actor, ActivityCreated, created)
+	logChange(&investigation, actor, ActivityCreated, created)
+	if err := validate(investigation); err != nil {
+		return Investigation{}, err
+	}
+	refs, lines, err := s.copyEvents(nil, investigation.EventIDs, s.lookup(investigation.EventIDs))
+	if err != nil {
+		return Investigation{}, err
+	}
 	if seed != nil {
 		if len(investigation.EventIDs) > 0 {
-			record(&investigation, actor, ActivityAttach, seed.AttachDetail)
+			logChange(&investigation, actor, ActivityAttach, seed.AttachDetail+withoutCopy(refs))
 		}
 		noteID, err := auth.Token()
 		if err != nil {
@@ -505,10 +461,10 @@ func (s *Store) CreateBy(input Create, actor Actor, seed *Seed) (Investigation, 
 		investigation.Notes = append(investigation.Notes, Note{
 			ID: "note_" + noteID, Time: now, Author: actor.Name, Text: seed.Note,
 		})
-		record(&investigation, actor, ActivityNote, "note added")
+		logChange(&investigation, actor, ActivityNote, "note added")
 	}
 
-	if err = s.save(investigation); err != nil {
+	if err = s.commit(nil, investigation, refs, lines, ""); err != nil {
 		return Investigation{}, err
 	}
 	return copyItem(investigation), nil
@@ -516,18 +472,58 @@ func (s *Store) CreateBy(input Create, actor Actor, seed *Seed) (Investigation, 
 
 // Get returns an independent copy of a single investigation.
 func (s *Store) Get(id string) (Investigation, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	investigation, ok := s.items[id]
+	current, ok := s.get(id)
 	if !ok {
 		return Investigation{}, ErrNotFound
 	}
-
-	return copyItem(investigation), nil
+	return copyItem(current.item), nil
 }
 
-// List returns recent investigations, optionally filtered by status, without note bodies.
+func (s *Store) get(id string) (*record, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	current, ok := s.items[id]
+	return current, ok
+}
+
+// snapshot returns the published records in no particular order.
+func (s *Store) snapshot() []*record {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*record, 0, len(s.items))
+	for _, current := range s.items {
+		out = append(out, current)
+	}
+	return out
+}
+
+func (s *Store) counts() (active, archived int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, current := range s.items {
+		if current.item.Archived() {
+			archived++
+		} else {
+			active++
+		}
+	}
+	return active, archived
+}
+
+// OpenCount counts investigations that are neither closed nor archived.
+func (s *Store) OpenCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	count := 0
+	for _, current := range s.items {
+		if current.item.Status != "closed" && !current.item.Archived() {
+			count++
+		}
+	}
+	return count
+}
+
+// List returns recent active investigations, optionally filtered by status, without note bodies.
 func (s *Store) List(status string) []Investigation {
 	return s.Filter(status, nil)
 }
@@ -535,27 +531,64 @@ func (s *Store) List(status string) []Investigation {
 // Filter is List with an optional assignee filter: nil selects all, a pointer
 // to "" selects unassigned investigations, otherwise that principal id.
 func (s *Store) Filter(status string, assignee *string) []Investigation {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	out := []Investigation{}
-	for _, investigation := range s.items {
-		if status != "" && investigation.Status != status {
+	for _, listed := range s.Select(Selection{Status: status, Assignee: assignee}) {
+		out = append(out, listed.Investigation)
+	}
+	return out
+}
+
+// Selection narrows a listing. The zero value selects every active investigation.
+type Selection struct {
+	Status string
+	// Assignee is nil for all, "" for unassigned, otherwise a principal id.
+	Assignee *string
+	// Archived selects archived investigations instead of active ones.
+	Archived bool
+}
+
+// Listed is one listing row: the investigation without notes or activity, and
+// what its record says about kept copies. Listing never opens evidence files.
+type Listed struct {
+	Investigation
+	// Kept lists attached event ids that have a copy.
+	Kept []string
+	// KeptSeverity is the highest catalog severity among kept copies.
+	KeptSeverity string
+}
+
+// Select returns matching investigations, most recently changed first.
+func (s *Store) Select(selection Selection) []Listed {
+	out := []Listed{}
+	for _, current := range s.snapshot() {
+		investigation := current.item
+		if investigation.Archived() != selection.Archived ||
+			selection.Status != "" && investigation.Status != selection.Status {
 			continue
 		}
-		if assignee != nil {
-			current := ""
+		if selection.Assignee != nil {
+			assigned := ""
 			if investigation.Assignee != nil {
-				current = *investigation.Assignee
+				assigned = *investigation.Assignee
 			}
-			if current != *assignee {
+			if assigned != *selection.Assignee {
 				continue
 			}
 		}
+		investigation.Notes, investigation.Activity = nil, nil
 		investigation = copyItem(investigation)
-		investigation.Notes = nil
-		investigation.Activity = nil
-		out = append(out, investigation)
+		investigation.Notes, investigation.Activity = nil, nil
+		listed := Listed{Investigation: investigation, Kept: []string{}}
+		for _, ref := range current.refs {
+			if !ref.kept() {
+				continue
+			}
+			listed.Kept = append(listed.Kept, ref.EventID)
+			if evidenceindex.Rank(ref.Severity) > evidenceindex.Rank(listed.KeptSeverity) {
+				listed.KeptSeverity = ref.Severity
+			}
+		}
+		out = append(out, listed)
 	}
 
 	sort.Slice(out, func(i, j int) bool {
@@ -567,26 +600,43 @@ func (s *Store) Filter(status string, assignee *string) []Investigation {
 	return out
 }
 
-func (s *Store) change(id string, fn func(*Investigation) error) (Investigation, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// edit is a change in progress on a private copy of a case.
+type edit struct {
+	Investigation
+	refs []Ref
+	// lines holds new evidence copies to append before the record is written.
+	lines []byte
+	// drop is the event whose copy is removed after the record is written.
+	drop string
+}
 
-	investigation, ok := s.items[id]
+// change applies fn to a copy of an active investigation and persists it.
+func (s *Store) change(id string, fn func(*edit) error) (Investigation, error) {
+	return s.changeAny(id, func(e *edit) error {
+		if e.Archived() {
+			return ErrArchived
+		}
+		return fn(e)
+	})
+}
+
+func (s *Store) changeAny(id string, fn func(*edit) error) (Investigation, error) {
+	s.write.Lock()
+	defer s.write.Unlock()
+
+	current, ok := s.get(id)
 	if !ok {
 		return Investigation{}, ErrNotFound
 	}
-
-	investigation = copyItem(investigation)
-	if err := fn(&investigation); err != nil {
+	next := edit{Investigation: copyItem(current.item), refs: append([]Ref{}, current.refs...)}
+	if err := fn(&next); err != nil {
 		return Investigation{}, err
 	}
-
-	investigation.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	if err := s.save(investigation); err != nil {
+	next.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	if err := s.commit(current, next.Investigation, next.refs, next.lines, next.drop); err != nil {
 		return Investigation{}, err
 	}
-
-	return copyItem(investigation), nil
+	return copyItem(next.Investigation), nil
 }
 
 // Patch validates and atomically persists selected annotation fields.
@@ -614,32 +664,32 @@ func (s *Store) PatchBy(id string, patch Patch, actor Actor) (Investigation, str
 	}
 
 	previous := ""
-	investigation, err := s.change(id, func(investigation *Investigation) error {
+	investigation, err := s.change(id, func(investigation *edit) error {
 		if investigation.Assignee != nil {
 			previous = *investigation.Assignee
 		}
 		if patch.Title != nil && *patch.Title != investigation.Title {
 			investigation.Title = *patch.Title
-			record(investigation, actor, ActivityTitle, "title changed")
+			logChange(&investigation.Investigation, actor, ActivityTitle, "title changed")
 		}
 		if patch.Status != nil && *patch.Status != investigation.Status {
 			detail := investigation.Status + " → " + *patch.Status
 			investigation.Status = *patch.Status
-			record(investigation, actor, ActivityStatus, detail)
+			logChange(&investigation.Investigation, actor, ActivityStatus, detail)
 		}
 		if patch.Priority != nil && *patch.Priority != investigation.Priority {
 			detail := investigation.Priority + " → " + *patch.Priority
 			investigation.Priority = *patch.Priority
-			record(investigation, actor, ActivityPriority, detail)
+			logChange(&investigation.Investigation, actor, ActivityPriority, detail)
 		}
 		if patch.Assign != nil && patch.Assign.ID != previous {
 			if patch.Assign.ID == "" {
 				investigation.Assignee, investigation.AssigneeName = nil, nil
-				record(investigation, actor, ActivityAssignee, "unassigned")
+				logChange(&investigation.Investigation, actor, ActivityAssignee, "unassigned")
 			} else {
 				assignee, name := patch.Assign.ID, patch.Assign.Name
 				investigation.Assignee, investigation.AssigneeName = &assignee, &name
-				record(investigation, actor, ActivityAssignee, "assigned to "+name+" ("+assignee+")")
+				logChange(&investigation.Investigation, actor, ActivityAssignee, "assigned to "+name+" ("+assignee+")")
 			}
 		}
 		return nil
@@ -658,7 +708,7 @@ func (s *Store) NoteBy(id, text string, actor Actor) (Investigation, error) {
 		return Investigation{}, ErrInvalid
 	}
 
-	return s.change(id, func(investigation *Investigation) error {
+	return s.change(id, func(investigation *edit) error {
 		if len(investigation.Notes) >= MaxNotes {
 			return ErrLimit
 		}
@@ -672,7 +722,7 @@ func (s *Store) NoteBy(id, text string, actor Actor) (Investigation, error) {
 			Author: actor.Name,
 			Text:   text,
 		})
-		record(investigation, actor, ActivityNote, "note added")
+		logChange(&investigation.Investigation, actor, ActivityNote, "note added")
 		return nil
 	})
 }
@@ -682,49 +732,193 @@ func (s *Store) Attach(id, eventID string, attach bool) (Investigation, error) {
 	return s.AttachBy(id, eventID, attach, Actor{})
 }
 
-// AttachBy is Attach with an actor for the activity log; an idempotent no-op
-// records no activity.
+// AttachBy is Attach with an actor for the activity log. Attaching also stores a
+// verified copy when the policy allows it; attaching an event again retries a
+// copy that could not be stored earlier. A repeated call that changes nothing
+// records no activity. Detaching refuses to drop a last copy; see Detach.
 func (s *Store) AttachBy(id, eventID string, attach bool, actor Actor) (Investigation, error) {
+	if !attach {
+		return s.Detach(id, eventID, actor, func(last bool) error {
+			if last {
+				return ErrLastCopy
+			}
+			return nil
+		})
+	}
+	return s.attach(id, eventID, true, actor, nil)
+}
+
+// Detach removes an event from an active case, and its stored copy with it.
+// When that would drop a copy, before runs first, under the same lock as the
+// change and before anything is written: last reports that no other durable,
+// verified copy was found in another case or the stored segments. An error
+// from before cancels the change. It does not run when there is no copy.
+func (s *Store) Detach(id, eventID string, actor Actor, before func(last bool) error) (Investigation, error) {
+	return s.attach(id, eventID, false, actor, before)
+}
+
+func (s *Store) attach(id, eventID string, attach bool, actor Actor, before func(last bool) error) (Investigation, error) {
 	if !evidenceindex.ValidID(eventID) {
 		return Investigation{}, ErrInvalid
 	}
-
-	return s.change(id, func(investigation *Investigation) error {
-		if attach && !s.hasEvent(eventID) {
-			return ErrNotFound
-		}
-		for i, attachedID := range investigation.EventIDs {
+	return s.change(id, func(next *edit) error {
+		position := -1
+		for i, attachedID := range next.EventIDs {
 			if attachedID == eventID {
-				if !attach {
-					investigation.EventIDs = append(investigation.EventIDs[:i], investigation.EventIDs[i+1:]...)
-					record(investigation, actor, ActivityDetach, "detached event "+eventID)
+				position = i
+			}
+		}
+		if !attach {
+			drops, last, err := s.dropping(next.ID, next.refOf(eventID))
+			if err != nil {
+				return err
+			}
+			if drops {
+				if err := before(last); err != nil {
+					return err
 				}
-				return nil
+				next.drop = eventID
 			}
 		}
-		if !s.hasEvent(eventID) {
+		switch {
+		case !attach && position < 0:
+			// Repeating a detach retries a copy that could not be removed.
+			if next.drop == "" && !s.hasEvent(eventID) {
+				return ErrNotFound
+			}
+			return nil
+		case !attach:
+			next.EventIDs = append(next.EventIDs[:position], next.EventIDs[position+1:]...)
+			for i, ref := range next.refs {
+				if ref.EventID == eventID {
+					next.refs = append(next.refs[:i], next.refs[i+1:]...)
+					break
+				}
+			}
+			logChange(&next.Investigation, actor, ActivityDetach, "detached event "+eventID)
+			return nil
+		case position < 0 && !s.hasEvent(eventID):
 			return ErrNotFound
+		case position < 0 && len(next.EventIDs) >= MaxEvents:
+			return ErrLimit
 		}
-		if attach {
-			if len(investigation.EventIDs) >= MaxEvents {
-				return ErrLimit
-			}
-			investigation.EventIDs = append(investigation.EventIDs, eventID)
-			record(investigation, actor, ActivityAttach, "attached event "+eventID)
+		if position >= 0 && next.refOf(eventID).kept() {
+			return nil
+		}
+		refs, lines, err := s.copyEvents(next.refs, []string{eventID}, s.lookup([]string{eventID}))
+		if err != nil {
+			return err
+		}
+		next.refs, next.lines = refs, lines
+		after := next.refOf(eventID)
+		switch {
+		case position < 0:
+			next.EventIDs = append(next.EventIDs, eventID)
+			logChange(&next.Investigation, actor, ActivityAttach, "attached event "+eventID+withoutCopy([]Ref{after}))
+		case after.kept():
+			logChange(&next.Investigation, actor, ActivityAttach, "stored a copy of event "+eventID)
 		}
 		return nil
 	})
 }
 
-// Close releases the investigation state directory handle.
-func (s *Store) Close() error {
-	return s.root.Close()
+func (e edit) refOf(eventID string) Ref {
+	for _, ref := range e.refs {
+		if ref.EventID == eventID {
+			return ref
+		}
+	}
+	return Ref{EventID: eventID}
 }
 
+// Archive makes an investigation read-only and removes it from default lists.
+// Its notes and kept evidence stay. Archiving twice changes nothing.
+func (s *Store) Archive(id string, actor Actor) (Investigation, error) {
+	return s.setArchived(id, true, actor)
+}
+
+// Restore makes an archived investigation active again.
+func (s *Store) Restore(id string, actor Actor) (Investigation, error) {
+	return s.setArchived(id, false, actor)
+}
+
+func (s *Store) setArchived(id string, archive bool, actor Actor) (Investigation, error) {
+	if current, ok := s.get(id); ok && current.item.Archived() == archive {
+		return copyItem(current.item), nil
+	}
+	return s.changeAny(id, func(next *edit) error {
+		if next.Archived() == archive {
+			return nil
+		}
+		active, archived := s.counts()
+		if !archive {
+			if active >= MaxInvestigations {
+				return ErrActiveLimit
+			}
+			next.ArchivedAt, next.ArchivedBy = nil, nil
+			logChange(&next.Investigation, actor, ActivityRestore, "restored")
+			return nil
+		}
+		if archived >= MaxArchived {
+			return ErrArchivedLimit
+		}
+		at, by := time.Now().UTC().Format(time.RFC3339Nano), truncateRunes(actor.Name, 80)
+		next.ArchivedAt, next.ArchivedBy = &at, &by
+		logChange(&next.Investigation, actor, ActivityArchive, "archived")
+		return nil
+	})
+}
+
+// Released counts what deleting an investigation removes.
+type Released struct {
+	Events     int   `json:"events"`
+	KeptEvents int   `json:"kept_events"`
+	KeptBytes  int64 `json:"kept_bytes"`
+	Notes      int   `json:"notes"`
+}
+
+// Delete permanently removes an archived investigation and its evidence copies.
+// before runs once everything is checked and before anything is removed; an
+// error from it (an audit record that could not be written) cancels the
+// deletion. Files are unlinked, not overwritten.
+func (s *Store) Delete(id string, before func(Released) error) (Released, error) {
+	s.write.Lock()
+	defer s.write.Unlock()
+	current, ok := s.get(id)
+	if !ok {
+		return Released{}, ErrNotFound
+	}
+	if !current.item.Archived() {
+		return Released{}, ErrNotArchived
+	}
+	released := Released{Events: len(current.item.EventIDs), Notes: len(current.item.Notes)}
+	for _, ref := range current.refs {
+		if ref.kept() {
+			released.KeptEvents++
+			released.KeptBytes += int64(ref.Bytes)
+		}
+	}
+	if before != nil {
+		if err := before(released); err != nil {
+			return Released{}, err
+		}
+	}
+	return released, s.remove(current)
+}
+
+// Close releases the investigation state directory handles.
+func (s *Store) Close() error {
+	return errors.Join(s.dir.Close(), s.root.Close())
+}
+
+// hasEvent reports whether an event may be attached. A store scoped to one of
+// several tenants accepts only events its own index or its own cases hold.
 func (s *Store) hasEvent(id string) bool {
-	if s.index == nil {
+	if !s.requireIndexed {
 		return true
 	}
-	_, _, _, _, ok := s.index.GetNode(id, "local")
-	return ok
+	if _, _, _, _, ok := s.index.GetNode(id, "local"); ok {
+		return true
+	}
+	return s.keptBy(id) != nil
 }

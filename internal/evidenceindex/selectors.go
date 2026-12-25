@@ -1,9 +1,6 @@
 package evidenceindex
 
-import (
-	"container/list"
-	"time"
-)
+import "time"
 
 const (
 	byNode = iota
@@ -16,9 +13,8 @@ const (
 )
 
 type selection struct {
-	field   int
-	key     string
-	element *list.Element
+	field int
+	key   string
 }
 
 func newer(a, b *entry) bool {
@@ -41,20 +37,11 @@ func (index *Index) selectEntry(item *entry) {
 		}
 		items := index.selectors[field][key]
 		if items == nil {
-			items = list.New()
+			items = &timeline{}
 			index.selectors[field][key] = items
 		}
-		previous := items.Back()
-		for previous != nil && newer(previous.Value.(*entry), item) {
-			previous = previous.Prev()
-		}
-		var link *list.Element
-		if previous == nil {
-			link = items.PushFront(item)
-		} else {
-			link = items.InsertAfter(item, previous)
-		}
-		item.selections = append(item.selections, selection{field, key, link})
+		items.insert(item)
+		item.selections = append(item.selections, selection{field, key})
 	}
 	for field, key := range keys {
 		add(field, key)
@@ -64,17 +51,19 @@ func (index *Index) selectEntry(item *entry) {
 	}
 }
 
+// unselectEntry removes the oldest entry, which is therefore the front of
+// every list it is in.
 func (index *Index) unselectEntry(item *entry) {
 	for _, link := range item.selections {
 		items := index.selectors[link.field][link.key]
-		items.Remove(link.element)
+		items.removeOldest()
 		if items.Len() == 0 {
 			delete(index.selectors[link.field], link.key)
 		}
 	}
 }
 
-func (index *Index) candidates(filter Filter) *list.List {
+func (index *Index) candidates(filter Filter) *timeline {
 	node := filter.Node
 	keys := [...]string{node, filter.Classification, filter.Sensor, filter.Kind, filter.Source, filter.Rule}
 	items := index.items

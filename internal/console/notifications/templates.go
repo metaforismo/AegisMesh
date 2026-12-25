@@ -217,19 +217,35 @@ func orUnknown(value, fallback string) string {
 	return value
 }
 
-// kindLabel is the fixed noun used in overflow summaries.
-func kindLabel(kind string) string {
+// foldedLabel is the fixed noun, singular and plural, for alerts of one kind
+// that exceeded the inbox's rate.
+func foldedLabel(kind string) (one, many string) {
 	switch kind {
 	case KindCritical:
-		return "high-severity finding"
+		return "high-severity finding", "high-severity findings"
 	case KindHoneytoken:
-		return "decoy credential"
+		return "planted-credential alert", "planted-credential alerts"
 	case KindCanary:
-		return "agent canary"
+		return "agent-canary alert", "agent-canary alerts"
 	case KindCampaign:
-		return "new campaign"
+		return "new campaign", "new campaigns"
 	}
-	return "other"
+	return "notification", "notifications"
+}
+
+// renderFolded says how many alerts of a kind one GroupWindow bucket absorbed.
+func renderFolded(kind string, count int) (string, string) {
+	one, many := foldedLabel(kind)
+	label, prefix := many, ""
+	if count == 1 {
+		label = one
+	}
+	if count >= MaxGroupCount {
+		prefix = "At least "
+	}
+	return fmt.Sprintf("%s%d more %s in %d minutes", prefix, count, label, int(GroupWindow/time.Minute)),
+		fmt.Sprintf("They came faster than the inbox lists them (%d a minute for this tenant), so they are counted here instead of shown one by one. "+
+			"The observations remain in the event list.", ObservationBudget)
 }
 
 // Render composes the title and summary of an item from fixed templates. Only
@@ -242,9 +258,7 @@ func Render(kind, severity string, facts Facts, count int) (string, string) {
 	sensor := orUnknown(facts.Sensor, "an unnamed sensor")
 	rule := orUnknown(facts.RuleID, "a catalog rule")
 	if facts.Overflow {
-		return "More notifications than the inbox limit",
-			fmt.Sprintf("%s were folded into this item because more than %d new notifications per minute were derived for this tenant. The observations remain in the event list.",
-				plural(count, kindLabel(kind)+" notification", kindLabel(kind)+" notifications"), ObservationBudget)
+		return renderFolded(kind, count)
 	}
 	observations := plural(count, "observation", "observations")
 	switch kind {

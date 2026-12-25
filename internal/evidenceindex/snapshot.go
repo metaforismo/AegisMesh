@@ -113,6 +113,9 @@ func (index *Index) LocalEvidenceAt(ids []string) ([]event.Envelope, int, uint64
 	return envelopes, missing, index.generation, nil
 }
 
+// MaxExportBytes bounds the observations of one export.
+const MaxExportBytes = 2 << 20
+
 // ExportEvidence returns origin-qualified copies with no related-event traversal.
 // Missing references fail the entire download rather than silently reducing scope.
 func (index *Index) ExportEvidence(selected []Summary) ([]event.OriginEnvelope, error) {
@@ -130,7 +133,7 @@ func (index *Index) ExportEvidence(selected []Summary) ([]event.OriginEnvelope, 
 		}
 		stored := item.Value.(*entry)
 		bytes += len(stored.envelope.Observation) + 1024
-		if bytes > 2<<20 {
+		if bytes > MaxExportBytes {
 			return nil, ErrQuery
 		}
 		out = append(out, event.OriginEnvelope{Envelope: clone(stored.envelope), NodeID: origin(summary)})

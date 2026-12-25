@@ -201,6 +201,21 @@ external body-file planting inference, hard tenancy, cross-node correlation,
 public saturation/p99 measurements and external IdP validation. No automatic
 export/delivery or new runtime network destination exists.
 
+## Round 11 backend — evidence that lasts, case lifecycle (ADR-0029)
+
+- [x] Verified copies of attached events that survive index eviction,
+  retention and restarts, with per-event availability in the API; recovery of
+  older cases from stored segments; reports and exports from kept evidence;
+  archive, restore and audited deletion (`investigations.delete`), also needed
+  to detach a last copy; one file per case; late index inserts by binary search;
+  overflow notifications that say what happened.
+- Not done: attaching forwarded events; copies under evidence encryption (the
+  runtime holds no identity); looking in stored segments for an event attached
+  after it left the index without a restart.
+- Proposed, measured, not built: a bounded summary per source, because the
+  8,192-event sample misses 66% of the sources of the large demo seed
+  ([numbers](performance/2026-12-25/README.md)).
+
 ## Round 9 backend — stress hardening (ADR-0028)
 
 - [x] Loopback stress harness (`make stress`), per-source connection caps on
@@ -210,9 +225,9 @@ export/delivery or new runtime network destination exists.
   rotation/close, persistent SSH host key, EXF-001/ESC-001 fixes and
   observe-only PRB-001/TRV-001/DRP-001, MCP transport realism, shutdown
   forwarding order.
-- Not done (breadcrumbs): cheaper late-timestamp index inserts (critique L,
-  S6 still shows O(n) walks); retention holds for evidence referenced by open
-  investigations (M); persona-styled pages for malformed HTTP (needs a
+- Not done (breadcrumbs): cheaper late-timestamp index inserts (critique L;
+  done in round 11); retention holds for evidence referenced by open
+  investigations (M; solved by copies in round 11); persona-styled pages for malformed HTTP (needs a
   custom server); a scripted static SSH shell (needs an ADR); persistent host
   keys for isolated SSH workers; console UI for `dropped_by_class` and
   `disk_low` (API fields exist).

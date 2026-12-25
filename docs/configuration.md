@@ -456,6 +456,7 @@ console:
   session_ttl_seconds: 3600      # 60..86400
   session_idle_seconds: 1800     # 0 disables, otherwise 300..86400
   index_max_events: 50000        # 1000..500000
+  case_evidence_max_bytes: 268435456  # evidence kept with investigations, per tenant; -1 keeps none
   tls_cert_file: ""              # certificate and key together
   tls_key_file: ""
   operators: []                  # 1..32 required when enabled
@@ -530,8 +531,9 @@ written, and the console still starts with file values. `aegismesh demo`
 enables `settings_editing: console`.
 
 Each tenant's state directory (`<state_dir>/tenants/<tenant>/`) also holds
-`investigations.json` (schema `aegismesh.investigations/v2`; a legacy file is
-read and rewritten on the next change) and `notifications.json` (schema
+the investigations (`investigations.json`, now only the marker
+`aegismesh.investigations/v3`, and one file per case under `investigations/` with
+its evidence copies beside it; ADR-0029) and `notifications.json` (schema
 `aegismesh.notifications/v1`: the derived in-console inbox, read state and
 preferences; ADR-0027). The inbox has no configuration fields: its bounds
 (2,000 items per tenant, 10-minute grouping, 20 new items per observation
@@ -568,8 +570,19 @@ Storage append success is the existing acceptance boundary, not per-event fsync.
 The node endpoint bounds physical storage metadata reads to 65536 directory
 entries and reports 503 when this query bound is exceeded.
 
-Investigation limits are 1000 cases, 100 notes/case, 200 event IDs/case,
-200 Unicode characters/title, 4000 characters/note and 32 MiB total encoded state.
+Investigation limits are 1000 active and 2000 archived cases, 100 notes/case,
+200 event IDs/case, 200 Unicode characters/title, 4000 characters/note and 64 MiB
+of encoded cases in total.
+
+An event attached to an investigation is copied into the console state directory
+and stays there for as long as the case exists, whatever `storage.retention`
+does. `case_evidence_max_bytes` bounds these copies per tenant: 1 MiB to 1 TiB,
+default 256 MiB, and at most 8 MiB per case. Beyond a bound events can still be
+attached; the case shows which have no copy. No copy is written that would take
+the state directory's file system below `storage.min_free_bytes`. `-1` stores no
+new copies: use it when retention must also delete what investigations refer to.
+Existing copies are never removed by lowering the limit; delete the case instead.
+With `storage.encryption` enabled no copies are stored at all (ADR-0029).
 Audit rotates at 4 MiB to at most 128 segments, preserving the hash chain and
 failing closed at quota; archive/export and restart with a deliberately managed
 state directory when full. There is no automatic deletion or audit repair.
@@ -802,10 +815,11 @@ or agent identity state. Unexpected legacy entries fail before any rename.
 Removing a tenant from configuration leaves its retained state on disk.
 
 Sessions are bounded to 1024 per active tenant/32768 globally, with tenant-local eviction.
-Quotas are independent per tenant: 1000 investigations/32 MiB snapshots,
+Quotas are independent per tenant: 1000 active and 2000 archived investigations/64 MiB
+of cases plus `case_evidence_max_bytes` of evidence copies,
 100 outstanding tokens, 1000 nodes including tombstones, 256 MiB forwarded
 retention, 64 MiB accounted index bytes and existing audit segment bounds.
-The 32-tenant cap bounds aggregate nodes/investigations to 32000, outstanding
+The 32-tenant cap bounds aggregate nodes and active investigations to 32000 each, outstanding
 tokens to 3200, forwarded retention to 8 GiB and accounted index to 2 GiB. These
 are caps, not reservations; disk exhaustion and process overload cross tenants.
 There is no cross-tenant administrator view. Logical isolation shares process,

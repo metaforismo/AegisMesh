@@ -12,6 +12,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/console/accounts"
 	"github.com/metaforismo/aegismesh/internal/console/audit"
+	"github.com/metaforismo/aegismesh/internal/console/investigations"
 	"github.com/metaforismo/aegismesh/internal/console/settings"
 	"github.com/metaforismo/aegismesh/internal/eventexport"
 	"github.com/metaforismo/aegismesh/internal/fleet/protocol"
@@ -261,7 +262,31 @@ func (s *Server) evidenceItems(local *Server) []settingItem {
 		s.item("console.index_max_events", "Console index capacity", strconv.Itoa(s.cfg.IndexMaxEvents), "count"),
 		observed("console.index_occupancy", "Console index occupancy",
 			fmt.Sprintf("%d indexed; history %s", stats.Events, stats.History), "text"),
+		s.item("console.case_evidence_max_bytes", "Evidence kept with investigations, limit", caseEvidenceLimit(s.cfg.CaseEvidenceMaxBytes), "bytes"),
+		observed("console.case_evidence", "Evidence kept with investigations", caseEvidenceUse(local), "text"),
 	)
+}
+
+func caseEvidenceLimit(bytes int64) string {
+	if bytes < 0 {
+		return "off"
+	}
+	return byteSize(bytes)
+}
+
+func caseEvidenceUse(local *Server) string {
+	if local == nil || local.cases == nil {
+		return "unavailable"
+	}
+	used, _ := local.cases.KeptBytes()
+	text := byteSize(used)
+	switch local.cases.Refusal() {
+	case investigations.ReasonEncryption:
+		text += "; no new copies while evidence is encrypted at rest"
+	case investigations.ReasonDisabled:
+		text += "; no new copies, turned off"
+	}
+	return text
 }
 
 func (s *Server) detectionItems(local *Server) []settingItem {

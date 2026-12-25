@@ -1394,8 +1394,9 @@ minutes of an item's first observation increase `group_count` (saturating at
 10⁶) instead of creating items. New evidence-derived items (the three
 observation kinds and `new_campaign`) are limited per tenant to 20 per
 observation-time minute and 60 per wall-clock minute; beyond that, candidates
-fold into one overflow item per kind per 10 wall-clock minutes ("More
-notifications than the inbox limit", count = folded candidates). Nothing is
+fold into one overflow item per kind per 10 wall-clock minutes (titled, since
+2026-12-25, for example "172 more planted-credential alerts in 10 minutes";
+count = folded candidates). Nothing is
 dropped silently: every folded candidate is counted and its observation stays
 in the event list. Per-tenant ring of 2,000 items (oldest dropped), at most 256
 principals with read state or preferences (least recently active dropped),
@@ -1429,8 +1430,8 @@ removed permission stops delivery of the items it gated at once and a
 revoked credential ends the stream. Items never cross tenants; account items
 are written into each tenant the affected principal belongs to.
 
-**Decision — workspace.** Investigations (snapshot schema
-`aegismesh.investigations/v2`; the legacy map is read and migrated in memory
+**Decision — workspace.** (Storage format and limits superseded by ADR-0029.)
+Investigations (snapshot schema `aegismesh.investigations/v2`; the legacy map is read and migrated in memory
 with an empty log and rewritten on the next change) gain `origin`,
 `assignee` (an active principal of the tenant whose role grants
 `investigations.read`, validated at assignment), a bounded activity log
@@ -1541,6 +1542,122 @@ retention 26.9 ms (was 256 ms, the whole pass); S9 fingerprint hits 12, all
 stdlib (was 28).
 
 **Not done.** Late-timestamp index insert cost (L: S6 p99 still ~100 ms+ on a
-loaded host); a scripted static SSH shell (needs its own ADR); retention
-holds for investigation-referenced evidence (M); HTTP malformed-request
-persona pages.
+loaded host; fixed 2026-12-25); a scripted static SSH shell (needs its own ADR);
+retention holds for investigation-referenced evidence (M; solved differently in
+ADR-0029); HTTP malformed-request persona pages.
+
+## ADR-0029 — investigations keep their evidence, and have an end
+
+**Status:** implemented on branch `feat/lasting-evidence`; not merged or released.
+
+**Context.** An investigation referred to events by id only. Retention deletes
+whole segments by age, count or size, and the in-memory index keeps the newest
+part (about 13,300 of 57,500 stored events with the large demo seed, because of
+its 64 MiB budget). A case could lose the evidence it was built from without
+saying so. ADR-0028 left this open ("retention holds for
+investigation-referenced evidence"). Two more limits met here: a store held at
+most 1,000 cases with no way to remove one, and every note rewrote one file of
+up to 32 MiB.
+
+**Alternatives.** (A) *Retention holds*: do not delete a segment while a case
+refers to an event in it. Rejected: one event pins up to 16 MiB, so a few cases
+defeat `max_events`, `max_age_days` and `max_bytes`, which are the operator's
+disk bounds; the console still could not show an event the index dropped
+without scanning segments per request. (B) *Encrypted copies* to the configured
+age recipient. Rejected for now: the runtime has no private identity, so the
+console could never read or verify them; they would only repeat what the
+encrypted segments hold. (C) *Copies inside the case record.* Rejected: every
+note would rewrite the evidence. (D) *A bounded copy of the envelope in a file
+beside the case record.* **Chosen: D.**
+
+**Decision — the copy.** Attaching an event (also through a campaign or a
+session) stores the exact encoded envelope, one line per event, and records in
+the case: the event's own `payload_sha256`, the SHA-256 of the whole line, its
+size, time and catalog severity. Reading a case hashes every line again. A line
+that matches no recorded hash is never parsed or shown; its event is reported as
+`altered`, and the index entry is used when there still is one. The payload hash
+alone would not do: it covers the observation only, and someone rewriting the
+copy can rewrite it too.
+
+**Decision — honesty per event.** `kept` (a verified copy), `indexed` (readable
+from memory now, will not last), `gone`, or `altered`, with the reason there is no copy.
+Reaching a bound never refuses the attachment, and never evicts an older copy:
+the reference is stored, says why it has no copy, and keeps the payload hash, so
+a copy found elsewhere can still be checked. Attaching the event again retries.
+
+**Decision — bounds.** 200 events and 8 MiB of copies per case (one read hashes
+all of them); 256 MiB per tenant store by default
+(`console.case_evidence_max_bytes`, `-1` turns copies off). A copy is refused
+when writing it would take the file system holding the console state below
+`storage.min_free_bytes`, or while the watermark is tripped, so cases never cause
+the shedding of ADR-0028. Copies do not count towards `storage.retention.*` and
+**outlive it**: where retention is a legal duty to delete, turn copies off or
+delete the cases.
+
+**Decision — encryption.** With `storage.encryption` enabled no copy is stored,
+and neither are the event's hash (it would confirm a guess of the content) nor
+its severity. Such events behave as before this change and say
+`encryption`. Copies made before encryption was turned on stay, like the
+plaintext segments written before it.
+
+**Decision — start-up.** Attached events without a copy are looked for in the
+index and then, once, in the stored plaintext segments, and copied. This
+recovers cases from before this change as far as retention allows. Events a
+complete search did not contain get `searched_at` and are not searched again; an
+incomplete search records nothing.
+
+**Decision — who may read and what is recorded.** A copy is served by
+`GET /api/v1/events/{id}` with the same permission (`evidence.read`) and the
+same `event.read` audit record as an indexed event, from the caller's tenant
+only. An altered copy answers 409 `evidence_altered` and is audited as an error.
+Only local events can be attached, as before: a case stores bare ids, which
+would be ambiguous for forwarded events.
+
+**Decision — the last copy.** Keeping copies means that removing one can destroy
+evidence. Detaching stays with `investigations.write` while a durable copy
+survives: the byte-identical event is read back, at that moment, from a verified
+copy in another case or from a stored segment written around its time (at most
+64 MiB read). The index does not count: it is memory, and may hold an event whose
+segment is already deleted until the next eviction or restart. Otherwise the
+change needs `investigations.delete` and is refused with 403 `last_copy`. "Could
+not tell" counts as the last copy: encrypted or unreadable segments, a write
+buffer that cannot be flushed, an altered copy, a lookup over its bound. The decision, the audit record and the change
+happen under the store's one write lock, so two detaches cannot each count on
+the other case. The record (`dropped_copy`, `last_copy`) is appended before
+anything changes, and without it nothing does. Accepted: retention may delete the
+confirming segment moments after the detach. Retention is the operator's own
+policy, it applies to every event no case keeps, and the audit record says that
+the copy was dropped.
+
+**Decision — lifecycle.** Archiving makes a case read-only, keeps its evidence,
+and removes it from lists, open counts and notifications; it is reversible and
+needs `investigations.write`. Deleting needs an archived case and
+`investigations.delete`, a new high-risk permission only `admin` holds among the
+built-in roles: it destroys copies that may exist nowhere else, which editing
+does not. A custom role can hold it without `investigations.write`, which
+separates archiving from deleting. The audit record (id and counts) is written
+first. Files are unlinked, not overwritten; backups and snapshots keep what they
+have. Bounds: 1,000 active and 2,000 archived cases, 64 MiB of records.
+
+**Decision — layout and migration.** `investigations/<name>.json` holds one case,
+`<name>.jsonl` its copies; `<name>` is a digest of the server-generated id, so no
+request value reaches a path. A change writes only its case. Copies are written
+before the record that claims them and removed after the record that stops
+claiming them; a deletion first renames the copies, so an interruption is
+finished or undone at the next start. Copies without a record are reported in
+the log and never removed: the record may have been moved aside for inspection.
+`investigations.json` stays as the marker `aegismesh.investigations/v3`. The two
+earlier formats are migrated at start: staged, synced, read back, renamed, then
+the marker is replaced. No old file is left behind, because it would survive the
+deletion of its cases: back up `state_dir` before upgrading. Earlier binaries refuse the
+marker instead of starting empty, and this one refuses newer schemas by name.
+
+**Consequences.** One note on a small case with 1,000 others (27 MiB) went from
+180 ms and 93 MB allocated to 8 ms and 0.2 MB (docs/performance/2026-12-25).
+Copies are plaintext like the segments they come from. A same-UID local writer
+who changes copy and record together is not detected, as for segments and the
+audit chain: hashes show consistency, not custody.
+
+**Not done.** Attaching forwarded events; readable copies under encryption
+(needs an identity in the runtime, against ADR-0016); searching segments for an
+event attached after it left the index without a restart.

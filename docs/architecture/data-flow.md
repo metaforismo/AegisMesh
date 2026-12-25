@@ -36,8 +36,8 @@ internal/evidenceindex bounded disposable console projection and SSE subscriptio
 internal/console       dedicated authenticated HTTP API and embedded static UI host
   /auth                token digests, bounded ephemeral sessions and login attempts
   /audit               fsynced hash-chained audit with bounded rotation
-  /investigations      private atomic operator annotations; no evidence mutations
-  /stateio             rooted fixed-name private state I/O
+  /investigations      private atomic operator annotations and verified copies of attached events; no evidence mutations
+  /stateio             rooted private state I/O; names never come from requests
 internal/admin         loopback listener: /healthz /readyz /metrics /version
 internal/ext           extension manifest schema, digest/signature verifier, subprocess host
 internal/migrate       clean-room importers (beelzebub YAML shapes)
@@ -282,7 +282,7 @@ flowchart LR
     Reader[Plaintext startup reader] --> Index
     Index --> API[Dedicated console API and SSE]
     Operator[Authenticated operator] --> API
-    API --> Notes[Fixed-name atomic investigations]
+    API --> Notes[Atomic investigations with evidence copies]
     API --> Audit[Fsynced hash-chain audit]
     UI[Embedded UI FS snapshotted at startup] --> API
 ```

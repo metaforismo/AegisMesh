@@ -76,6 +76,11 @@ func TestConsoleConfig(t *testing.T) {
 			block: "console:\n  index_max_events: 500001",
 			bad:   true,
 		},
+		{name: "case evidence off", block: "console:\n  case_evidence_max_bytes: -1"},
+		{name: "case evidence smallest", block: "console:\n  case_evidence_max_bytes: 1048576"},
+		{name: "case evidence too small", block: "console:\n  case_evidence_max_bytes: 1048575", bad: true},
+		{name: "case evidence negative", block: "console:\n  case_evidence_max_bytes: -2", bad: true},
+		{name: "case evidence too large", block: "console:\n  case_evidence_max_bytes: 1099511627777", bad: true},
 		{
 			name:  "cert only",
 			block: "console:\n  tls_cert_file: cert.pem",
@@ -116,6 +121,7 @@ func TestConsoleConfig(t *testing.T) {
 					cfg.Console.SessionTTLSeconds != 3600 ||
 					cfg.Console.IdleSeconds() != DefaultSessionIdleSeconds ||
 					cfg.Console.IndexMaxEvents != 50000 ||
+					cfg.Console.CaseEvidenceMaxBytes != 256<<20 ||
 					cfg.ConsoleStateDir() != filepath.Join(cfg.Runtime.DataDir, "console")) {
 				t.Fatalf("defaults: %+v", cfg.Console)
 			}

@@ -3,9 +3,11 @@ package console
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/metaforismo/aegismesh/internal/console/accounts"
 	"github.com/metaforismo/aegismesh/internal/console/auth"
@@ -15,8 +17,8 @@ import (
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 )
 
-// caseSummary is computed from the attached events still retained in the
-// index; it is never persisted.
+// caseSummary is computed from the attached events that can still be read, kept
+// or indexed; it is never persisted.
 type caseSummary struct {
 	Sources     int      `json:"sources"`
 	Sensors     []string `json:"sensors"`
@@ -24,10 +26,15 @@ type caseSummary struct {
 	LastSeen    *string  `json:"last_seen"`
 	MaxSeverity string   `json:"max_severity"`
 	RuleIDs     []string `json:"rule_ids"`
-	// IndexedEvents counts attached references still retained; MissingEvents
-	// counts references evicted from the bounded index.
+	// IndexedEvents counts attached events the index holds, kept or not;
+	// MissingEvents counts attached events that cannot be read at all.
 	IndexedEvents int `json:"indexed_events"`
 	MissingEvents int `json:"missing_events"`
+	// The four states of evidence[] below; they add up to the attached events.
+	KeptEvents        int `json:"kept_events"`
+	IndexedOnlyEvents int `json:"indexed_only_events"`
+	GoneEvents        int `json:"gone_events"`
+	AlteredEvents     int `json:"altered_events"`
 }
 
 type investigationDetail struct {
@@ -36,16 +43,26 @@ type investigationDetail struct {
 	Events   []evidenceindex.Summary   `json:"events"`
 	Activity []investigations.Activity `json:"activity"`
 	Summary  caseSummary               `json:"summary"`
+	// Evidence says for each attached event whether it is kept, only in the
+	// index, gone or altered.
+	Evidence []investigations.Attached `json:"evidence"`
 }
 
 type investigationItem struct {
 	investigations.Investigation
 	EventCount  int    `json:"event_count"`
 	MaxSeverity string `json:"max_severity"`
+	// From the case record; a listing does not open and verify the copies.
+	KeptEvents        int `json:"kept_events"`
+	IndexedOnlyEvents int `json:"indexed_only_events"`
+	GoneEvents        int `json:"gone_events"`
 }
 
-func summarizeCase(events []evidenceindex.Summary, missing int) caseSummary {
-	out := caseSummary{Sensors: []string{}, RuleIDs: []string{}, IndexedEvents: len(events), MissingEvents: missing}
+func summarizeCase(evidence investigations.Evidence) caseSummary {
+	events, counts := evidence.Summaries, evidence.Counts
+	out := caseSummary{Sensors: []string{}, RuleIDs: []string{},
+		IndexedEvents: counts.InIndex, MissingEvents: evidence.Unavailable(),
+		KeptEvents: counts.Kept, IndexedOnlyEvents: counts.Indexed, GoneEvents: counts.Gone, AlteredEvents: counts.Altered}
 	sources, sensors, rules := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range events {
 		if e.Source != "" {
@@ -76,8 +93,7 @@ func summarizeCase(events []evidenceindex.Summary, missing int) caseSummary {
 	return out
 }
 
-func (s *Server) caseEvents(investigation investigations.Investigation) investigationDetail {
-	summaries, missing := s.index.LocalSummaries(investigation.EventIDs)
+func caseDetail(investigation investigations.Investigation, evidence investigations.Evidence) investigationDetail {
 	activity := investigation.Activity
 	if activity == nil {
 		activity = []investigations.Activity{}
@@ -85,20 +101,30 @@ func (s *Server) caseEvents(investigation investigations.Investigation) investig
 	return investigationDetail{
 		Investigation: investigation,
 		Notes:         append([]investigations.Note{}, investigation.Notes...),
-		Events:        summaries,
+		Events:        evidence.Summaries,
 		Activity:      append([]investigations.Activity{}, activity...),
-		Summary:       summarizeCase(summaries, missing),
+		Summary:       summarizeCase(evidence),
+		Evidence:      evidence.Items,
 	}
 }
 
 func (s *Server) listCases(w http.ResponseWriter, r *http.Request, credentials caller) {
-	values, ok := query(w, r, "status", "assignee")
+	values, ok := query(w, r, "status", "assignee", "archived")
 	if !ok {
 		return
 	}
 
 	status := values.Get("status")
 	if status != "" && status != "open" && status != "monitoring" && status != "closed" {
+		invalid(w)
+		return
+	}
+	archived := false
+	switch values.Get("archived") {
+	case "", "false":
+	case "true":
+		archived = true
+	default:
 		invalid(w)
 		return
 	}
@@ -118,27 +144,36 @@ func (s *Server) listCases(w http.ResponseWriter, r *http.Request, credentials c
 	}
 
 	items := []investigationItem{}
-	for _, investigation := range s.cases.Filter(status, assignee) {
-		summaries, _ := s.index.LocalSummaries(investigation.EventIDs)
-		item := investigationItem{Investigation: investigation, EventCount: len(investigation.EventIDs)}
+	for _, listed := range s.cases.Select(investigations.Selection{Status: status, Assignee: assignee, Archived: archived}) {
+		summaries, _ := s.index.LocalSummaries(listed.EventIDs)
+		item := investigationItem{Investigation: listed.Investigation, EventCount: len(listed.EventIDs),
+			MaxSeverity: listed.KeptSeverity, KeptEvents: len(listed.Kept)}
+		kept := map[string]bool{}
+		for _, id := range listed.Kept {
+			kept[id] = true
+		}
 		for _, e := range summaries {
+			if !kept[e.ID] {
+				item.IndexedOnlyEvents++
+			}
 			if evidenceindex.Rank(e.Severity) > evidenceindex.Rank(item.MaxSeverity) {
 				item.MaxSeverity = e.Severity
 			}
 		}
+		item.GoneEvents = item.EventCount - item.KeptEvents - item.IndexedOnlyEvents
 		items = append(items, item)
 	}
 	send(w, 200, map[string]any{"investigations": items})
 }
 
 func (s *Server) getCase(w http.ResponseWriter, r *http.Request, _ caller) {
-	investigation, err := s.cases.Get(r.PathValue("id"))
+	investigation, evidence, err := s.cases.Detail(r.PathValue("id"), false)
 	if err != nil {
 		s.caseError(w, err)
 		return
 	}
 
-	send(w, 200, s.caseEvents(investigation))
+	send(w, 200, caseDetail(investigation, evidence))
 }
 
 func (s *Server) caseError(w http.ResponseWriter, err error) {
@@ -147,6 +182,20 @@ func (s *Server) caseError(w http.ResponseWriter, err error) {
 		fail(w, 400, "invalid_argument", "invalid investigation fields")
 	case errors.Is(err, investigations.ErrNotFound):
 		fail(w, 404, "not_found", "investigation not found")
+	case errors.Is(err, investigations.ErrArchived):
+		fail(w, 409, "archived", "the investigation is archived and read-only; restore it to change it")
+	case errors.Is(err, investigations.ErrLastCopy):
+		fail(w, 403, "last_copy", "no other lasting copy of this event could be confirmed in the stored evidence or in another investigation; "+
+			"detaching would destroy it and needs investigations.delete")
+	case errors.Is(err, investigations.ErrNotArchived):
+		fail(w, 409, "not_archived", "archive the investigation before deleting it")
+	case errors.Is(err, investigations.ErrActiveLimit):
+		fail(w, 409, "conflict", fmt.Sprintf("%d active investigations maximum; archive one to make room", investigations.MaxInvestigations))
+	case errors.Is(err, investigations.ErrArchivedLimit):
+		fail(w, 409, "conflict", fmt.Sprintf("%d archived investigations maximum; delete one to make room", investigations.MaxArchived))
+	case errors.Is(err, investigations.ErrCopyLeft):
+		fail(w, 503, "unavailable", "the change was saved, but a stored evidence copy could not be removed from disk; "+
+			"a detach can be repeated, a deletion finishes at the next start")
 	case errors.Is(err, investigations.ErrLimit):
 		fail(w, 409, "conflict", "investigation quota reached")
 	default:
@@ -184,7 +233,16 @@ func (s *Server) caseResultDetail(
 		return
 	}
 
-	send(w, status, s.caseEvents(investigation))
+	s.sendCase(w, investigation.ID, status)
+}
+
+func (s *Server) sendCase(w http.ResponseWriter, id string, status int) {
+	current, evidence, err := s.cases.Detail(id, false)
+	if err != nil {
+		s.caseError(w, err)
+		return
+	}
+	send(w, status, caseDetail(current, evidence))
 }
 
 func actorOf(credentials caller) investigations.Actor {
@@ -321,6 +379,61 @@ func (s *Server) patchCase(w http.ResponseWriter, r *http.Request, credentials c
 	s.caseResultDetail(w, r, credentials, investigation, err, "investigation.assign", detail, 200)
 }
 
+// noBody accepts an absent body or an empty JSON object.
+func noBody(w http.ResponseWriter, r *http.Request) bool {
+	if r.ContentLength == 0 {
+		return true
+	}
+	return strictBody(w, r, &struct{}{})
+}
+
+func (s *Server) archiveCase(w http.ResponseWriter, r *http.Request, credentials caller) {
+	if !noBody(w, r) {
+		return
+	}
+	change, action := s.cases.Archive, "investigation.archive"
+	if strings.HasSuffix(r.URL.Path, "/restore") {
+		change, action = s.cases.Restore, "investigation.restore"
+	}
+	investigation, err := change(r.PathValue("id"), actorOf(credentials))
+	s.caseResult(w, r, credentials, investigation, err, action, 200)
+}
+
+var errAudit = errors.New("audit trail is unavailable")
+
+// deleteCase permanently removes an archived investigation. The audit record
+// (id and counts, never text) is appended first: without it nothing is deleted,
+// and a removal that then fails adds a second record with outcome error.
+func (s *Server) deleteCase(w http.ResponseWriter, r *http.Request, credentials caller) {
+	id := r.PathValue("id")
+	detail := ""
+	released, err := s.cases.Delete(id, func(released investigations.Released) error {
+		detail = fmt.Sprintf("events=%d kept_events=%d kept_bytes=%d notes=%d",
+			released.Events, released.KeptEvents, released.KeptBytes, released.Notes)
+		if s.recordDetail(r, credentials.session.Principal, "investigation.delete", id, "ok", detail) != nil {
+			return errAudit
+		}
+		return nil
+	})
+	if errors.Is(err, errAudit) {
+		fail(w, 503, "unavailable", "audit trail is unavailable; nothing was deleted")
+		return
+	}
+	if err != nil {
+		target := id
+		if errors.Is(err, investigations.ErrNotFound) {
+			target = "" // an unknown id is request text, not a case
+		}
+		if s.recordDetail(r, credentials.session.Principal, "investigation.delete", target, "error", detail) != nil {
+			fail(w, 503, "unavailable", "audit trail is unavailable")
+			return
+		}
+		s.caseError(w, err)
+		return
+	}
+	send(w, 200, map[string]any{"id": id, "deleted": true, "released": released})
+}
+
 func (s *Server) noteCase(w http.ResponseWriter, r *http.Request, credentials caller) {
 	var body struct {
 		Text string `json:"text"`
@@ -335,12 +448,48 @@ func (s *Server) noteCase(w http.ResponseWriter, r *http.Request, credentials ca
 }
 
 func (s *Server) attachCase(w http.ResponseWriter, r *http.Request, credentials caller) {
-	attach := r.Method == "PUT"
-	action := "investigation.detach"
-	if attach {
-		action = "investigation.attach"
-	}
+	investigation, err := s.cases.AttachBy(r.PathValue("id"), r.PathValue("event_id"), true, actorOf(credentials))
+	s.caseResult(w, r, credentials, investigation, err, "investigation.attach", 200)
+}
 
-	investigation, err := s.cases.AttachBy(r.PathValue("id"), r.PathValue("event_id"), attach, actorOf(credentials))
-	s.caseResult(w, r, credentials, investigation, err, action, 200)
+// detachCase needs investigations.write while a durable copy survives elsewhere.
+// Dropping the last copy destroys evidence, like deleting a case, and needs the
+// same permission. That is decided while the store holds its write lock, and a
+// drop is audited before it happens.
+func (s *Server) detachCase(w http.ResponseWriter, r *http.Request, credentials caller) {
+	const action = "investigation.detach"
+	id, eventID, principal := r.PathValue("id"), r.PathValue("event_id"), credentials.session.Principal
+	detail := ""
+	investigation, err := s.cases.Detach(id, eventID, actorOf(credentials), func(last bool) error {
+		if last && !s.grants(principal).has(permission.InvestigationsDelete) {
+			detail = fmt.Sprintf("event=%s dropped_copy=false last_copy=true", eventID)
+			return investigations.ErrLastCopy
+		}
+		detail = fmt.Sprintf("event=%s dropped_copy=true last_copy=%t", eventID, last)
+		if s.recordDetail(r, principal, action, id, "ok", detail) != nil {
+			return errAudit
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errAudit):
+		fail(w, 503, "unavailable", "audit trail is unavailable; nothing was detached")
+	case errors.Is(err, investigations.ErrLastCopy):
+		if s.recordDetail(r, principal, action, id, "denied", detail) != nil {
+			fail(w, 503, "unavailable", "audit trail is unavailable")
+			return
+		}
+		s.caseError(w, err)
+	case err != nil && detail != "":
+		// The drop was audited as decided but did not complete.
+		if s.recordDetail(r, principal, action, id, "error", detail) != nil {
+			fail(w, 503, "unavailable", "audit trail is unavailable")
+			return
+		}
+		s.caseError(w, err)
+	case err == nil && detail != "":
+		s.sendCase(w, investigation.ID, 200) // already audited
+	default:
+		s.caseResult(w, r, credentials, investigation, err, action, 200)
+	}
 }
