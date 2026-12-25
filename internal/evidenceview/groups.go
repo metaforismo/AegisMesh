@@ -120,6 +120,8 @@ type Reading struct {
 	Assessment string   `json:"assessment"`
 	Summary    string   `json:"summary"`
 	Basis      []string `json:"basis"`
+	// Mixed is as in Actor.
+	Mixed bool `json:"mixed"`
 }
 
 // Brief returns the session's summary form.
@@ -128,7 +130,7 @@ func (s *Session) Brief() VisitSummary {
 		ID: s.ID, Source: s.Source, Locality: s.Locality, FirstSeen: s.FirstSeen, LastSeen: s.LastSeen, DurationMS: s.DurationMS, EventCount: s.EventCount,
 		Sensors: s.Sensors, SensorKinds: s.SensorKinds, ClassificationCounts: s.ClassificationCounts, RuleIDs: s.RuleIDs,
 		MaxSeverity: s.MaxSeverity, CampaignID: s.CampaignID,
-		Actor: Reading{Assessment: s.Actor.Assessment, Summary: s.Actor.Summary, Basis: s.Actor.Basis},
+		Actor: Reading{Assessment: s.Actor.Assessment, Summary: s.Actor.Summary, Basis: s.Actor.Basis, Mixed: s.Actor.Mixed},
 	}
 }
 

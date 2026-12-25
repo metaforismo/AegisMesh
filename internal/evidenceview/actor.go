@@ -78,7 +78,10 @@ type Actor struct {
 	Summary    string `json:"summary"`
 	// Basis lists the present signals the assessment rests on, in signal
 	// order; it is empty when no assessment is made.
-	Basis   []string      `json:"basis"`
+	Basis []string `json:"basis"`
+	// Mixed: the events named more than one kind of client, so the assessment
+	// and the pace cover them together.
+	Mixed   bool          `json:"mixed"`
 	Signals []ActorSignal `json:"signals"`
 }
 
@@ -348,6 +351,15 @@ func assessActor(items []interaction, rules map[string]bool) Actor {
 		present[signal.Code] = signal.Present
 	}
 	a.Assessment, a.Summary, a.Basis = actorRule(len(items), present)
+	clients := map[string]bool{}
+	for _, item := range items {
+		if item.client != "" {
+			clients[item.client] = true
+		}
+	}
+	if a.Mixed = len(clients) > 1; a.Mixed {
+		a.Summary += fmt.Sprintf(" The visit named %d kinds of client, so this reading and the pace mix them; each part is listed apart.", len(clients))
+	}
 	return a
 }
 
