@@ -104,7 +104,26 @@ type View struct {
 	Sensor     string `json:"sensor,omitempty"`
 	// Overflow marks the item that counts what exceeded the inbox's rate.
 	Overflow bool `json:"overflow,omitempty"`
+	// Seen says whether the source was seen before the visit this is about:
+	// first_time, before, unknown, or empty where that is not asked. It is
+	// looked up when the item is read, never stored with it.
+	Seen string `json:"seen,omitempty"`
 }
+
+// WithVisitor adds what the visitor memory knows of the item's source, in fixed
+// words. first and since are times written by the memory.
+func (v View) WithVisitor(seen string, first, since time.Time) View {
+	v.Seen = seen
+	switch seen {
+	case "first_time":
+		v.Summary += " This is the first visit from this source since " + since.UTC().Format(visitorDate) + ", as far back as visits are remembered."
+	case "before":
+		v.Summary += " This source was seen before, first on " + first.UTC().Format(visitorDate) + "."
+	}
+	return v
+}
+
+const visitorDate = "2 January 2006"
 
 // Preferences select which items a principal sees. account_security items
 // are always shown and are not filtered by severity.

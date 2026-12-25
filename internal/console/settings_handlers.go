@@ -14,6 +14,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/audit"
 	"github.com/metaforismo/aegismesh/internal/console/investigations"
 	"github.com/metaforismo/aegismesh/internal/console/settings"
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/eventexport"
 	"github.com/metaforismo/aegismesh/internal/fleet/protocol"
 )
@@ -264,7 +265,29 @@ func (s *Server) evidenceItems(local *Server) []settingItem {
 			fmt.Sprintf("%d indexed; history %s", stats.Events, stats.History), "text"),
 		s.item("console.case_evidence_max_bytes", "Evidence kept with investigations, limit", caseEvidenceLimit(s.cfg.CaseEvidenceMaxBytes), "bytes"),
 		observed("console.case_evidence", "Evidence kept with investigations", caseEvidenceUse(local), "text"),
+		s.item("console.visitor_memory_days", "Visitor memory, days kept after the last event", s.memoryDays(local), "count"),
+		observed("console.visitor_memory", "Visitor memory", memoryText(memoryStatus(local)), "text"),
 	)
+}
+
+func memoryStatus(local *Server) visitormemory.Status {
+	if local == nil {
+		return visitormemory.Status{State: visitormemory.StateOff}
+	}
+	return local.memory.Status(time.Now())
+}
+
+func (s *Server) memoryDays(local *Server) string {
+	switch days := s.cfg.VisitorMemoryDays; {
+	case days < 0:
+		return "off"
+	case days > 0:
+		return strconv.Itoa(days)
+	}
+	if days := memoryStatus(local).MaxAgeDays; days > 0 {
+		return strconv.Itoa(days) + " (as storage.retention.max_age_days)"
+	}
+	return "as storage.retention.max_age_days"
 }
 
 func caseEvidenceLimit(bytes int64) string {

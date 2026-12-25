@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
 )
@@ -21,6 +22,10 @@ type OverviewResponse struct {
 	// PreviousWindowCoverage the same for the window it is compared with.
 	WindowCoverage         evidenceview.WindowCoverage `json:"window_coverage"`
 	PreviousWindowCoverage evidenceview.WindowCoverage `json:"previous_window_coverage"`
+	// SourcesSeen splits totals.sources by whether an address was seen before
+	// the window; the three add up to it.
+	SourcesSeen   evidenceview.SeenCounts `json:"sources_seen"`
+	VisitorMemory visitormemory.Status    `json:"visitor_memory"`
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ caller) {
@@ -51,6 +56,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, _ caller) {
 		PreviousVisitorEvents:  overview.PreviousTotals.Events - overview.PreviousTotals.CorrelationSignal,
 		WindowCoverage:         evidenceview.IndexCoverage(overview.Index, from, now),
 		PreviousWindowCoverage: evidenceview.IndexCoverage(overview.Index, from.Add(-duration), from),
+		SourcesSeen:            s.countSeen(overview.WindowSources, from),
+		VisitorMemory:          s.memory.Status(now),
 	})
 }
 

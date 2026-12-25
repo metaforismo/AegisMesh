@@ -23,6 +23,8 @@ import (
 
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/console/auth"
+	"github.com/metaforismo/aegismesh/internal/console/tenant"
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/demoseed"
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
@@ -153,11 +155,59 @@ func TestPerfSeededConsole(t *testing.T) {
 	report.add("backfill (storage read + validate + verify + index add, as runtime buildConsole): %d envelopes in %s; retained %d (history %s)", read, backfill.Round(time.Millisecond), stats.Events, stats.History)
 	report.add("index heap: %.1f MiB live heap after GC for %d retained entries (%.0f B/entry; includes index structures)", float64(after-before)/(1<<20), stats.Events, float64(after-before)/float64(max(stats.Events, 1)))
 
+	// The same read with a visitor memory beside the index, as the runtime does
+	// it: first without a stored summary, then with the one the first left.
+	stateDir := filepath.Join(t.TempDir(), "console")
+	paths, err := tenant.Prepare(stateDir, []string{"default"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var memory *visitormemory.Memory
+	for _, stage := range []string{"built from stored evidence", "loaded, stored evidence passed over"} {
+		beside, err := evidenceindex.New(cfg.Console.IndexMaxEvents, observe.NewRegistry())
+		if err != nil {
+			t.Fatal(err)
+		}
+		heapBefore := heapInUse()
+		start = time.Now()
+		memory = visitormemory.Open(paths["default"], visitormemory.Options{Tenant: "default", MaxAge: 30 * 24 * time.Hour, Events: beside.SourceEvents})
+		loaded := time.Since(start)
+		if err := reader.ForEachPlain(func(e event.Envelope, at storage.Position, ok bool) {
+			if !ok || e.Validate() != nil || e.VerifyIntegrity() != nil {
+				t.Fatal("corrupt seeded envelope")
+			}
+			if summary, added := beside.Insert(e, ""); added {
+				memory.Replay(summary, visitormemory.Position(at))
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		memory.Ready(time.Now())
+		total := time.Since(start)
+		start = time.Now()
+		memory.Begin(time.Now())
+		if err := memory.Close(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		status := memory.Status(time.Now())
+		report.add("backfill with visitor memory, %s: %s (index alone %s; file read %s), save %s; %d addresses, %d campaigns, %d evicted; %.1f MiB heap for both",
+			stage, total.Round(time.Millisecond), backfill.Round(time.Millisecond), loaded.Round(time.Millisecond), time.Since(start).Round(time.Millisecond),
+			status.Sources, len(memory.Campaigns().List), status.EvictedSources, float64(heapInUse()-heapBefore)/(1<<20))
+	}
+	size := int64(0)
+	entries, _ := os.ReadDir(filepath.Join(paths["default"], "visitors"))
+	for _, entry := range entries {
+		if info, err := entry.Info(); err == nil {
+			size += info.Size()
+		}
+	}
+	report.add("visitor memory on disk: %.2f MiB in %d files", float64(size)/(1<<20), len(entries))
+
 	decoys, markers := DecoyCatalog(cfg)
 	facts := PostureFacts(cfg)
 	s, err := New(Options{
 		Posture: &facts, Decoys: decoys, Honeytokens: markers, Config: cfg.Console,
-		StateDir: filepath.Join(t.TempDir(), "console"), Index: index, Runtime: absentRuntime{}, Meter: observe.NewRegistry(),
+		StateDir: stateDir, Index: index, Runtime: absentRuntime{}, Meter: observe.NewRegistry(), Memories: map[string]*visitormemory.Memory{"default": memory},
 		TenantIndexes: map[string]*evidenceindex.Index{},
 	})
 	if err != nil {
@@ -230,6 +280,7 @@ func TestPerfSeededConsole(t *testing.T) {
 		{"digest 7d", "/api/v1/digest?window=7d"},
 		{"sources 24h", "/api/v1/sources?window=24h"},
 		{"sources 24h sort=severity", "/api/v1/sources?window=24h&sort=severity"},
+		{"sources remembered", "/api/v1/sources?scope=remembered"},
 		{"decoys 24h", "/api/v1/decoys?window=24h"},
 		{"honeytokens 24h", "/api/v1/honeytokens?window=24h"},
 		{"recommendations", "/api/v1/recommendations"},
@@ -252,7 +303,8 @@ func TestPerfSeededConsole(t *testing.T) {
 	appendOne := func() {
 		e := benchEnvelope(extra)
 		extra++
-		index.Add(e)
+		summary, _ := index.Insert(e, "")
+		memory.Record(summary, visitormemory.Position{})
 	}
 	for _, endpoint := range []struct{ name, path string }{
 		{"sessions 24h, append before each", "/api/v1/sessions?window=24h&limit=50"},

@@ -182,7 +182,10 @@ func (s *Server) rawPosture() posture.Report {
 		copied.OverlayIgnored, copied.OverlayProblem = s.live.ignoredAtStartup(), s.overlay.Problem()
 		facts = &copied
 	}
-	return posture.Evaluate(facts, posture.FromSnapshot(s.index.SharedAnalysis()), time.Now())
+	now := time.Now()
+	evidence := posture.FromSnapshot(s.index.SharedAnalysis())
+	evidence.Memory = memoryFacts(s.memory.Status(now))
+	return posture.Evaluate(facts, evidence, now)
 }
 
 // acceptances returns the unexpired acceptances that apply; none while editing is off.

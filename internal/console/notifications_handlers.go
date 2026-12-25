@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -136,15 +137,26 @@ func (s *Server) derivePass(force bool) {
 
 // deriveCampaigns notifies campaign ids not seen before, oldest first.
 func (s *Server) deriveCampaigns(wall time.Time) {
-	set := s.analysis().Campaigns()
+	analysis := s.analysis()
+	set := analysis.Campaigns()
+	s.remember(analysis)
+	remembered := s.memory.Campaigns()
 	state := s.inbox.Derive()
 	seen := map[string]bool{}
 	for _, id := range state.Campaigns {
 		seen[id] = true
 	}
 	changed := false
-	for i := len(set.Campaigns) - 1; i >= 0; i-- {
-		campaign := set.Campaigns[i]
+	campaigns := slices.Clone(set.Campaigns)
+	for _, campaign := range onlyRemembered(remembered, set) {
+		// The second address came just now, the first before the sample begins.
+		if !beforeSample(campaign, analysis.snapshot) {
+			campaigns = append(campaigns, evidenceview.Campaign{ID: campaign.ID, SessionCount: campaign.Visits, SourceCount: campaign.Sources, LastSeen: campaign.LastSeen})
+		}
+	}
+	slices.SortStableFunc(campaigns, func(a, b evidenceview.Campaign) int { return strings.Compare(b.LastSeen, a.LastSeen) })
+	for i := len(campaigns) - 1; i >= 0; i-- {
+		campaign := campaigns[i]
 		if seen[campaign.ID] {
 			continue
 		}
@@ -152,7 +164,11 @@ func (s *Server) deriveCampaigns(wall time.Time) {
 		if err != nil || at.After(wall) {
 			at = wall
 		}
-		s.inbox.Add(notifications.Campaign(campaign, at), wall)
+		// A campaign that was one before the sample begins is not new, whatever
+		// this inbox still remembers of it.
+		if known, ok := remembered.Get(campaign.ID); !ok || !beforeSample(known, analysis.snapshot) {
+			s.inbox.Add(notifications.Campaign(campaign, at), wall)
+		}
 		state.Campaigns = append(state.Campaigns, campaign.ID)
 		seen[campaign.ID], changed = true, true
 	}
@@ -253,6 +269,9 @@ func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request, crede
 		filter.Cursor = seq
 	}
 	page := s.inbox.List(s.viewer(credentials.session.Principal), filter)
+	for i := range page.Items {
+		page.Items[i] = s.withVisitor(page.Items[i])
+	}
 	send(w, 200, struct {
 		notifications.Page
 		Limits map[string]int `json:"limits"`
@@ -384,6 +403,21 @@ type notificationFrame struct {
 	CreatedAt  string             `json:"created_at"`
 	Link       notifications.Link `json:"link"`
 	GroupCount int                `json:"group_count"`
+	Seen       string             `json:"seen,omitempty"`
+}
+
+// withVisitor says whether the source of an evidence item had been here before.
+// Only items that already name a source to this reader are looked up.
+func (s *Server) withVisitor(view notifications.View) notifications.View {
+	at, err := time.Parse(time.RFC3339Nano, view.CreatedAt)
+	if view.Source == "" || err != nil {
+		return view
+	}
+	now := time.Now()
+	place, status := s.memory.PlaceOf(view.Source, at, now), s.memory.Status(now)
+	first, _ := time.Parse(time.RFC3339Nano, place.FirstSeen)
+	since, _ := time.Parse(time.RFC3339Nano, status.CompleteSince)
+	return view.WithVisitor(place.Seen, first, since)
 }
 
 // notificationStream is a sibling of the event stream carrying only inbox
@@ -470,10 +504,10 @@ func (s *Server) notificationStream(w http.ResponseWriter, r *http.Request, cred
 			}
 			switch {
 			case event.Item != nil && s.inbox.Visible(viewer, event.Item):
-				view := notifications.Project(*event.Item, false)
+				view := s.withVisitor(notifications.Project(*event.Item, false))
 				if !write("notification", notificationFrame{
 					ID: view.ID, Kind: view.Kind, Severity: view.Severity, Title: view.Title, Summary: view.Summary,
-					CreatedAt: view.CreatedAt, Link: view.Link, GroupCount: view.GroupCount,
+					CreatedAt: view.CreatedAt, Link: view.Link, GroupCount: view.GroupCount, Seen: view.Seen,
 				}) || !write("unread", map[string]int{"unread": s.inbox.Unread(viewer)}) {
 					return
 				}

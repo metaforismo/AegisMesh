@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
 )
@@ -43,6 +44,7 @@ func ListCampaigns(set evidenceview.CampaignSet, bounds evidenceindex.Snapshot, 
 
 func (s *Server) campaignSet() (evidenceview.CampaignSet, evidenceindex.Snapshot) {
 	analysis := s.analysis()
+	s.remember(analysis)
 	return analysis.Campaigns(), analysis.snapshot
 }
 
@@ -51,7 +53,61 @@ func (s *Server) campaigns(w http.ResponseWriter, r *http.Request, _ caller) {
 		return
 	}
 	set, snapshot := s.campaignSet()
-	boundedJSON(w, ListCampaigns(set, snapshot, time.Now()))
+	list := ListCampaigns(set, snapshot, time.Now())
+	known := s.memory.Campaigns()
+	items := make([]CampaignItem, 0, len(list.Items))
+	for _, campaign := range list.Items {
+		items = append(items, campaignItem(campaign, known, snapshot))
+	}
+	remembered := onlyRemembered(known, set)
+	boundedJSON(w, struct {
+		CampaignList
+		Items []CampaignItem `json:"items"`
+		// Remembered lists the campaigns that only the visitor memory shows,
+		// newest last sighting first: the sample has at most one of their
+		// addresses. Its figures are the memory's.
+		Remembered      []visitormemory.Campaign `json:"remembered"`
+		TotalRemembered int                      `json:"total_remembered"`
+		VisitorMemory   visitormemory.Status     `json:"visitor_memory"`
+	}{list, items, remembered[:min(len(remembered), evidenceview.CampaignListLimit)], len(remembered), s.memory.Status(time.Now())})
+}
+
+// onlyRemembered lists the campaigns of the visitor memory that the sample's
+// grouping does not have.
+func onlyRemembered(known *visitormemory.Campaigns, set evidenceview.CampaignSet) []visitormemory.Campaign {
+	sampled := map[string]bool{}
+	for _, campaign := range set.Campaigns {
+		sampled[campaign.ID] = true
+	}
+	out := []visitormemory.Campaign{}
+	for _, campaign := range known.List {
+		if !sampled[campaign.ID] {
+			out = append(out, campaign)
+		}
+	}
+	return out
+}
+
+// campaignResponse is the GET /api/v1/campaigns/{id} body.
+type campaignResponse struct {
+	evidenceview.CampaignDetail
+	EventIDsSample []string `json:"event_ids_sample"`
+	// FiguresFrom is sample, or memory when only the memory shows the campaign.
+	FiguresFrom  string                  `json:"figures_from"`
+	Memory       *visitormemory.Campaign `json:"memory"`
+	BeforeSample bool                    `json:"before_sample"`
+	// RememberedVisits lists at most 50 remembered visits, newest first.
+	RememberedVisits []visitormemory.Member `json:"remembered_visits"`
+	GeneratedAt      string                 `json:"generated_at"`
+	Bounds           evidenceindex.Snapshot `json:"bounds"`
+	VisitorMemory    visitormemory.Status   `json:"visitor_memory"`
+}
+
+func (s *Server) sendCampaign(w http.ResponseWriter, response campaignResponse) {
+	now := time.Now()
+	response.RememberedVisits = s.rememberedVisits(response.ID)
+	response.GeneratedAt, response.VisitorMemory = now.UTC().Format(time.RFC3339Nano), s.memory.Status(now)
+	boundedJSON(w, response)
 }
 
 func (s *Server) campaign(w http.ResponseWriter, r *http.Request, _ caller) {
@@ -70,14 +126,21 @@ func (s *Server) campaign(w http.ResponseWriter, r *http.Request, _ caller) {
 			for _, e := range campaign.EventSample(campaignSampleLimit, nil) {
 				sample = append(sample, e.ID)
 			}
-			boundedJSON(w, struct {
-				evidenceview.CampaignDetail
-				EventIDsSample []string               `json:"event_ids_sample"`
-				GeneratedAt    string                 `json:"generated_at"`
-				Bounds         evidenceindex.Snapshot `json:"bounds"`
-			}{campaign.Detail(), sample, time.Now().UTC().Format(time.RFC3339Nano), snapshot})
+			item := campaignItem(campaign, s.memory.Campaigns(), snapshot)
+			s.sendCampaign(w, campaignResponse{
+				CampaignDetail: campaign.Detail(), EventIDsSample: sample, FiguresFrom: figuresSample, Bounds: snapshot,
+				Memory: item.Memory, BeforeSample: item.BeforeSample,
+			})
 			return
 		}
 	}
-	fail(w, 404, "not_found", "campaign is not present in the retained analysis sample")
+	if remembered, ok := s.memory.Campaigns().Get(id); ok {
+		detail := s.rememberedCampaign(remembered)
+		s.sendCampaign(w, campaignResponse{
+			CampaignDetail: detail, EventIDsSample: []string{}, FiguresFrom: figuresMemory, Bounds: snapshot,
+			Memory: &remembered, BeforeSample: beforeSample(remembered, snapshot),
+		})
+		return
+	}
+	fail(w, 404, "not_found", "campaign is neither in the retained analysis sample nor remembered")
 }

@@ -29,6 +29,9 @@ type Input struct {
 	// Sessions optionally supplies evidenceview.Sessions(Tenant, Bounds.Events)
 	// already derived from the same snapshot; nil derives them here.
 	Sessions []evidenceview.Session
+	// Seen optionally says for each address whether it was seen before a time
+	// (evidenceview.SeenCounts); nil leaves that open.
+	Seen func(sources []string, before time.Time) []string
 }
 
 // Report is a comparison of adjacent half-open windows, not incident attribution.
@@ -107,7 +110,7 @@ func Build(in Input) (Report, error) {
 			Interpretation:          "Retained observations, not incidents, client attribution or technique execution; no scheduler or delivery.",
 			History:                 in.Bounds.Index.History,
 			ScanTruncated:           in.Bounds.Truncated,
-			SourceComparison:        "New means absent from the preceding sampled window, not first-ever seen.",
+			SourceComparison:        "new_sources and returning_sources compare with the preceding sampled window only. visit_groups.seen, when it is not null, says who was never seen before, as far as the visitor memory reaches.",
 			InvestigationsAvailable: in.OpenInvestigations != nil,
 			RecommendationExcluded:  in.RecommendationExcluded,
 			RecommendationMissing:   in.RecommendationMissing,
@@ -148,7 +151,11 @@ func Build(in Input) (Report, error) {
 		sessions = evidenceview.Sessions(in.Tenant, in.Bounds.Events)
 	}
 	// The digest window is half-open; a visit starting at as_of is not in it.
-	out.VisitGroups = evidenceview.GroupVisitsBy(sessions, from, in.AsOf.Add(-time.Nanosecond))
+	var seen func([]string) []string
+	if in.Seen != nil {
+		seen = func(sources []string) []string { return in.Seen(sources, from) }
+	}
+	out.VisitGroups = evidenceview.GroupVisitsSeen(sessions, from, in.AsOf.Add(-time.Nanosecond), seen)
 	for _, s := range sessions {
 		if s.Automation.Assessment != "consistent_with_automation" {
 			continue
@@ -215,12 +222,14 @@ func visitLines(groups evidenceview.VisitGroups) map[string]any {
 		Label    string `json:"label"`
 		Visitors int    `json:"visitors"`
 		Visits   int    `json:"visits"`
+
+		Seen *evidenceview.SeenCounts `json:"seen"`
 	}
 	lines := []line{}
 	for _, g := range groups.Groups {
-		lines = append(lines, line{g.Code, g.Label, g.Visitors, g.Visits})
+		lines = append(lines, line{g.Code, g.Label, g.Visitors, g.Visits, g.Seen})
 	}
-	return map[string]any{"visitors": groups.Visitors, "visits": groups.Visits, "groups": lines, "ungrouped": groups.Ungrouped, "note": groups.Note}
+	return map[string]any{"visitors": groups.Visitors, "seen_before_the_window": groups.Seen, "visits": groups.Visits, "groups": lines, "ungrouped": groups.Ungrouped, "note": groups.Note}
 }
 
 func totals(events []evidenceindex.Summary) evidenceindex.Totals {

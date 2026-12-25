@@ -11,6 +11,7 @@ import (
 
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/console/audit"
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/version"
 )
 
@@ -98,7 +99,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request, _ caller) {
 			}
 		}
 	}
-	response.Components = append(response.Components, storage, index, sensors, s.fleetComponent(local), s.oidcComponent(),
+	response.Components = append(response.Components, storage, index, memoryComponent(local), sensors, s.fleetComponent(local), s.oidcComponent(),
 		s.settingsComponent())
 	send(w, 200, response)
 }
@@ -143,6 +144,19 @@ func (s *Server) oidcComponent() component {
 	default:
 		return component{ID: "oidc", Status: "degraded", Detail: "issuer discovery pending or failing; token sign-in unaffected"}
 	}
+}
+
+// memoryComponent reports whether visits are remembered beyond the index.
+func memoryComponent(local *Server) component {
+	status := memoryStatus(local)
+	out := component{ID: "visitor_memory", Status: "ok", Detail: memoryText(status)}
+	switch {
+	case memoryFacts(status).Problem != "":
+		out.Status = "degraded"
+	case status.State == visitormemory.StateOff:
+		out.Status = "off"
+	}
+	return out
 }
 
 // settingsComponent reports whether the settings overlay applies.
