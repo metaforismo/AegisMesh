@@ -2,23 +2,16 @@
 // roles and their refusals, permission checks that follow an account's
 // current role, the editable console settings overlay with its history and
 // /meta, accepted posture risk, `--settings-editing off` and `--round6 off`.
-import { test, before, after } from 'node:test';
+import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { startMock } from './mockproc.mjs';
 import { PERMISSIONS, PERMISSION_IDS, BUILTIN, SEED_ROLE_IDS, wouldLeaveNoAdmin, checkRoleBody, formatSeconds } from '../devserver/mock-roles.mjs';
 
-const start = (args) => new Promise((resolve, reject) => {
-  const port = 24000 + Math.floor(Math.random() * 1000);
-  const proc = spawn(process.execPath, [fileURLToPath(new URL('../devserver/mock-server.mjs', import.meta.url)), '--port', String(port), ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const t = setTimeout(() => reject(new Error('mock did not start')), 30000);
-  proc.stdout.on('data', (d) => { if (String(d).includes('console mock on')) { clearTimeout(t); resolve({ proc, base: `http://127.0.0.1:${port}` }); } });
-});
+const start = async (args) => ({ base: await startMock(...args) });
 let on;
 let locked;
 let old;
 before(async () => { [on, locked, old] = await Promise.all([start([]), start(['--settings-editing', 'off']), start(['--round6', 'off'])]); });
-after(() => { on?.proc.kill(); locked?.proc.kill(); old?.proc.kill(); });
 
 async function login(base, token) {
   const res = await fetch(`${base}/api/v1/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
