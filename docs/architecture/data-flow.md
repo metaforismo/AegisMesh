@@ -21,8 +21,8 @@ internal/detect        prompt-injection/abuse rule engine (PI-*/EXF-*/ESC-*/OBS-
 internal/llm           Provider interface; deterministic local provider + remote `openai`/`ollama` adapters
 internal/egress        destination classifier shared by validate, LLM providers, and the webhook sink
 internal/event         versioned envelope, redaction, integrity hashing, bounded bus
-internal/agekey        bounded native X25519 public recipient/private identity parsing
-internal/storage       append-only evidence store, optional age/X25519 framing, rotation, retention, export
+internal/agekey        bounded native age (post-quantum, X25519) recipient/identity parsing
+internal/storage       append-only evidence store, optional age framing, rotation, retention, export
 internal/ecsexport     deterministic ECS-compatible read-boundary projection
 internal/recommend     pure deterministic evidence-to-proposal engine; no I/O or runtime dependency
 internal/demo          owned synthetic four-sensor scenario; loopback clients and verified summary
@@ -36,8 +36,8 @@ internal/evidenceindex bounded disposable console projection and SSE subscriptio
 internal/console       dedicated authenticated HTTP API and embedded static UI host
   /auth                token digests, bounded ephemeral sessions and login attempts
   /audit               fsynced hash-chained audit with bounded rotation
-  /investigations      private atomic operator annotations; no evidence mutations
-  /stateio             rooted fixed-name private state I/O
+  /investigations      private atomic operator annotations and verified copies of attached events; no evidence mutations
+  /stateio             rooted private state I/O; names never come from requests
 internal/admin         loopback listener: /healthz /readyz /metrics /version
 internal/ext           extension manifest schema, digest/signature verifier, subprocess host
 internal/migrate       clean-room importers (beelzebub YAML shapes)
@@ -74,7 +74,7 @@ flowchart LR
     SSHD --> J
     J --> L[Bounded event bus, two lanes:\nhigh-value reserve 1024 + ordinary 4096,\nreject new event when full, drops counted by class]
     L --> S{Composite sink}
-    S -->|"authoritative raw evidence written first"| M[(Evidence store\nplaintext JSONL or age/X25519 frames\nrotation + retention)]
+    S -->|"authoritative raw evidence written first"| M[(Evidence store\nplaintext JSONL or age frames\nrotation + retention)]
     S -.->|"optional offers, never blocking,\ndrops counted per consumer"| W[Webhook sink\nHMAC-signed batches]
     S -.-> X[Observer extension hosts\ndata-only]
     S --> R[Correlation engine:\nobserves raw classifications only]
@@ -156,7 +156,7 @@ flowchart TB
         COR[Correlation engine]
         WEB[Webhook sink]
         ST[Storage
-plaintext JSONL or opt-in age/X25519]
+plaintext JSONL or opt-in age]
         REC[Recommendation engine]
     end
     subgraph WORKER["Optional same-binary worker process"]
@@ -282,7 +282,7 @@ flowchart LR
     Reader[Plaintext startup reader] --> Index
     Index --> API[Dedicated console API and SSE]
     Operator[Authenticated operator] --> API
-    API --> Notes[Fixed-name atomic investigations]
+    API --> Notes[Atomic investigations with evidence copies]
     API --> Audit[Fsynced hash-chain audit]
     UI[Embedded UI FS snapshotted at startup] --> API
 ```

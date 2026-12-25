@@ -19,12 +19,12 @@ product lives in this repository under the same license.
 
 | Module | Version | License | Why |
 |---|---|---|---|
-| `github.com/coreos/go-oidc/v3` | `v3.21.0` | Apache-2.0 | Vetted ID-token issuer/audience/signature verification for opt-in SSO; avoids a custom JOSE verifier (ADR-0019) |
+| `github.com/coreos/go-oidc/v3` | `v3.22.0` | Apache-2.0 | Vetted ID-token issuer/audience/signature verification for opt-in SSO; avoids a custom JOSE verifier (ADR-0019) |
 | `golang.org/x/oauth2` | `v0.38.0` | BSD-3-Clause | Maintained Authorization Code/S256 exchange and confidential client authentication; token/refresh data is not persisted |
-| `github.com/go-jose/go-jose/v4` | `v4.1.4` | Apache-2.0 | go-oidc's JOSE dependency, used directly for bounded public JWK decoding and algorithm/kid selection; cryptography stays library-owned |
-| `filippo.io/age` | `v1.3.2` | BSD-3-Clause | Maintained native age/X25519 authenticated encryption; stdlib has no age format implementation (ADR-0016) |
+| `github.com/go-jose/go-jose/v4` | `v4.1.9` | Apache-2.0 | go-oidc's JOSE dependency, used directly for bounded public JWK decoding and algorithm/kid selection; cryptography stays library-owned |
+| `filippo.io/age` | `v1.4.0` | BSD-3-Clause | Maintained native age authenticated encryption, post-quantum and X25519; stdlib has no age format implementation (ADR-0016) |
 | gopkg.in/yaml.v3 | v3.0.1 | MIT (+Apache-2.0 portions) | Config parsing; YAML is a user-facing requirement and stdlib has none |
-| `golang.org/x/crypto` (`ssh` package) | `v0.59.0` | BSD-3-Clause | Maintained SSH transport and cryptographic protocol implementation; the standard library has no SSH server implementation |
+| `golang.org/x/crypto` (`ssh` package) | `v0.62.0` | BSD-3-Clause | Maintained SSH transport and cryptographic protocol implementation; the standard library has no SSH server implementation |
 
 The v0.1.0 release used only the YAML module. The SSH slice adds the pinned
 `x/crypto` module. Metrics exposition, CLI dispatch, JSON-RPC/MCP handling,
@@ -91,6 +91,27 @@ go-internal:
 `4835612df0098ca95f8e7d9e3bffcb02358d435dbb38057c844c99d7f725eb20`.
 These are inspected license texts, not conclusions inferred from an SBOM.
 Current gate execution is recorded in [verification.md](verification.md).
+
+### age 1.4.0 (2026-12-25)
+
+Reviewed by Claude in the introducing change, which replaces Dependabot PR #112;
+independent human review is not recorded. age moves from v1.3.2 to **v1.4.0**.
+
+- **No new module.** Its `go.mod` is identical to v1.3.2's, and the set of
+  packages linked into `cmd/aegismesh` is unchanged. `filippo.io/hpke v0.4.0`,
+  already linked, now also runs: it implements the post-quantum recipient.
+- The LICENSE is byte-identical (SHA-256 above), BSD-3-Clause.
+- Two more constructors are used, `ParseHybridRecipient` and
+  `ParseHybridIdentity`. `ParseX25519Recipient` is deprecated upstream and kept
+  for existing configurations.
+- Not used, and still refused as input: plugins, tagged (`age1tag1`,
+  `age1tagpq1`) and SSH recipients, passphrases, armor.
+
+The current graph has eighteen non-main modules, all passing
+`make license-check`: those reviewed on this page, with `x/crypto v0.62.0`,
+`x/sys v0.51.0`, `x/net v0.65.0`, `x/term v0.49.0`, `x/text v0.45.0`,
+`go-oidc v3.22.0` and `go-jose v4.1.9`. Versions in the dated reviews are those
+of their date.
 
 ## SBOM and provenance strategy
 

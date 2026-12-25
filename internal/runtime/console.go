@@ -114,6 +114,11 @@ func (s *System) buildConsole() error {
 		UI:            consoleui.FS(),
 		Sources:       s.cfg.Sources,
 		Logger:        s.log,
+
+		EvidenceEncrypted: s.cfg.Storage.Encryption != nil && s.cfg.Storage.Encryption.Enabled,
+		EvidenceScan:      s.scanEvidence,
+		EvidenceStored:    s.storedEvidence,
+		EvidenceRoom:      s.evidenceRoom,
 	})
 	if err != nil {
 		return err
@@ -121,6 +126,49 @@ func (s *System) buildConsole() error {
 
 	s.consoleSrv = server
 	return nil
+}
+
+// scanEvidence visits every stored local event that passes validation. It is
+// incomplete when part of the store could not be read, encrypted history included.
+func (s *System) scanEvidence(visit func(event.Envelope)) (bool, error) {
+	complete := s.cfg.Storage.Encryption == nil || !s.cfg.Storage.Encryption.Enabled
+	if !complete {
+		return false, nil
+	}
+	err := s.store.Reader().ForEach(func(envelope event.Envelope) error {
+		if envelope.Validate() != nil || envelope.VerifyIntegrity() != nil {
+			complete = false
+			return nil
+		}
+		visit(envelope)
+		return nil
+	}, func(string, error) { complete = false })
+	return complete && err == nil, err
+}
+
+// storedEvidence confirms that one event is still in a plaintext segment. With
+// encrypted evidence the runtime cannot read history, so nothing is confirmed.
+// The newest events may still be in the store's write buffer, which is not
+// storage yet, so it is written out first.
+func (s *System) storedEvidence(id string, at time.Time) (event.Envelope, bool) {
+	if s.store.Flush() != nil {
+		return event.Envelope{}, false
+	}
+	return s.store.Reader().FindPlain(id, at)
+}
+
+// evidenceRoom reports whether the console may write n more bytes of evidence
+// copies without crossing storage.min_free_bytes on its own file system.
+func (s *System) evidenceRoom(n int64) bool {
+	min := s.cfg.Storage.MinFreeBytes
+	if min <= 0 || s.freeBytes == nil {
+		return true
+	}
+	if s.diskLow.Load() {
+		return false
+	}
+	free, err := s.freeBytes(s.cfg.ConsoleStateDir())
+	return err != nil || free >= uint64(min)+uint64(max(n, 0)) // unknown is not low
 }
 
 // ConsoleAddr returns the bound console authority while the console is enabled and running.

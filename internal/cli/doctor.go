@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metaforismo/aegismesh/internal/agekey"
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/egress"
 	"github.com/metaforismo/aegismesh/internal/storage"
@@ -105,7 +106,13 @@ func (c *doctorCmd) Run(ctx context.Context, args []string) error {
 		}
 	}
 	if cfg.Storage.Encryption != nil && cfg.Storage.Encryption.Enabled {
-		add("ok", "storage-crypto", "age/X25519 evidence encryption enabled (.jsonl.age); runtime holds only the public recipient", "")
+		if agekey.IsPostQuantumKey(cfg.Storage.Encryption.Recipient) {
+			add("ok", "storage-crypto", "age post-quantum evidence encryption enabled (.jsonl.age); runtime holds only the public recipient", "")
+		} else {
+			add("info", "storage-crypto",
+				"age/X25519 evidence encryption enabled (.jsonl.age) with a classic key, which age 1.4.0 calls legacy; runtime holds only the public recipient",
+				"set an age1pq1... recipient from age-keygen 1.4.0 or later and keep the old identity for existing segments (POS-018)")
+		}
 	} else {
 		add("info", "storage-crypto",
 			"off in configuration — new data directories use plaintext JSONL; previously encrypted directories fail closed",

@@ -7,8 +7,9 @@ import (
 	"github.com/metaforismo/aegismesh/internal/console/stateio"
 )
 
-// ReadOpenCount reads fixed-name state without creating directories or probing writes.
-// A missing directory means annotations are unavailable; an empty existing store counts zero.
+// ReadOpenCount counts investigations that are neither closed nor archived
+// without creating, migrating or probing anything. A missing directory means
+// annotations are unavailable; an empty existing store counts zero.
 func ReadOpenCount(dir string) (*int, error) {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -25,10 +26,10 @@ func ReadOpenCount(dir string) (*int, error) {
 		return nil, err
 	}
 	defer root.Close()
-	if _, err := root.Lstat("investigations.json.tmp"); !errors.Is(err, os.ErrNotExist) {
+	if _, err := root.Lstat(markerFile + ".tmp"); !errors.Is(err, os.ErrNotExist) {
 		return nil, ErrInvalid
 	}
-	body, err := stateio.Read(root, "investigations.json", stateio.MaxStateBytes)
+	body, err := stateio.Read(root, markerFile, stateio.MaxStateBytes)
 	count := 0
 	if errors.Is(err, os.ErrNotExist) {
 		return &count, nil
@@ -36,12 +37,27 @@ func ReadOpenCount(dir string) (*int, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, err := decode(body)
+	items, current, err := decodeMarker(body)
 	if err != nil {
-		return nil, ErrInvalid
+		return nil, err
+	}
+	if current {
+		cases, err := root.OpenRoot(casesDir)
+		if err != nil {
+			return nil, err
+		}
+		defer cases.Close()
+		records, err := loadCases(cases)
+		if err != nil {
+			return nil, err
+		}
+		items = map[string]Investigation{}
+		for id, item := range records {
+			items[id] = item.item
+		}
 	}
 	for _, item := range items {
-		if item.Status != "closed" {
+		if item.Status != "closed" && !item.Archived() {
 			count++
 		}
 	}

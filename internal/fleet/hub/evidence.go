@@ -70,6 +70,9 @@ type evidenceReceiver struct {
 	mu      sync.Mutex
 	nodes   map[string]*nodeEvidence
 	total   atomic.Int64
+	// Events above largestEvent can never fit a segment once age overhead and
+	// the seal are counted; they are refused as invalid, not retried forever.
+	largestEvent int64
 }
 
 func newReceiver(options *EvidenceOptions) (*evidenceReceiver, error) {
@@ -77,6 +80,8 @@ func newReceiver(options *EvidenceOptions) (*evidenceReceiver, error) {
 		return nil, nil
 	}
 	r := &evidenceReceiver{options: *options, nodes: map[string]*nodeEvidence{}}
+	r.options.Store.MaxFileBytes = clampSegment(options.Store.MaxFileBytes)
+	r.largestEvent = storage.LargestEvent(r.options.Store)
 	if r.options.Factory == nil {
 		r.options.Factory = func(opts storage.Options) (EvidenceStore, error) { return storage.New(opts) }
 	}
@@ -114,6 +119,13 @@ func newReceiver(options *EvidenceOptions) (*evidenceReceiver, error) {
 		return nil, failure("capacity")
 	}
 	return r, nil
+}
+
+func clampSegment(size int64) int64 {
+	if size == 0 {
+		return 4 << 20
+	}
+	return min(size, 4<<20)
 }
 
 func (r *evidenceReceiver) node(id string) *nodeEvidence {
@@ -206,8 +218,7 @@ func (h *Hub) evidence(auth protocol.Authentication, batch protocol.EvidenceBatc
 	encodedBytes := 0
 	for _, raw := range batch.Events {
 		envelope, err := protocol.DecodeEvidence(raw, now)
-		if err != nil || r.options.Store.MaxFileBytes > 0 &&
-			int64(len(raw)+1024) > r.options.Store.MaxFileBytes {
+		if err != nil || int64(len(raw)) > r.largestEvent {
 			ack.Invalid++
 			h.evidenceEvents.Inc("invalid")
 			continue
@@ -232,10 +243,6 @@ func (h *Hub) evidence(auth protocol.Authentication, batch protocol.EvidenceBatc
 		n.bytes += 4096
 		opts := r.options.Store
 		opts.Dir = filepath.Join(r.options.Dir, auth.NodeID)
-		if opts.MaxFileBytes == 0 {
-			opts.MaxFileBytes = 4 << 20
-		}
-		opts.MaxFileBytes = min(opts.MaxFileBytes, 4<<20)
 		opts.MaxEventBytes = event.MaxStoredEnvelopeBytes
 		n.store, err = r.options.Factory(opts)
 		if err != nil {
@@ -244,6 +251,9 @@ func (h *Hub) evidence(auth protocol.Authentication, batch protocol.EvidenceBatc
 		}
 	}
 	// Reserve a conservative bound before any append; reconcile actual disk usage after flush.
+	// 4096 per event covers its age header and one rotation seal even with a
+	// post-quantum recipient (1667 and 1732 bytes); the last 4096 covers the
+	// batch checkpoint and final seal.
 	allowance := int64(2*encodedBytes + 4096*len(candidates) + 4096)
 	retained, err := n.store.RetainBytes(max(0, NodeEvidenceBytes-allowance))
 	if err != nil {

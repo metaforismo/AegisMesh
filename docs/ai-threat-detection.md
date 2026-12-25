@@ -397,7 +397,7 @@ other than `local_tenant`, only POS-017 is evaluated (`scope: evidence_only`).
 | POS-015 | detection | info: a severity maps to throttle/isolate/refuse (decoy-only, but observable) |
 | POS-016 | evidence | info: a configured sensor has no local observations in the sample |
 | POS-017 | evidence | attention: the newest-8192 analysis sample is saturated, so visits, campaigns and readings describe only the newest events. The advice is to keep the evidence and read those figures with the period they cover |
-| POS-018 | evidence | info: evidence encryption at rest is off |
+| POS-018 | evidence | info: evidence encryption at rest is off, or its recipient is a classic X25519 key rather than a post-quantum one |
 | POS-019 | access | info: no config-file admin token can sign in, so recovery depends on managed accounts or OIDC (the CLI review cannot see managed accounts) |
 | POS-020 | access | info: `console.settings_editing` is `console`; names the roles holding `settings.manage` and what they can change |
 | POS-021 | access | attention: an active service account holds a high-risk permission through a custom role; info: service accounts hold built-in admin (console only) |

@@ -35,11 +35,11 @@ type Index struct {
 	nodeName        func(string) string
 	mu              sync.RWMutex
 	capacity, bytes int
-	items           *list.List
+	items           *timeline
 	ids             map[string]*list.Element
 	next            uint64
 	ordinals        map[uint64]*list.Element
-	selectors       [selectorCount]map[string]*list.List
+	selectors       [selectorCount]map[string]*timeline
 	history         string
 	key             [32]byte
 	streams         map[chan *StreamEvent]struct{}
@@ -75,7 +75,7 @@ func New(capacity int, meter observe.Meter) (*Index, error) {
 
 	index := &Index{
 		capacity:    capacity,
-		items:       list.New(),
+		items:       &timeline{},
 		ids:         map[string]*list.Element{},
 		history:     "complete",
 		subscribers: map[chan Summary]struct{}{},
@@ -85,7 +85,7 @@ func New(capacity int, meter observe.Meter) (*Index, error) {
 
 	index.ordinals = make(map[uint64]*list.Element)
 	for i := range index.selectors {
-		index.selectors[i] = make(map[string]*list.List)
+		index.selectors[i] = make(map[string]*timeline)
 	}
 
 	if _, err := rand.Read(index.key[:]); err != nil {
@@ -200,17 +200,7 @@ func (index *Index) add(envelope event.Envelope, node string) {
 	item.ordinal = index.next
 	// Native timestamps can precede an intervening correlation append.
 	// Keep query order chronological; ordinal disambiguates equal timestamps.
-	previous := index.items.Back()
-	for previous != nil && previous.Value.(*entry).envelope.Time.After(envelope.Time) {
-		previous = previous.Prev()
-	}
-
-	if previous == nil {
-		index.ids[key] = index.items.PushFront(item)
-	} else {
-		index.ids[key] = index.items.InsertAfter(item, previous)
-	}
-
+	index.ids[key] = index.items.insert(item)
 	index.ordinals[item.ordinal] = index.ids[key]
 	index.selectEntry(item)
 	index.changed()
@@ -222,7 +212,7 @@ func (index *Index) add(envelope event.Envelope, node string) {
 		delete(index.ids, originKey(old.summary.ID, origin(old.summary)))
 		delete(index.ordinals, old.ordinal)
 		index.unselectEntry(old)
-		index.items.Remove(element)
+		index.items.removeOldest()
 		index.bytes -= old.bytes
 		if index.history != "unavailable" {
 			index.history = "truncated"

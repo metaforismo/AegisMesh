@@ -18,7 +18,7 @@ func TestSeededDemoProducesRealisticInbox(t *testing.T) {
 	overflow := 0
 	for _, item := range page.Items {
 		counts[item.Kind]++
-		if item.Title == "More notifications than the inbox limit" {
+		if item.Overflow {
 			overflow++
 		}
 	}

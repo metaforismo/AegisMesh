@@ -16,6 +16,27 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
   digest, sessions, sources and visit groups; `visitor_events` and
   `tool_signals`; `other_visits` and `cases` on a session.
 - Event and indicator exports for a whole campaign (`campaign=<id>`).
+- Investigations keep a verified copy of every attached event, so a case no
+  longer loses its evidence to index eviction, retention or a restart
+  (ADR-0029). The API says for each event whether it is kept, only in the index,
+  gone or altered, and why. Reports and exports of a case use the copies.
+  Cases from before this change recover what is still stored at the next start.
+  New setting `console.case_evidence_max_bytes` (256 MiB per tenant; `-1` keeps
+  no copies). Copies outlive `storage.retention`. With evidence encryption on,
+  nothing is copied.
+- Investigations can be archived, restored and, once archived, permanently
+  deleted. Deleting, and detaching the last copy of an event, need the new
+  high-risk permission `investigations.delete`, which only `admin` has by
+  default; the permission catalogue is now version 2. Both are written to the
+  audit trail before anything is removed.
+- Evidence encryption accepts age's post-quantum keys (`age1pq1...`), which
+  `age-keygen` makes by default since age 1.4.0 and AegisMesh refused until now.
+  X25519 configurations and existing evidence work unchanged; readers take both
+  kinds of `--identity` together, so a directory written under an old and a new
+  key stays readable. Existing segments are not re-encrypted. Post-quantum
+  records are larger (1663 bytes added to each event instead of 204) and need
+  `storage.max_file_bytes` of at least 8192. See docs/evidence-encryption.md and
+  the ADR-0016 amendment.
 
 - Hardening round 9 (ADR-0028): a loopback stress harness (`make stress`,
   build tag `stress`, not part of `make test`, records numbers only);
@@ -168,6 +189,21 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Changed
 
+- Each investigation is stored in its own file, so a note no longer rewrites
+  every case (180 ms → 8 ms with 1,000 cases on the test machine). Limits are now
+  1,000 active and 2,000 archived cases.
+- Exports and reports of an investigation cover every attached event that is kept
+  or indexed, not only those among the newest 8,192.
+- The notification that counts alerts above the inbox rate says what happened,
+  for example "172 more planted-credential alerts in 10 minutes", and carries
+  `"overflow": true`.
+- `indexed_events` in a case summary counts events in the index and
+  `missing_events` those that cannot be read at all; they no longer add up to the
+  attached events (the new `kept_events`, `indexed_only_events`, `gone_events` and
+  `altered_events` do).
+- `filippo.io/age` v1.3.2 → v1.4.0; no new module.
+- POS-018 and `doctor` report evidence encrypted to a classic X25519 key as
+  information, with what to do, instead of `ok`.
 - Console and site redesigned (round 10; see docs/design-system.md). One
   drawing, a visit as a track across the decoys, on the Field (the renamed
   Overview), campaigns, sessions and table rows. A green and off-white
@@ -214,6 +250,14 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 - A proposed blocklist can no longer contain this host or a private network.
 - POS-006 clears when its advice is followed in the console, and POS-017 no
   longer advises keeping less evidence.
+- Events that arrive with an old timestamp no longer make the console index walk
+  its whole list under the write lock.
+- One observation over 64 KiB no longer prevents a session or investigation report;
+  it is left out of the recommendations and counted.
+- Fleet hub: a forwarded event that could not fit a segment, once encryption
+  overhead is counted, is refused as invalid. It used to fail its whole batch
+  as `unavailable`, which the node then retried. It takes a small
+  `storage.max_file_bytes` to reach this.
 - Console: the Sources and Campaigns titles give the server's totals, not the
   number of rows returned.
 - Console: the Field and the Digest no longer compare with an earlier window
@@ -278,6 +322,9 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
   Nothing the digest returned before named a source or a visit, and nothing
   was removed.
 - **Posture:** POS-006 counts managed people who can sign in and can turn `ok`.
+- Investigations move to a new layout (`aegismesh.investigations/v3`) the first
+  time this version starts. Earlier versions refuse it: back up
+  `console.state_dir` before upgrading. No copy of the old file is kept.
 - Round 9 (ADR-0028). **Removed** the `X-AegisMesh-Action` response header
   from the MCP sensor; the action stays in evidence. **Changed defaults**
   that were visible on the wire: SSH banner `SSH-2.0-AegisMesh` →

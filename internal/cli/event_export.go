@@ -17,7 +17,7 @@ func (c *exportCmd) events(ctx context.Context, args []string) error {
 	fs.Var(&format, "format", "cef, syslog-rfc5424, otlp-json or ecs (required)")
 	fs.Var(&since, "since", "inclusive RFC3339 lower bound")
 	fs.Var(&out, "out", "new output file; omitted writes stdout")
-	fs.Var(&identities, "identity", "native age/X25519 identity file (repeatable)")
+	fs.Var(&identities, "identity", "native age identity file (repeatable)")
 	fs.Var(&sealed, "require-sealed", "require final segment seals")
 	if err := parseIdentityFlags(fs, args); err != nil {
 		return Usagef("%v", err)

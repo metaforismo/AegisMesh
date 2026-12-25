@@ -112,7 +112,7 @@ _aegismesh() {
         inspect) _arguments \
           '1:subcommand:(list show export)' \
           '--data-dir[evidence directory]:directory:_directories' \
-          '*--identity[native age/X25519 identity file]:file:_files' \
+          '*--identity[native age identity file]:file:_files' \
           '--require-sealed[reject open segments]' \
           '--limit[maximum events]:number:' \
           '--sensor[sensor id]:sensor id:' \
@@ -126,7 +126,7 @@ _aegismesh() {
           '--json[emit JSON output]' ;;
         recommend) _arguments \
           '--data-dir[evidence directory]:directory:_directories' \
-          '*--identity[native age/X25519 identity file]:file:_files' \
+          '*--identity[native age identity file]:file:_files' \
           '--require-sealed[reject open segments]' \
           '--limit[maximum recommendations]:number:' \
           '--rule[exact rule id]:rule id:' \
@@ -136,7 +136,7 @@ _aegismesh() {
         export) _arguments \
           '1:subcommand:(indicators)' \
           '--data-dir[evidence directory]:directory:_directories' \
-          '*--identity[native age/X25519 identity file]:file:_files' \
+          '*--identity[native age identity file]:file:_files' \
           '--format[download format]:format:(stix csv txt)' \
           '--since[inclusive RFC3339 time]:timestamp:' \
           '--require-sealed[reject open segments]' ;;
@@ -165,7 +165,7 @@ complete -c aegismesh -n '__fish_seen_subcommand_from inspect; and __fish_is_fir
 complete -c aegismesh -n '__fish_seen_subcommand_from migrate; and __fish_is_first_arg' -a 'beelzebub'
 complete -c aegismesh -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'
 complete -c aegismesh -n '__fish_seen_subcommand_from recommend' -l data-dir -r -d 'evidence directory'
-complete -c aegismesh -n '__fish_seen_subcommand_from recommend' -l identity -r -d 'native age/X25519 identity file'
+complete -c aegismesh -n '__fish_seen_subcommand_from recommend' -l identity -r -d 'native age identity file'
 complete -c aegismesh -n '__fish_seen_subcommand_from recommend' -l limit -r -d 'maximum recommendations'
 complete -c aegismesh -n '__fish_seen_subcommand_from recommend' -l rule -r -d 'exact rule id'
 complete -c aegismesh -n '__fish_seen_subcommand_from recommend' -l sensor -r -d 'exact sensor id'
@@ -183,7 +183,7 @@ complete -c aegismesh -n '__fish_seen_subcommand_from demo' -l json -d 'JSON out
 complete -c aegismesh -n '__fish_seen_subcommand_from demo' -l seed -r -a 'small large' -d 'seed synthetic history'
 complete -c aegismesh -l config -r -d 'config file'
 complete -c aegismesh -l data-dir -r -d 'evidence directory'
-complete -c aegismesh -n '__fish_seen_subcommand_from inspect' -l identity -r -d 'native age/X25519 identity file'
+complete -c aegismesh -n '__fish_seen_subcommand_from inspect' -l identity -r -d 'native age identity file'
 complete -c aegismesh -l json -d 'JSON output'
 complete -c aegismesh -n '__fish_seen_subcommand_from inspect recommend export' -l require-sealed -d 'reject open segments'
 complete -c aegismesh -l dry-run -d 'bind and stop immediately'

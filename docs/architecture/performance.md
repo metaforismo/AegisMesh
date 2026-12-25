@@ -192,9 +192,9 @@ Full method and before/after table: [docs/performance/2026-11-30](../performance
   153-segment pass 256 ms → 26.9 ms.
 - LLM fallback: bounded scrub plus budget; 200 × 1 MiB clients against a
   15 s stub: 915 → 211 goroutines, 497 → 58 MiB heap.
-- Known cost left: index inserts with late timestamps walk the list under the
-  write lock (S6 p99 above 100 ms for 10% late events in a 50k index on a
-  loaded host).
+- Index inserts with late timestamps walked the list under the write lock; since
+  2026-12-25 they use a binary search over marks (S6 p99 2.19 ms → 0.044 ms,
+  same host; [numbers](../performance/2026-12-25/README.md)).
 - Per-request regex detection costs roughly 7 ms per 2 KiB POST
   single-client on the loaded host; detection input stays capped at
   `detection.max_input_bytes`.

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"unicode/utf8"
 
+	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/eventexport"
 )
 
@@ -18,11 +19,17 @@ func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request, credential
 		invalid(w)
 		return
 	}
-	snapshot, events, ok := s.exportScope(w, r)
+	selected, ok := s.exportScope(w, r)
 	if !ok {
 		return
 	}
-	records, err := s.index.ExportEvidence(events)
+	var records []event.OriginEnvelope
+	var err error
+	if selected.evidence != nil {
+		records, err = caseEnvelopes(*selected.evidence)
+	} else {
+		records, err = s.index.ExportEvidence(selected.events)
+	}
 	if err != nil {
 		fail(w, 503, "unavailable", "selected evidence changed or exceeds export limits; retry with narrower scope")
 		return
@@ -37,7 +44,7 @@ func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request, credential
 		fail(w, 503, "unavailable", "audit trail is unavailable")
 		return
 	}
-	setBoundsHeaders(w, snapshot)
+	selected.setHeaders(w)
 	contentType, extension := "text/plain; charset=utf-8", "log"
 	if format == "ecs" {
 		contentType = "application/x-ndjson"

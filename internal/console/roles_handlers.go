@@ -206,7 +206,7 @@ func (s *Server) roleAudited(w http.ResponseWriter, r *http.Request, principal a
 		fail(w, 409, "in_use", "the role is still assigned; reassign its accounts first")
 	case errors.Is(err, accounts.ErrInvalid):
 		fail(w, 400, "invalid_argument", "invalid role name, description or permission set "+
-			"(roles.manage and settings.manage need accounts.manage; *.manage needs the matching read)")
+			"(roles.manage and settings.manage need accounts.manage; *.manage and investigations.delete need the matching read)")
 	case errors.Is(err, accounts.ErrNameTaken):
 		fail(w, 409, "conflict", "the role name is already used")
 	case errors.Is(err, accounts.ErrLimit):

@@ -47,6 +47,7 @@ type notificationJSON struct {
 	CreatedAt  string `json:"created_at"`
 	Read       bool   `json:"read"`
 	GroupCount int    `json:"group_count"`
+	Overflow   bool   `json:"overflow"`
 	RuleID     string `json:"rule_id"`
 	Source     string `json:"source"`
 	Link       struct {
@@ -150,9 +151,9 @@ func TestNotificationRateLimitBoundsInbox(t *testing.T) {
 	items := inbox(t, h, "synthetic-viewer", "?kind=honeytoken_replay&limit=200").Items
 	overflow := 0
 	for _, item := range items {
-		if item.Title == "More notifications than the inbox limit" {
+		if item.Overflow {
 			overflow++
-			if item.GroupCount != 130 || !strings.HasPrefix(item.Summary, "130 decoy credential notifications were folded") {
+			if item.GroupCount != 130 || item.Title != "130 more planted-credential alerts in 10 minutes" {
 				t.Fatalf("overflow = %+v", item)
 			}
 		}

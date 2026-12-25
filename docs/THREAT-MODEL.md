@@ -45,7 +45,7 @@ Version: v0.2 development baseline. Method: STRIDE-per-trust-boundary plus agent
 | Boundary | Threats | Mitigations in this batch |
 |---|---|---|
 | TB1 | Spoofing source IPs, DoS via slowloris/huge bodies/regex bombs, injection via logged payloads, credential probing, SSH decoy escape | No trust of client-supplied identity fields; HTTP/TCP/MCP inputs use server timeouts, byte caps, bounded loops, and redaction; the SSH boundary uses synthetic authentication only, bounded handshake/session/auth attempts and metadata, a fixed-path data-dir Ed25519 host key (ADR-0028), and rejects every channel/global request; sensor behavior has no attacker-controlled filesystem/exec capability |
-| TB2 | Log/evidence forging after compromise, unbounded disk growth, plaintext disclosure or encrypted-segment/key loss | Envelope carries a SHA-256 consistency check over the observation payload; per-event sequence numbers from the writing process; retention enforces max count and max age; redaction is applied at event construction. Optional native age/X25519 framing authenticates event ciphertext at rest, requires explicit bounded owner-only read identities, and uses a persistent mode guard to reject later plaintext writes in an encrypted data directory. The payload hash is not writer authentication; encryption does not hide filesystem metadata or provide key recovery. |
+| TB2 | Log/evidence forging after compromise, unbounded disk growth, plaintext disclosure or encrypted-segment/key loss | Envelope carries a SHA-256 consistency check over the observation payload; per-event sequence numbers from the writing process; retention enforces max count and max age; redaction is applied at event construction. Optional native age framing (post-quantum or X25519 recipient) authenticates event ciphertext at rest, requires explicit bounded owner-only read identities, and uses a persistent mode guard to reject later plaintext writes in an encrypted data directory. The payload hash is not writer authentication; encryption does not hide filesystem metadata or provide key recovery. |
 | TB3 | Malicious config (SSRF-ish binds, privileged ports, regex abuse, huge allocations), path traversal via body or extension-manifest files, unsafe worker launch | Strict schema validation with unknown-field rejection; bind address policy check (public/privileged requires explicit opt-in flags); regex compile with length caps; body and extension-manifest files resolved relative to the config directory with traversal and real symlink containment checks; process isolation accepts only a boolean and launches a fixed same-binary worker with no config-derived command, path, environment, real provider credential, or provider destination; bounded fake markers cross only as data |
 | TB4 | Prompt-injected provider output instructing follow-on actions, jailbreak content stored/replayed, provider SSRF | Provider output treated exactly like attacker input: size-capped, redacted, stored as quoted text; it can only ever become a decoy *response string* — there is no code path from provider output to exec, paths, config mutation, or enforcement; outbound provider URL is fixed by config, allowlisted scheme http(s), timeout-bounded |
 | TB5 | Malicious extension code, manifest spoofing, output flooding, zombie processes, compromised extension artifact | Explicitly configured observer subprocesses only; strict bounded manifests; required sha256 digest plus optional ed25519 signature; exact `["observe"]` capability; identity-bound canonical handshake and event-linked acknowledgement; request/deadline/output caps; minimal environment; protocol violation revokes the process. Unknown/duplicate fields and untrusted error text are rejected, and no output reaches policy, evidence mutation, filesystem selection or enforcement |
@@ -195,7 +195,7 @@ reachable. The summary still describes observations, not an incident.
   attest the host binary or defeat a privileged local writer that replaces it.
   Host integrity, deployment immutability, and release provenance remain
   separate controls.
-- Evidence remains plaintext by default. Optional native age/X25519 at-rest
+- Evidence remains plaintext by default. Optional native age at-rest
   encryption protects event contents only; filenames, sizes, timestamps,
   exports and host metadata remain visible. Losing every identity required by
   retained encrypted segments is unrecoverable. The per-directory mode guard
@@ -223,6 +223,13 @@ reachable. The summary still describes observations, not an incident.
   store mutex. They count interrupted v3 prefixes structurally and may delete
   whole closed files, never the active file. Damaged framing/no usable checkpoint
   or v2 incompleteness can block count retention. Retention is not a hard disk quota.
+- Encrypted evidence can be copied now and attacked later. age considers its
+  X25519 keys no longer sufficient for long-term confidentiality; the
+  post-quantum recipient is age's answer, and AegisMesh relies on it without
+  further analysis. Remaining exposure: X25519 configurations stay accepted
+  (reported as information by POS-018 and `doctor`), segments written under an
+  X25519 key are never re-encrypted, and copies already taken cannot be recalled.
+  TLS on the console, hub and egress is outside this change.
 - Build provenance depends on GitHub-hosted runner, OIDC, Sigstore, registry,
   and source-control integrity. It covers named binary subjects only; current
   SBOM/checksum files are not attested, and no SLSA level or binary signature is
@@ -290,7 +297,7 @@ live-only in the console; evictions affect the disposable index, never storage.
 Host resource contention from bounded queries and snapshot allocation remains
 possible; no hard total-process RSS or CPU isolation claim is made.
 
-Investigations use a fixed state filename and server-generated IDs. Atomic
+Investigations use server-generated IDs and filenames derived from a digest of them. Atomic
 write/fsync/rename protects each snapshot, and audit records are fsynced with a
 SHA-256 chain preserved across rotation. Neither request IDs nor evidence select
 a path. State must be private; symlinks/special files are rejected, and rooted
@@ -662,3 +669,19 @@ Detection rules added here (PRB-001, TRV-001, DRP-001) are observe-only and
 read request text only; they never fetch the URLs they match. The persistent
 SSH host key is a plaintext 0600 file at a fixed name under the data dir; it
 is never selected from configuration or peer input.
+
+## Evidence kept with investigations (ADR-0029)
+
+A case now holds verified copies of its events. That protects evidence from
+index eviction and retention, and makes some console actions able to destroy it.
+
+| Threat | Mitigation | Residual |
+|---|---|---|
+| Evidence of an open case disappears through retention or eviction | A copy is stored when the event is attached; missing copies are recovered from stored segments at start-up | Events over a bound, or attached while the disk is low, have no copy; the case says so for each event |
+| A user who may edit but not delete destroys evidence by detaching it | Detaching the last durable copy needs `investigations.delete`. Only a copy read back from a stored segment or another case counts, never the in-memory index; decided under the store's write lock, "cannot tell" counts as the last copy, refusals are audited | Retention can delete the confirming segment right after the detach: the operator's own policy, with the drop on record |
+| Evidence destroyed without a trace | Deleting a case and dropping a copy append their audit record first and stop if they cannot; limits, archiving, policy changes and migration never drop a copy | A same-UID local writer can delete the files; the case then reports `copy_missing` |
+| Copy altered on disk | The case records a SHA-256 of the whole envelope; a mismatch is reported and the content is not parsed, shown, exported or counted as another copy | A local writer who changes the copy and the case record together is not detected (consistency, not custody) |
+| Copies undo encryption at rest | With encryption enabled nothing is copied, not even the payload hash or severity | Copies made before encryption was enabled stay in plaintext, like older segments |
+| Copies fill the disk | 8 MiB per case, 256 MiB per tenant store by default, and none that would cross `storage.min_free_bytes` | Copies are not counted by `storage.retention.max_bytes` |
+| Copies keep data past a deletion duty | `console.case_evidence_max_bytes: -1`, or delete the case | Copies outlive `max_age_days` by design; files are unlinked, not overwritten |
+| Cross-tenant or cross-permission reads | Copies live in the tenant's store and are served by the event route with `evidence.read` and an `event.read` record | Case details show event summaries to holders of `investigations.read`, as before |

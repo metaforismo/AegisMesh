@@ -1,5 +1,6 @@
 // Package stateio confines console-owned state to a private directory.
-// Callers must supply trusted fixed filenames; request data must never select filesystem paths.
+// Callers must supply trusted filenames, fixed or derived from a digest of an identifier
+// the server generated; request data must never select filesystem paths.
 package stateio
 
 import (
@@ -9,7 +10,7 @@ import (
 	"os"
 )
 
-// MaxStateBytes caps the encoded investigation snapshot.
+// MaxStateBytes caps one state file.
 const MaxStateBytes = 32 << 20
 
 // Open verifies a private real directory and probes synchronous write access.
@@ -86,7 +87,7 @@ func Atomic(root *os.Root, name string, body []byte) error {
 		return errors.New("console state exceeds byte limit")
 	}
 
-	// Names are fixed at compile time by the owning repository, never request IDs.
+	// Names are chosen by the owning package (see the package comment), never by a request.
 	tmp := name + ".tmp"
 	file, err := File(root, tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY)
 	if err != nil {

@@ -142,7 +142,7 @@ not suitable as a verified evidence set. Encrypted framing/authentication failur
 terminal, including with `--verify=false`. The destination may not resolve to
 a source evidence segment or supplied private identity file, including through a symlink or hard link. Encrypted
 segments require at least one matching `--identity FILE`; repeat the flag during
-key rotation. Identity files are native X25519 only, bounded and owner-only. See
+key rotation. Identity files hold one native age key, post-quantum or X25519, and are bounded and owner-only. See
 [evidence-encryption.md](evidence-encryption.md).
 
 Encrypted v3 reads return only the last authenticated checkpoint/seal prefix.
@@ -595,7 +595,8 @@ not ship an OTLP exporter. No export command sends data to a collector.
 `--format md` (`json` is the other format). It reads at most 8192 verified
 local events and fails closed above that input budget. It compares adjacent
 half-open windows at one captured UTC clock time. Open investigations are read
-without writes from the directory containing `investigations.json`, default
+without writes from the directory containing `investigations.json` (closed and
+archived ones are not counted; a store of an earlier format is read, not migrated), default
 `DATA/console/tenants/default`; use `--investigations-dir` for non-default
 configuration/tenants. An unavailable directory produces null and an explicit
 limit; corrupt, nonprivate or interrupted state fails closed. It does not infer

@@ -128,6 +128,10 @@ sensors:
 		Runtime:  system,
 		Meter:    meter,
 		Now:      clock.now,
+		// The harness's own event counts as stored evidence; others do not.
+		EvidenceStored: func(id string, _ time.Time) (event.Envelope, bool) {
+			return envelope, id == envelope.ID
+		},
 		UI: fstest.MapFS{
 			"index.html":        {Data: []byte("<!doctype html><title>Console</title>")},
 			"assets/app.js":     {Data: []byte("'use strict';")},

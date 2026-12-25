@@ -51,12 +51,7 @@ func (s *Server) digest(w http.ResponseWriter, r *http.Request, credentials call
 		fail(w, 503, "unavailable", "digest cannot produce verified recommendations")
 		return
 	}
-	open := 0
-	for _, item := range s.cases.List("") {
-		if item.Status != "closed" {
-			open++
-		}
-	}
+	open := s.cases.OpenCount()
 	report, err := digest.Build(digest.Input{
 		Tenant:                 s.tenantID,
 		Organization:           s.live.value(settings.OrganizationName),

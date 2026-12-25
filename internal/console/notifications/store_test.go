@@ -128,6 +128,25 @@ func TestGroupingWindow(t *testing.T) {
 	}
 }
 
+func TestFoldedTitlesSayWhatHappened(t *testing.T) {
+	for _, testCase := range []struct {
+		kind  string
+		count int
+		want  string
+	}{
+		{KindHoneytoken, 172, "172 more planted-credential alerts in 10 minutes"},
+		{KindHoneytoken, 1, "1 more planted-credential alert in 10 minutes"},
+		{KindCritical, 12, "12 more high-severity findings in 10 minutes"},
+		{KindCanary, 2, "2 more agent-canary alerts in 10 minutes"},
+		{KindCampaign, 1, "1 more new campaign in 10 minutes"},
+		{KindCritical, MaxGroupCount, "At least 1000000 more high-severity findings in 10 minutes"},
+	} {
+		if got, _ := Render(testCase.kind, SeverityHigh, Facts{Overflow: true}, testCase.count); got != testCase.want {
+			t.Errorf("%s ×%d = %q; want %q", testCase.kind, testCase.count, got, testCase.want)
+		}
+	}
+}
+
 func TestRateLimitFoldsIntoOverflow(t *testing.T) {
 	store := open(t, t.TempDir())
 	defer store.Close()
@@ -145,8 +164,8 @@ func TestRateLimitFoldsIntoOverflow(t *testing.T) {
 	}
 	page := store.List(everything("cfg:admin"), Filter{Limit: 200})
 	overflow := page.Items[0]
-	if overflow.Title != "More notifications than the inbox limit" || overflow.GroupCount != 100-ObservationBudget ||
-		!strings.HasPrefix(overflow.Summary, "80 decoy credential notifications were folded") {
+	if overflow.Title != "80 more planted-credential alerts in 10 minutes" || overflow.GroupCount != 100-ObservationBudget ||
+		!overflow.Overflow || page.Items[1].Overflow || !strings.Contains(overflow.Summary, "20 a minute for this tenant") {
 		t.Fatalf("overflow = %+v", overflow)
 	}
 	// Account and assignment items are not limited.

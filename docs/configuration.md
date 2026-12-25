@@ -51,10 +51,10 @@ for parallel test runs; still subject to host-loopback rules.
 
 | field | default | notes |
 |---|---|---|
-| `max_file_bytes` | `16777216` (16 MiB) | rotate evidence segment above this size |
+| `max_file_bytes` | `16777216` (16 MiB) | rotate evidence segment above this size; at least 4096, or 8192 with a post-quantum recipient |
 | `max_event_bytes` | `262144` (256 KiB) | reject an encoded event above this size before it reaches a segment; hard maximum 1 MiB so every accepted record remains readable |
-| `encryption.enabled` | `false` / omitted | write new evidence as bounded native age/X25519 `.jsonl.age` segments; once an encrypted data directory is initialized it refuses later plaintext writes |
-| `encryption.recipient` | none | one native public `age1...` X25519 recipient; required when encryption is enabled; no passphrase, SSH recipient, plugin, KMS or private identity is accepted here |
+| `encryption.enabled` | `false` / omitted | write new evidence as bounded native age `.jsonl.age` segments; once an encrypted data directory is initialized it refuses later plaintext writes |
+| `encryption.recipient` | none | one native age public key: `age1pq1...` (post-quantum, what `age-keygen` makes since 1.4.0) or `age1...` (X25519, still accepted); required when encryption is enabled; no list, passphrase, SSH recipient, plugin, KMS or private identity is accepted here |
 | `retention.max_events` | `100000` | delete oldest closed segments beyond this, across plaintext/encrypted history |
 | `retention.max_age_days` | `30` | delete segments older than this |
 | `retention.max_bytes` | `0` (off) | delete oldest closed segments until local segment bytes fit; when set, at least `2 * max_file_bytes`, at most 2^50. Off by default because deleting evidence by size is an operator decision |
@@ -75,8 +75,9 @@ segments never age out; the next append after sealing opens a new file.
 Live CLI reads return only the last authenticated checkpoint prefix with an
 incompleteness notice; `--require-sealed` rejects any open segment. Older open
 files are interrupted-segment warnings, also reported structurally by doctor.
-Each checkpoint/seal is 250 bytes with pinned age/X25519 and counts against
-`max_file_bytes`; the 1 KiB seal reserve is retained. No new cadence setting or
+Each checkpoint/seal is 1709 bytes with a post-quantum recipient or 250 with
+X25519 and counts against `max_file_bytes`, as does a seal reserve of 2 KiB or
+1 KiB. Post-quantum headers also add 1663 bytes to every event (X25519: 204). No new cadence setting or
 private runtime identity is introduced. Sealed v2 keeps its strict read semantics.
 See [evidence-encryption.md](evidence-encryption.md) for the exact format and
 rollback limits: a removed seal is indistinguishable from an open checkpointed
@@ -455,6 +456,7 @@ console:
   session_ttl_seconds: 3600      # 60..86400
   session_idle_seconds: 1800     # 0 disables, otherwise 300..86400
   index_max_events: 50000        # 1000..500000
+  case_evidence_max_bytes: 268435456  # evidence kept with investigations, per tenant; -1 keeps none
   tls_cert_file: ""              # certificate and key together
   tls_key_file: ""
   operators: []                  # 1..32 required when enabled
@@ -529,8 +531,9 @@ written, and the console still starts with file values. `aegismesh demo`
 enables `settings_editing: console`.
 
 Each tenant's state directory (`<state_dir>/tenants/<tenant>/`) also holds
-`investigations.json` (schema `aegismesh.investigations/v2`; a legacy file is
-read and rewritten on the next change) and `notifications.json` (schema
+the investigations (`investigations.json`, now only the marker
+`aegismesh.investigations/v3`, and one file per case under `investigations/` with
+its evidence copies beside it; ADR-0029) and `notifications.json` (schema
 `aegismesh.notifications/v1`: the derived in-console inbox, read state and
 preferences; ADR-0027). The inbox has no configuration fields: its bounds
 (2,000 items per tenant, 10-minute grouping, 20 new items per observation
@@ -567,8 +570,19 @@ Storage append success is the existing acceptance boundary, not per-event fsync.
 The node endpoint bounds physical storage metadata reads to 65536 directory
 entries and reports 503 when this query bound is exceeded.
 
-Investigation limits are 1000 cases, 100 notes/case, 200 event IDs/case,
-200 Unicode characters/title, 4000 characters/note and 32 MiB total encoded state.
+Investigation limits are 1000 active and 2000 archived cases, 100 notes/case,
+200 event IDs/case, 200 Unicode characters/title, 4000 characters/note and 64 MiB
+of encoded cases in total.
+
+An event attached to an investigation is copied into the console state directory
+and stays there for as long as the case exists, whatever `storage.retention`
+does. `case_evidence_max_bytes` bounds these copies per tenant: 1 MiB to 1 TiB,
+default 256 MiB, and at most 8 MiB per case. Beyond a bound events can still be
+attached; the case shows which have no copy. No copy is written that would take
+the state directory's file system below `storage.min_free_bytes`. `-1` stores no
+new copies: use it when retention must also delete what investigations refer to.
+Existing copies are never removed by lowering the limit; delete the case instead.
+With `storage.encryption` enabled no copies are stored at all (ADR-0029).
 Audit rotates at 4 MiB to at most 128 segments, preserving the hash chain and
 failing closed at quota; archive/export and restart with a deliberately managed
 state directory when full. There is no automatic deletion or audit repair.
@@ -801,10 +815,11 @@ or agent identity state. Unexpected legacy entries fail before any rename.
 Removing a tenant from configuration leaves its retained state on disk.
 
 Sessions are bounded to 1024 per active tenant/32768 globally, with tenant-local eviction.
-Quotas are independent per tenant: 1000 investigations/32 MiB snapshots,
+Quotas are independent per tenant: 1000 active and 2000 archived investigations/64 MiB
+of cases plus `case_evidence_max_bytes` of evidence copies,
 100 outstanding tokens, 1000 nodes including tombstones, 256 MiB forwarded
 retention, 64 MiB accounted index bytes and existing audit segment bounds.
-The 32-tenant cap bounds aggregate nodes/investigations to 32000, outstanding
+The 32-tenant cap bounds aggregate nodes and active investigations to 32000 each, outstanding
 tokens to 3200, forwarded retention to 8 GiB and accounted index to 2 GiB. These
 are caps, not reservations; disk exhaustion and process overload cross tenants.
 There is no cross-tenant administrator view. Logical isolation shares process,

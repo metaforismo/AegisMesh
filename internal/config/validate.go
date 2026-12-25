@@ -196,8 +196,12 @@ func validateStorageEncryption(storage Storage) error {
 		}
 		return nil
 	}
-	if _, err := agekey.ParseRecipient(enc.Recipient); err != nil {
+	recipient, err := agekey.ParseRecipient(enc.Recipient)
+	if err != nil {
 		return err
+	}
+	if agekey.IsPostQuantum(recipient) && storage.MaxFileBytes < agekey.MinPostQuantumFileBytes {
+		return fmt.Errorf("a post-quantum recipient needs storage.max_file_bytes >= %d", agekey.MinPostQuantumFileBytes)
 	}
 	return nil
 }

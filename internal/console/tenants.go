@@ -55,7 +55,7 @@ func (s *Server) scopedServer(name string, opts Options, dir string) (*Server, e
 			return status
 		}
 	}
-	if err := view.openState(dir); err != nil {
+	if err := view.openState(dir, opts); err != nil {
 		view.closeState()
 		return nil, err
 	}

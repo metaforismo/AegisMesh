@@ -388,4 +388,9 @@ func TestSessionNamesOtherVisitsAndCases(t *testing.T) {
 	if got = fetch[detail](t, s, path); len(*got.Cases) != 0 {
 		t.Fatalf("a closed case is named: %+v", *got.Cases)
 	}
+	call(t, s, "analyst", "PATCH", "/api/v1/investigations/"+created.ID, `{"status":"open"}`, 200)
+	call(t, s, "analyst", "POST", "/api/v1/investigations/"+created.ID+"/archive", `{}`, 200)
+	if got = fetch[detail](t, s, path); len(*got.Cases) != 0 {
+		t.Fatalf("an archived case is named: %+v", *got.Cases)
+	}
 }

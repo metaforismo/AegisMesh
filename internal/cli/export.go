@@ -60,7 +60,7 @@ func (c *exportCmd) Run(ctx context.Context, args []string) error {
 	fs.Var(&dataDir, "data-dir", "evidence directory (required)")
 	fs.Var(&format, "format", "stix, csv or txt (required)")
 	fs.Var(&since, "since", "inclusive RFC3339 lower time bound")
-	fs.Var(&identities, "identity", "native age/X25519 identity file (repeatable)")
+	fs.Var(&identities, "identity", "native age identity file (repeatable)")
 	fs.Var(&requireSealed, "require-sealed", "require final segment seals")
 	if err := parseIdentityFlags(fs, args[1:]); err != nil {
 		return Usagef("%v", err)

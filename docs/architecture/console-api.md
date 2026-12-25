@@ -172,9 +172,12 @@ hold custom roles ([permissions](#permissions-roles-and-editable-settings-adr-00
   "priority": "medium",                              // low | medium | high
   "created_at": "…", "updated_at": "…", "created_by": "alice",
   "event_ids": ["…"],                                // max 200
+  "archived_at": null, "archived_by": null,          // set while archived (read-only)
   "notes": [ { "id": "…", "time": "…", "author": "alice", "text": "…" } ], // text ≤4000 chars
-  "events": [EventSummary]   // detail responses only: attached events still present in the
-                             // index, newest first; ids missing here are no longer indexed
+  "events": [EventSummary],  // detail responses only: attached events that can be read, kept or
+                             // indexed, newest first
+  "evidence": [Attached]     // detail responses only: one entry per event_ids entry, same order;
+                             // see "Evidence kept with investigations"
 }
 
 // AuditRecord — append-only, hash-chained
@@ -215,13 +218,15 @@ Authenticated (`viewer` and above unless noted):
 | GET | `/api/v1/rules` | `{ "rules": [Rule] }` |
 | GET | `/api/v1/recommendations?limit=` | the existing `recommend.Report` JSON, unchanged; `limit` default 20, max 1000 |
 | GET | `/api/v1/node` | `Node` |
-| GET | `/api/v1/investigations?status=` | `{ "investigations": [Investigation] }` (notes omitted in list) |
+| GET | `/api/v1/investigations?status=&archived=` | `{ "investigations": [Investigation] }` (notes omitted in list); active cases unless `archived=true` |
 | POST | `/api/v1/investigations` | *analyst* — body `{title, priority?, event_ids?}` → 201 `Investigation` |
 | GET | `/api/v1/investigations/{id}` | `Investigation` including `notes` and `events` |
 | PATCH | `/api/v1/investigations/{id}` | *analyst* — body any of `{title, status, priority}` → `Investigation`. No version check: the last write wins |
 | POST | `/api/v1/investigations/{id}/notes` | *analyst* — body `{text}` → 201 `Investigation` |
 | PUT | `/api/v1/investigations/{id}/events/{event_id}` | *analyst* — attach evidence → `Investigation` |
-| DELETE | `/api/v1/investigations/{id}/events/{event_id}` | *analyst* — detach → `Investigation` |
+| DELETE | `/api/v1/investigations/{id}/events/{event_id}` | *analyst* — detach → `Investigation`; 403 `last_copy` when it would destroy the last copy and the role lacks `investigations.delete` |
+| POST | `/api/v1/investigations/{id}/archive`, `/restore` | *analyst* — no body or `{}` → `Investigation` |
+| DELETE | `/api/v1/investigations/{id}` | *admin* — archived cases only → `{ "id", "deleted": true, "released": {…} }` |
 | GET | `/api/v1/audit?cursor=&limit=&action=&actor=` | *admin* — `{ "records": [AuditRecord], "next_cursor": "" }` |
 | GET | `/api/v1/audit/verify` | *admin* — `{ "verified": true, "records": 17, "first_invalid_seq": 0, "error": "" }` (`first_invalid_seq` is 0 when verified) |
 
@@ -248,7 +253,8 @@ and shared across its node-filter classes; heartbeat frames remain per stream.
 `session.login`, `session.login_failed`, `session.logout`,
 `session.oidc_login`, `session.oidc_denied`, `session.tenant_switch`,
 `investigation.create`, `investigation.update`, `investigation.note`,
-`investigation.attach`, `investigation.detach`, `audit.read`, `audit.verify`,
+`investigation.attach`, `investigation.detach`, `investigation.archive`, `investigation.restore`,
+`investigation.delete`, `audit.read`, `audit.verify`,
 `authz.denied`, `event.read`, `export.events`, `account.create`, `account.update`, `key.create`,
 `key.revoke`, `session.revoke`, `preferences.update`, `audit.export`, `role.create`, `role.update`,
 `role.delete`, `settings.update`, `settings.revert`, `posture.accept`, `posture.unaccept`,
@@ -269,7 +275,9 @@ written to the audit trail.
   payload is read in this request.
 - Recommendations use at most the latest 4096 indexed envelopes (the existing
   engine's `MaxEvidence`); the returned report JSON is unchanged.
-- Investigations: 1000 maximum, 100 notes each, 32 MiB total encoded state.
+- Investigations: 1000 active and 2000 archived maximum, 100 notes each, 4 MiB
+  per encoded case and 64 MiB in total, without evidence copies (8 MiB per case,
+  `console.case_evidence_max_bytes` in total).
   Empty notes, duplicate event IDs and invalid enum values are rejected.
   Detail responses include empty `notes`/`events` arrays. List responses omit
   notes/events. Empty PATCH objects are rejected.
@@ -470,15 +478,17 @@ tenants receive empty sensor/rule lists, no local agent telemetry and 404 for
 `/node`. Their `/fleet` still reports their hub availability. Foreign IDs follow
 the same 404 code/body and store lookup as absent IDs; no global existence probe
 runs. In configurations with multiple tenants, new investigation evidence
-references must resolve to that tenant's local index (404 otherwise); already
-attached, evicted references can still be detached. Existing bare-ID annotations
+references must resolve to that tenant's local index (404 otherwise); an event
+kept by another investigation of the tenant can be attached too, and already
+attached, evicted references can still be detached (a last copy only with
+`investigations.delete`). Existing bare-ID annotations
 remain local-only; forwarded-event annotation support is not implemented.
 
-Each tenant has independent 1000-investigation/32 MiB snapshots, up to 100 notes
+Each tenant has independent limits of 1000 active and 2000 archived investigations, up to 100 notes
 per investigation, 200 event references, 100 outstanding enrollment tokens,
 1000 fleet nodes including tombstones, 256 MiB forwarded retention and a 64 MiB
 accounted evidence index. Existing per-node forwarding budgets remain unchanged.
-At most 32 declared tenants bounds global totals to 32000 investigations/nodes,
+At most 32 declared tenants bounds global totals to 32000 active investigations/nodes,
 3200 outstanding tokens, 8 GiB forwarded retention and 2 GiB accounted index
 bytes; sessions are capped at 1024 per tenant/32768 globally; request concurrency and stream caps remain shared.
 Audit chains retain the existing 128-segment/4 MiB limits independently per tenant.
@@ -687,8 +697,8 @@ canonical IPs and origin-qualified event references. Confidence is **15/100**,
 deliberately low: decoy contact is an observation. Session scope includes its
 sampled context; campaign scope includes every sampled event of every member
 visit, so all sources and not only the 20 the campaign lists; source scope includes all sampled events for that key;
-investigation scope resolves only attached local bare event IDs, preserving
-legacy annotation semantics; window scope selects individual events.
+investigation scope covers every attached local event that is kept with the
+case or still indexed, not only the sample; window scope selects individual events.
 
 Downloads use fixed filenames (`aegismesh-indicators.json|csv|txt`),
 `Content-Disposition: attachment`, and the existing no-store/security headers.
@@ -734,10 +744,11 @@ blocklist for operator review; never applied by AegisMesh** comment header.
 Markdown reports contain scope, bounded timeline, sources (up to 64), rules with
 editorial mappings, automation observations (up to 200 session groups), notes,
 proposed dry-run recommendations and explicit limits. Omitted counts are shown.
-Investigations disclose unresolved attached references; forwarded collisions
+Investigation reports count kept, index-only, gone and altered events, and list
+each event they cannot show with its reason and recorded hash; forwarded collisions
 never resolve a local attachment. Recommendations use the existing engine on
-up to 4096 verified local envelopes, at most 20 proposals. Forwarded inputs and
-inputs over the cap are counted as excluded; events evicted after the summary
+up to 4096 verified local envelopes, at most 20 proposals. Forwarded inputs,
+observations over 64 KiB and inputs over the cap are counted as excluded; events evicted after the summary
 snapshot are counted as unavailable. Invalid recommendation inputs fail closed
 with 503. There is no cross-node recommendation engine. Report filename is
 `aegismesh-observation-report.md`; no generated-at clock makes downloads drift.
@@ -1134,7 +1145,7 @@ bodies, cookie CSRF and Origin on mutations, arrays never null, RFC 3339 UTC.
 Administration changes are appended to the local tenant's audit chain.
 
 **Permission catalogue** (`GET /api/v1/permissions`, any authenticated
-principal → `{"version":1,"items":[{"id","group","label","risk"}]}`):
+principal → `{"version":2,"items":[{"id","group","label","risk"}]}`):
 
 | Permission | Risk | Routes | Built-in |
 |---|---|---|---|
@@ -1145,7 +1156,8 @@ principal → `{"version":1,"items":[{"id","group","label","risk"}]}`):
 | `keys.self` | low | `/me/keys` (managed accounts only) | viewer |
 | `evidence.export` | elevated | `/export/events`, `/export/indicators` | analyst |
 | `reports.download` | elevated | session and investigation reports | analyst |
-| `investigations.write` | elevated | investigation create, patch, notes, attach/detach | analyst |
+| `investigations.write` | elevated | investigation create, patch, notes, attach, detach (except a last copy), archive, restore | analyst |
+| `investigations.delete` | high | `DELETE /investigations/{id}` (archived), detaching a last copy | admin |
 | `audit.read` | elevated | `/audit`, `/audit/verify` | admin |
 | `audit.export` | elevated | `/admin/audit/export`† | admin |
 | `fleet.manage` | high | node revoke, enrollment tokens (list, mint, delete) | admin |
@@ -1188,7 +1200,8 @@ audited as `authz.denied`.
 Rules: names 1..40 printable runes, unique case-insensitively, never a
 built-in name (409 `conflict`); permissions are catalogue ids, stored sorted
 and deduplicated; `roles.manage` and `settings.manage` need `accounts.manage`,
-`accounts.manage` and `sessions.manage` need `accounts.read`, and
+`accounts.manage` and `sessions.manage` need `accounts.read`,
+`investigations.delete` needs `investigations.read`, and
 `settings.manage` needs `settings.read` (400 `invalid_argument`); at most 32
 custom roles (409 `conflict`); built-ins cannot be changed or deleted (409
 `builtin`); an assigned role cannot be deleted (409 `in_use`); no change may
@@ -1319,9 +1332,9 @@ kind on, `min_severity` `info`.
 the item's first observation increase `group_count` and `updated_at`; they
 do not mark a read item unread. Rate limit per tenant: 20 new
 evidence-derived items per observation minute and 60 per wall minute;
-excess candidates fold into one item per kind per 10 wall minutes titled
-"More notifications than the inbox limit", whose `group_count` counts what
-was folded. Ring of 2,000 items per tenant, read state for 256 principals,
+excess candidates fold into one item per kind per 10 wall minutes, marked
+`"overflow": true` and titled by what happened, for example "172 more
+planted-credential alerts in 10 minutes"; `group_count` is that number. Ring of 2,000 items per tenant, read state for 256 principals,
 16 notification streams (separate from the event streams' 16; streams do not
 take request slots). Live items are sent once when created; grouping
 increments are visible on the next list.
@@ -1367,9 +1380,10 @@ data: {"id":"ntf_…","kind":"honeytoken_replay","severity":"critical","title":"
 `activity` (detail only; ≤200 entries, newest last, `activity_truncated` when
 older ones were dropped; kinds `created|status|priority|title|assignee|note|attach|detach`;
 details are fixed words, ids and counts, never note or title text) and
-`summary` (detail only, computed from attached events still retained:
+`summary` (detail only, computed from attached events that can be read:
 `sources`, `sensors`, `first_seen`, `last_seen` (null when none),
-`max_severity` ("" when none), `rule_ids`, `indexed_events`, `missing_events`).
+`max_severity` ("" when none), `rule_ids`, `indexed_events`, `missing_events`
+(neither kept nor indexed), and the ADR-0029 counts below).
 List items gain `assignee`, `assignee_name`, `origin`, `event_count`,
 `max_severity`; filters `?status=` and `?assignee=me|none|<principal id>`.
 `PATCH` accepts `"assignee":"<id>"|null`; the id must name an active principal
@@ -1416,9 +1430,100 @@ investigation (the console disables the button while one is in flight).
 ```
 
 **Storage.** `<tenant state>/notifications.json` (`aegismesh.notifications/v1`)
-and `investigations.json` (`aegismesh.investigations/v2`; the legacy bare map
-is read and migrated in memory, rewritten on the next change). Both are
-strict-decoded and fail start-up when corrupt.
+and the investigations (layout in the next section). Both are strict-decoded
+and fail start-up when corrupt.
+
+## Evidence kept with investigations (ADR-0029)
+
+Attaching an event stores a verified copy with the case, so the case keeps its
+evidence when the index or retention drops the event. `evidence` in a detail
+response has one entry per attached event, in `event_ids` order:
+
+| `state` | Meaning | In `events` |
+|---|---|---|
+| `kept` | a stored copy matches the hash recorded with the case | yes |
+| `indexed` | no copy; readable from the console's memory now, but this will not last: eviction or a restart ends it unless the event is still stored | yes |
+| `gone` | neither a copy nor an index entry | no |
+| `altered` | the stored copy is missing or does not match its hash; never shown | only while `indexed` is true, from the index |
+
+`indexed` (boolean) says whether the index holds the event too. `reason` is ""
+for `kept`, otherwise why there is no usable copy: `attached_before` (attached
+before copies existed), `not_indexed` (could not be read when attached),
+`encryption`, `disabled` (`console.case_evidence_max_bytes: -1`), `case_limit`
+(8 MiB), `total_limit`, `disk_low` (`storage.min_free_bytes`), `unverifiable`,
+and for `altered` `hash_mismatch` or `copy_missing`. `payload_sha256` is the hash
+recorded when the event was attached, known for most `gone` events too ("" when
+unknown, and always "" with `encryption`). `searched_at` is set once a complete
+search of the stored segments, made at start-up, did not find the event.
+Attaching the same event again (`PUT`) retries a copy.
+
+`summary` gains `kept_events`, `indexed_only_events`, `gone_events` and
+`altered_events`, which add up to the attached events; `indexed_events` counts
+events in the index, kept or not, and `missing_events` those that cannot be
+read. List items gain `kept_events`, `indexed_only_events` and `gone_events` from
+the case record; a listing does not verify copies, so it cannot show `altered`.
+
+```jsonc
+// GET /api/v1/investigations/{id} (from a test run; other fields omitted)
+"summary":{"sources":1,"sensors":["web"],"…":"…","indexed_events":0,"missing_events":1,
+ "kept_events":2,"indexed_only_events":0,"gone_events":1,"altered_events":0},
+"evidence":[
+ {"event_id":"0bc0758ae50fdc5bff1f74af7537866d","state":"kept","indexed":false,"reason":"",
+  "payload_sha256":"9a85adac94dff0e2b7b80b8a8208866b24e1b5bce1b883d9217a7e3b98bc36b3","bytes":443,
+  "kept_at":"2026-12-25T02:44:13.837122Z","searched_at":null},
+ {"event_id":"91958ddca4ddc468d51bd5258b5b9354","state":"kept","indexed":false,"reason":"",
+  "payload_sha256":"8bb62131326b129f85f2b407485d2cd9a62611ede081c0c235eca822953fa34b","bytes":1048109,
+  "kept_at":"2026-12-25T02:44:13.837122Z","searched_at":null},
+ {"event_id":"00000000000000000000000000000abc","state":"gone","indexed":false,"reason":"not_indexed",
+  "payload_sha256":"","bytes":0,"kept_at":null,"searched_at":null}]
+```
+
+**Reading a kept event.** `GET /api/v1/events/{id}` serves the copy when the event
+is no longer indexed, with the same permission and audit record.
+`evidence_source` is `index` or `investigation`; entries of `investigations` gain
+`archived` and `kept`. `session_id` is "" when the event is outside the analysis
+sample. When the only copies are altered: 409 `evidence_altered`, audited as
+`event.read` with outcome `error`.
+
+**Exports and reports.** `investigation=<id>` scopes and the investigation report
+cover every attached event that is kept or indexed, not only the newest 8,192.
+Exports add `X-AegisMesh-Case-Events`, `X-AegisMesh-Case-Kept-Events` and
+`X-AegisMesh-Case-Unavailable-Events`.
+
+**Detaching.** Drops the copy. `investigations.write` is enough while an identical
+event can be read back from the stored segments or from another case of the
+tenant. Being indexed is not enough, because the index does not last. Otherwise
+the role also needs `investigations.delete`, or nothing changes:
+
+```jsonc
+// DELETE /api/v1/investigations/{id}/events/{event_id} as analyst → 403
+{"error":{"code":"last_copy","message":"no other lasting copy of this event could be confirmed in the stored evidence or in another investigation; detaching would destroy it and needs investigations.delete"}}
+```
+
+Every detach that drops a copy is audited before it happens, with detail
+`event=<id> dropped_copy=true last_copy=true|false`; a refusal is recorded as
+`denied` with `dropped_copy=false last_copy=true`. If the record cannot be
+written: 503, and nothing changes.
+
+**Archive, restore, delete.** An archived case is read-only (409 `archived` for
+any change), absent from the default list, open counts and notifications, and
+keeps its evidence; exports and reports still work. Archiving or restoring twice
+changes nothing. `DELETE` needs an archived case (409 `not_archived`) and is
+permanent. Limits answer 409 `conflict`: 1,000 active cases (archive one), 2,000
+archived (delete one). `activity` gains the kinds `archive` and `restore`.
+
+```jsonc
+// DELETE /api/v1/investigations/{id} as admin → 200
+{"deleted":true,"id":"inv_mTbcwYoL…","released":{"events":3,"kept_events":2,"kept_bytes":1048552,"notes":0}}
+// its audit record, written before anything is removed
+{"actor_id":"cfg:admin","seq":9,"action":"investigation.delete","target":"inv_mTbcwYoL…","outcome":"ok",
+ "detail":"events=3 kept_events=2 kept_bytes=1048552 notes=0","…":"…"}
+```
+
+**Storage.** In the tenant's state directory: `investigations.json`
+(`{"schema":"aegismesh.investigations/v3"}`, the version marker) and
+`investigations/<digest>.json` with `<digest>.jsonl` for the copies. Earlier
+formats are migrated at start-up; newer ones are refused.
 
 ## Round 11: numbers that agree and say what they cover
 

@@ -56,7 +56,7 @@ func (c *postureCmd) Run(_ context.Context, args []string) error {
 	fs.Var(&configPath, "config", "path to mesh.yaml (required)")
 	fs.Var(&dataDir, "data-dir", "evidence directory (default: runtime.data_dir)")
 	fs.Var(&jsonOut, "json", "emit machine-readable JSON output")
-	fs.Var(&identities, "identity", "native age/X25519 identity file (repeatable)")
+	fs.Var(&identities, "identity", "native age identity file (repeatable)")
 	if err := parseIdentityFlags(fs, args); err != nil {
 		return Usagef("%v", err)
 	}

@@ -54,7 +54,7 @@ func (c *campaignsCmd) Run(ctx context.Context, args []string) error {
 	fs.Var(&id, "id", "show one campaign (cmp_ + 12 hex)")
 	fs.Var(&jsonOut, "json", "emit machine-readable JSON output")
 	fs.Var(&sealed, "require-sealed", "require final segment seals")
-	fs.Var(&identities, "identity", "native age/X25519 identity file (repeatable)")
+	fs.Var(&identities, "identity", "native age identity file (repeatable)")
 	if err := parseIdentityFlags(fs, args); err != nil {
 		return Usagef("%v", err)
 	}

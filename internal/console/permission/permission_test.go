@@ -14,10 +14,10 @@ func TestCatalogueAndBuiltins(t *testing.T) {
 		}
 		ids[info.ID] = true
 	}
-	if len(ids) != 18 {
+	if len(ids) != 19 {
 		t.Fatalf("catalogue has %d ids", len(ids))
 	}
-	for _, high := range []string{AccountsManage, RolesManage, SettingsManage, FleetManage, SessionsManage} {
+	for _, high := range []string{AccountsManage, RolesManage, SettingsManage, FleetManage, SessionsManage, InvestigationsDelete} {
 		if !HighRisk(high) {
 			t.Errorf("%s should be high risk", high)
 		}
@@ -33,7 +33,7 @@ func TestCatalogueAndBuiltins(t *testing.T) {
 			t.Errorf("%s = %v; want %v", testCase.role, got, testCase.want)
 		}
 	}
-	if len(Builtin(Admin)) != 18 || !Coherent(Builtin(Admin)) || !Administers(Builtin(Admin)) || Builtin("root") != nil {
+	if len(Builtin(Admin)) != 19 || !Coherent(Builtin(Admin)) || !Administers(Builtin(Admin)) || Builtin("root") != nil {
 		t.Fatal("admin must hold the whole coherent catalogue")
 	}
 	if Administers(Builtin(Analyst)) || !Coherent(Builtin(Viewer)) || !Coherent(Builtin(Analyst)) {
@@ -51,6 +51,8 @@ func TestCoherent(t *testing.T) {
 		{[]string{SettingsManage, SettingsRead}, false},
 		{[]string{AccountsManage}, false},
 		{[]string{SessionsManage}, false},
+		{[]string{InvestigationsDelete, InvestigationsWrite}, false},
+		{[]string{InvestigationsDelete, InvestigationsRead}, true},
 		{[]string{AccountsManage, AccountsRead, RolesManage}, true},
 		{[]string{AccountsManage, AccountsRead, SettingsManage}, false},
 		{[]string{AccountsManage, AccountsRead, SettingsManage, SettingsRead}, true},
