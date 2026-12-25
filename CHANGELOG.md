@@ -26,23 +26,14 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
   (download-and-execute shapes); MCP `Mcp-Session-Id` and protocol version
   negotiation among the three claimed revisions.
 
-- Landing page (`site/index.html`) rebuilt: says who it is for and what it
-  never does on the first screen; adds how it works, the MCP workspace,
-  investigations and the inbox, accounts/roles/settings/posture, limits as
-  questions, and `demo --console --seed small` with click-to-select commands.
-  Built on the console's `tokens.css`; the vendored tasteskill kit CSS is
-  removed (CSS 212 → 39 KB). New overview, investigation and inbox captures;
-  `share.jpg` retaken. `site.test.mjs` checks image dimensions and alt, hover
-  and reduced-motion guards in the landing CSS.
 - Console, round 8: a notification bell (unread count, day-grouped panel,
   mark read, live from `/notifications/stream`, one optional notice for
   critical items) and an Inbox (`#/inbox`, `g y`) with kind, severity and
   unread filters; notification settings per kind. The investigation is a
-  workspace: status flow, priority, assignee, origin, a summary strip,
-  evidence grouped by source, activity merged with notes, a plain-text
-  note preview; the list filters by status and assignee ("Assigned to me"
-  default). "Open an investigation" from a campaign or a session. Source's
-  Activity and Cadence end level.
+  workspace: status, priority, assignee, origin, evidence grouped by source,
+  notes and changes in one feed with a plain-text preview; the list filters
+  by status and assignee and can be set to open with your own cases. "Open an
+  investigation" from a campaign or a session.
 - Dev mock: contract r8 (`mock-notify.mjs`, `mock-workspace.mjs`),
   `--round8 off`, `/__mock/notify`.
 - Console in-app notifications (ADR-0027): a per-tenant inbox derived from
@@ -66,16 +57,14 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
   campaign detail `event_ids_sample`. Investigation snapshot schema v2 (legacy
   files migrate in memory and are rewritten on the next change).
 
-- Console, round 7: folding caveats (Techniques, Rules, Fleet), one
-  humanised relative time ("10 min ago", "yesterday 14:03", then the date),
-  organisation on every print and on the digest, posture acceptance
-  following the server's `acceptable`/`acceptable_reason`, "Synthetic" on
-  seeded events, grouped identical recommendations, "Report and exports"
-  on an investigation. Scale: paged lists append instead of redrawing and
-  stop at 2,000 rows, a campaign score folds beyond 14 lanes or steps,
-  Overview sums sensors beyond the busiest eight, "+N" sensor chips, large
-  changes as multiples. The first screen's module graph is preloaded in
-  full; `screen:<route>` User Timing measures.
+- Console, round 7: one humanised relative time ("10 min ago", "yesterday
+  14:03", then the date), organisation on every print and on the digest,
+  posture acceptance following the server's
+  `acceptable`/`acceptable_reason`, "Synthetic" on seeded events, grouped
+  identical recommendations. Scale: paged lists append instead of redrawing
+  and stop at 2,000 rows, a campaign's table folds beyond 14 lanes or steps,
+  "+N" sensor chips, large changes as multiples. The first screen's module
+  graph is preloaded in full; `screen:<route>` User Timing measures.
 - Dev mock: `--scale large` (~50k events, 640 sources, 47 sensors, 36
   playbooks, 6,000 audit records), `--posture-acceptable off`.
 
@@ -128,13 +117,14 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 - `aegismesh accounts list|disable|enable|key revoke --state-dir DIR`: offline,
   audited break-glass for managed accounts.
 
-- Console: Campaigns list and detail (a lane-per-session score of shared steps,
-  basis, stages, automation mix, caveats), the actor profile on sessions as a
-  checklist of signals present or not observed, and a Posture review grouped
-  by area with attention first; all degrade to an "older server" state on 404.
-- Console: sidebar grouped as Observe, Understand, Deception, Operate; `g m`,
-  `g p`, `g u`; shortcut sheet generated from the navigation; per-screen tab
-  titles; print stylesheet for the session story and campaign detail.
+- Console: Campaigns list and detail (the shared route and each visit on the
+  same steps, basis, stages, automation mix, caveats), the actor profile on
+  sessions as a checklist of signals present or not observed, and a Posture
+  review with what needs attention first; all degrade to an "older server"
+  state on 404.
+- Console: `g m`, `g p`, `g u`; shortcut sheet generated from the navigation;
+  per-screen tab titles; print stylesheet for the session story and campaign
+  detail.
 - Hedged session actor profiles with ten always-listed signals; campaigns that
   group sessions from at least two sources by an exact eight-step redacted
   shape fingerprint; `campaigns` CLI and `/api/v1/campaigns[/{id}]` (ADR-0024).
@@ -169,6 +159,29 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Changed
 
+- Console and site redesigned (round 10; see docs/design-system.md). One
+  drawing, a visit as a track across the decoys, on the Field (the renamed
+  Overview), campaigns, sessions and table rows. A green and off-white
+  palette, light first with a pine-green dark theme; yellow only behind words
+  someone outside wrote. The B612 typeface (two files, BSD-3-Clause text) is
+  embedded and served as `font/woff2`; see docs/license-policy.md.
+- Console navigation: no sidebar. Five areas in a top bar (Watch, Visitors,
+  Cases, Decoys, System), the pages of an area on a second row, a tab bar on
+  phones. Theme and row density moved to the account menu. Addresses,
+  permissions and shortcuts are unchanged.
+- Console screens: each title states the answer instead of the screen's name;
+  standing notices and hints moved into an "About this data" panel; on wide
+  screens Sessions, Events, Investigations, Recommendations and the Inbox
+  open the chosen row beside the list.
+- Console settings: ten pages instead of eighteen. Related sections share a
+  page and every old address still opens its section.
+- Console: when the node is losing, or has lost, events (low disk, full
+  queue), a line says so over every screen, and Node shows where each loss
+  happened. The dev mock shows each state with `--loss`.
+- Landing page (`site/index.html`) rebuilt around one synthetic visit from
+  `demo --console --seed small`, with inline drawings and one console capture,
+  in light and dark. No script and nothing from another host; the vendored
+  tasteskill kit CSS is gone.
 - Console motion (round 9): one token system for durations, curves,
   distances and press scales; press feedback on every pressable; menus, tips
   and the bell's panel grow from their button (160ms in, 100ms out);
@@ -180,44 +193,32 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 - After an append, sessions are regrouped only for the source keys whose
   events changed (byte-identical to a full recompute, proven by a randomized
   equivalence test); see docs/performance/2026-11-27.
-- Brand: the shield mark is replaced by a net closed around a lure, with a
-  serif wordmark, a scheme-aware favicon and files in `site/assets/brand/`.
-- Landing: console pictures and the share image retaken from the redesigned
-  console (same files and sizes).
-
-- Landing page (`site/index.html`) redesigned: one screen per section, dark
-  console identity, real console screenshots from the synthetic dev mock, a
-  CSS-only hero entrance and statement; still no script, web font or external
-  request. Vendors four MIT stylesheets; see `site/CREDITS.md`.
-- Console redesign (data-terminal style): flat panels and controls with no
-  resting shadows, gradients or glass; one selection mark (a 1px cobalt line)
-  for the current screen, time window and tab; round flat buttons; readout
-  labels in sentence case; nothing under 11px; skeletons without shimmer. The
-  Overview leads with the brief beside a divided count list, then the chart,
-  then what to read next; paired panels end level. Session hero rebalanced;
-  tempo labels never overlap.
+- Brand: the shield mark is replaced by a net closed around a lure, with the
+  name in B612 Bold drawn as outlines, a scheme-aware favicon and files in
+  `site/assets/brand/`.
 
 ### Fixed
 
+- Console: the Sources and Campaigns titles give the server's totals, not the
+  number of rows returned.
+- Console: the Field and the Digest no longer compare with an earlier window
+  the index or the scan limit holds only partly, including in the digest's
+  Markdown.
+- Console: the correlation engine is no longer counted or drawn as a decoy.
 - Go 1.27.5: fixes five standard-library vulnerabilities that `govulncheck`
   reports as reachable (GO-2026-7037, -7038, -7049, -7051 and -7052, in
   `net/http` and `encoding/json`). Toolchain and builder image only.
 - Console: a right-to-left override in evidence is drawn as a token
   instead of applied (it made `txt.exe` read `exe.txt`); evidence is
   bidi-isolated; a long account name no longer widens the top bar.
-- Console: the first-run tour no longer covers the counts beside the brief
-  (1440 and 375px); peer counts keep their 1px dividers; phone cards lead
-  with the row's identity; 10px rule ids in technique cells; tabs wrap on
-  phones; Audit shows records first; the Overview chart redraws after a
-  large resize.
+- Console: phone cards lead with the row's identity.
 - Console audit pass: one severity mark (also for "no finding" and
   correlation-rule "Signal"), one table time format (relative with absolute
   UTC), one duration and number formatter, sortable headers on tables whose
   rows are all loaded, wide tables scroll in place instead of widening the
   page, failed screens keep their heading and offer a next step (older
   server, missing object), layout-matched skeletons, 40px+ targets at phone
-  widths, print always light, light severity fills and signal green raised to
-  3:1 (checked by a token contrast test).
+  widths, print always light, and a token contrast test.
 
 - Release SBOM generation for targets other than the build host. The generator
   was started with `go run` under the target's `GOOS`/`GOARCH`, so it was

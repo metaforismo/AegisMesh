@@ -76,7 +76,7 @@ function animationUses(name) {
 test('every keyframe that travels does so through a token the reduced switch neutralises', () => {
   const frames = ALL.filter((r) => r.context.some((c) => c.startsWith('@keyframes ')));
   const names = [...new Set(frames.map((r) => r.context.find((c) => c.startsWith('@keyframes ')).slice(11)))];
-  assert.ok(names.length >= 10, 'keyframes were found');
+  assert.ok(names.length >= 6, 'keyframes were found');
   for (const name of names) {
     const decls = frames.filter((r) => r.context.includes(`@keyframes ${name}`)).flatMap((r) => r.decls);
     const travel = decls.filter((d) => TRAVEL.has(d.prop) && d.value !== 'none' && !/^inset\(0( 0)*\)$/.test(d.value));
@@ -120,7 +120,7 @@ test('curves are tokens: no CSS keyword easings, no inline cubic-bezier, never e
 // The only literal times allowed in a transition or animation: zero, and
 // the periods of the slow ambient loops, the spinner and the indeterminate
 // route progress, which are not UI feedback.
-const LITERAL_TIMES = new Set(['0s', '0ms', '0.7s', '2.4s', '2.6s', '9s']);
+const LITERAL_TIMES = new Set(['0s', '0ms', '0.7s', '2.4s']);
 test('durations are tokens; transitions name their properties (never all)', () => {
   for (const r of ALL) {
     for (const d of r.decls) {
@@ -163,9 +163,9 @@ test('hover styles apply only to fine pointers that can hover', () => {
 // Everything the operator presses answers on pointer-down.
 const PRESSABLE = [
   '.btn', '.copy', '.segmented button', '.th-sort', '.fchip__remove', '.help-tip', '.cell-filter',
-  '.choice', '.fw-link', '.token-link', '.menu__item', '.palette__item', '.nav-link', '.notify-item',
-  '.story__event', 'a.tcell', 'button.flow__step', 'label.perm__row', '.table tbody tr:has([data-row-link])',
-  '.settings-nav__link', '.guide__toc a', '.quiet-line', '.ccard:has([data-row-link])',
+  '.choice', '.fw-link', '.rule-link', '.source-chip', '.token-link', '.menu__item', '.palette__item', '.notify-item',
+  '.area-link', '.nav-link', '.tabbar__link', '.look', '.change-row', '.vrow__link', '.story__event',
+  'label.perm__row', '.table tbody tr:has([data-row-link])', '.settings-nav__link', '.guide__toc a', 'a.crow__link', '.lrow', '.rrow__sum',
 ];
 test('every pressable thing has an :active state', () => {
   const selectors = ALL.flatMap((r) => splitTop(r.selector));

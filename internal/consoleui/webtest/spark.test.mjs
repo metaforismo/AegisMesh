@@ -1,21 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sparkPath, seriesOf, binTimes, bucketRange, waveDelays } from '../static/assets/js/lib/chart.js';
-
-test('sparkPath scales to the box and closes the area on the baseline', () => {
-  const s = sparkPath([0, 5, 10], { width: 100, height: 20, pad: 0 });
-  assert.equal(s.line, 'M0 20L50 10L100 0');
-  assert.equal(s.area, 'M0 20L50 10L100 0L100 20L0 20Z');
-  assert.deepEqual(s.last, { x: 100, y: 0 });
-  assert.equal(s.max, 10);
-});
-
-test('sparkPath: flat, single and empty series', () => {
-  assert.equal(sparkPath([0, 0], { width: 10, height: 10, pad: 1 }).line, 'M1 9L9 9');
-  assert.equal(sparkPath([3], { width: 10, height: 10, pad: 1 }).line, 'M5 1');
-  assert.deepEqual(sparkPath([]), { line: '', area: '', last: null, max: 0 });
-  assert.equal(sparkPath(['x', -4, 2], { width: 10, height: 10, pad: 0 }).line, 'M0 10L5 10L10 0', 'junk and negatives read as 0');
-});
+import { seriesOf, binTimes, bucketRange, waveDelays } from '../static/assets/js/lib/chart.js';
 
 test('seriesOf reads one classification or the total', () => {
   const b = [{ interaction: 2, canary_invocation: 1 }, { interaction: 0, correlation_signal: 3 }];

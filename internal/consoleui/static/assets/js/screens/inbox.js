@@ -1,25 +1,51 @@
-// Inbox (#/inbox): every in-console notification this principal may see,
-// grouped by day, with filters by kind, minimum severity and unread, and
-// keyboard navigation (j/k move, Enter opens, x marks read). It shares the
-// bell's store, so marking here updates the badge and the panel.
+// Inbox: get through what needs attention, fast. The list keeps its place
+// while the thing a notice is about opens beside it: the event, the visit,
+// the campaign, the case. j and k move and preview, x marks as read and goes
+// to the next, o opens the page. It shares the bell's store, so marking here
+// updates the badge and the panel.
 //
 // Kind and unread are asked of the server (it pages the inbox newest
-// first); the minimum severity applies to what is loaded, and the page
-// says so. Filtered views use their own list and pass the server's unread
-// count back to the bell.
+// first); the minimum severity applies to what is loaded, and the page says
+// so. Filtered views use their own list and pass the server's unread count
+// back to the bell.
 
 import { h, mount } from '../lib/dom.js';
 import { describeError } from '../lib/api.js';
-import { withQuery } from '../lib/route.js';
+import { parseHash, withQuery } from '../lib/route.js';
 import { SEVERITIES } from '../lib/taxonomy.js';
-import { moveIndex, isTypingTarget } from '../lib/keys.js';
-import { formatCount } from '../lib/format.js';
-import { createInbox, normalizeInboxFilters, matchesInbox, NOTIFICATION_KINDS, KIND_META } from '../lib/notify.js';
-import { pageHead, panel, empty, toast, pager, segmented, selectField, labelFor, LIST_CAP } from '../ui/components.js';
-import { notificationGroups } from '../ui/notify-list.js';
-import { icon } from '../ui/icons.js';
+import { formatCount, formatRelative } from '../lib/format.js';
+import { createInbox, normalizeInboxFilters, matchesInbox, isNotificationId, NOTIFICATION_KINDS, KIND_META } from '../lib/notify.js';
+import { normalizeCampaign, spanText, plural } from '../lib/insight.js';
+import { readingsText } from '../lib/playbook.js';
+import { pageHead, empty, evidence, toast, pager, segmented, sevChip, labelFor, LIST_CAP } from '../ui/components.js';
+import { createListPane } from '../ui/listpane.js';
+import { notificationGroups, kindMark } from '../ui/notify-list.js';
+import { playbookGlyph } from '../ui/playbook.js';
+import { caseBrief } from '../ui/casebrief.js';
+import { renderEventDetail } from './event.js';
+import { visitPane } from './sessions.js';
 
 const PAGE = 100;
+const TARGET_WORDS = { event: 'the event', attack_session: 'the visit', campaign: 'the campaign', investigation: 'the case', posture: 'Posture', settings: 'Settings' };
+
+// "28 unread notices", or what there is instead.
+export function inboxTitle(unread, listed) {
+  if (Number.isInteger(unread) && unread > 0) return `${plural(unread, 'unread notice')}`;
+  return listed ? 'Nothing unread' : 'No notices yet';
+}
+
+function campaignBrief(d) {
+  const c = normalizeCampaign(d);
+  const span = spanText(c.firstSeen, c.lastSeen);
+  return h('div', { class: 'pane__in' },
+    h('div', { class: 'pane__head' },
+      h('div', { class: 'pane__title' }, h('h2', { id: 'pane-title', tabindex: '-1' }, `${plural(c.sourceCount, 'source')} took the same steps`), sevChip(c.maxSeverity)),
+      h('p', { class: 'pane__facts' }, `${plural(c.sessionCount, 'visit')}${span ? `, ${span}` : ''}. Last seen ${formatRelative(c.lastSeen)}.`)),
+    c.label ? h('p', null, evidence(c.label, { max: 160 })) : null,
+    c.steps.length ? playbookGlyph(c, { width: 480 }) : null,
+    readingsText(d?.automation_counts) ? h('p', null, readingsText(d.automation_counts), '.') : null,
+    h('p', { class: 'note' }, 'Similar steps, not proof of one operator.'));
+}
 
 export default {
   title: 'Inbox',
@@ -33,110 +59,140 @@ export default {
     const forwardUnread = narrowed && ctx.inbox ? inbox.subscribe((st) => ctx.inbox.setUnread(st.unread)) : () => {};
     inbox.load(await ctx.api.notifications({ limit: PAGE, ...serverQuery }, { signal: ctx.signal }));
 
-    const go = (patch) => ctx.navigate(withQuery(ctx.route, patch));
+    const go = (patch) => ctx.navigate(withQuery(ctx.route, { open: '', ...patch }));
     const status = h('p', { class: 'visually-hidden', role: 'status' });
+    const titleText = h('span');
+    const lead = h('span');
     const listSlot = h('div', { class: 'inbox-list' });
-    const pagerSlot = h('div');
-    const metaText = h('span');
-    const markAll = h('button', { class: 'btn', type: 'button' }, icon('check', { size: 'sm' }), 'Mark all as read');
+    const pagerSlot = h('div', { class: 'vrows__foot' });
+    const pane = h('section', { class: 'pane', 'aria-labelledby': 'pane-title' });
+    const bodySlot = h('div');
+    const markAll = h('button', { class: ['btn', 'btn--primary'], type: 'button' }, 'Mark all as read');
     const failed = (err) => toast('error', `Could not mark as read: ${describeError(err).detail} It is still unread.`);
-    const onRead = (it) => inbox.markRead([it.id]).then(() => { status.textContent = `Marked as read: ${it.title}`; }, failed);
-    const onOpen = (it) => { if (!it.read) inbox.markRead([it.id]).catch(failed); };
+    const find = (id) => inbox.state().items.find((x) => x.id === id);
+    const markRead = (it) => (it.read ? Promise.resolve() : inbox.markRead([it.id]).then(() => { status.textContent = `Marked as read: ${it.title}`; }, failed));
     markAll.addEventListener('click', () => {
       markAll.disabled = true;
       inbox.markAll().then(() => { status.textContent = 'Everything is marked as read.'; }, failed).finally(() => { markAll.disabled = false; });
     });
 
-    let focusedId = '';
+    // ---- The pane: the notice, then what it is about ----
+    const about = async (it, signal) => {
+      const to = it.href ? parseHash(it.href) : null;
+      try {
+        if (to?.name === 'event') {
+          const box = h('div');
+          await renderEventDetail(box, ctx, to.params.id, { node: to.query.node, inDrawer: true, signal, attached: () => split.reload() });
+          return [...box.childNodes];
+        }
+        if (to?.name === 'attack_session') return visitPane(await ctx.api.attackSession(to.params.id, { signal }), ctx);
+        if (to?.name === 'campaign') return campaignBrief(await ctx.api.campaign(to.params.id, { signal }));
+        if (to?.name === 'investigation') return caseBrief(ctx, await ctx.api.investigation(to.params.id, { signal }), { signal });
+      } catch (err) {
+        if (err?.code !== 'not_found') throw err;
+        return h('div', { class: 'pane__in' }, h('p', { class: 'quiet' }, `${(TARGET_WORDS[to?.name] || 'What it points at').replace(/^./, (x) => x.toUpperCase())} is no longer in the index. The notice stays.`));
+      }
+      return null;
+    };
+    const noticeHead = (it) => {
+      const to = it.href ? parseHash(it.href).name : '';
+      const read = h('button', { class: ['btn', 'btn--sm'], type: 'button', disabled: it.read }, it.read ? 'Read' : 'Mark as read');
+      read.addEventListener('click', () => { read.disabled = true; read.textContent = 'Read'; markRead(it); });
+      return h('div', { class: 'npane' },
+        h('p', { class: 'npane__what' }, kindMark(it.kind), h('span', null, formatRelative(it.created_at)), it.group_count > 1 ? h('span', null, `${formatCount(it.group_count)} times`) : null),
+        h('p', { class: 'npane__title' }, it.title),
+        it.summary ? h('p', { class: 'npane__text' }, it.summary) : null,
+        h('div', { class: 'btn-row' }, it.href ? h('a', { class: ['btn', 'btn--sm', 'btn--primary'], href: it.href }, `Open ${TARGET_WORDS[to] || 'it'}`) : null, read));
+    };
+
+    const rowsNow = () => [...listSlot.querySelectorAll('.notify-item')];
+    // x: done with this one. The next unread takes its place, so a whole
+    // list goes by with one key.
+    const doneAndNext = (id) => {
+      const it = find(id);
+      if (!it) return;
+      const ids = rowsNow().map((li) => li.getAttribute('data-id'));
+      const at = ids.indexOf(id);
+      const next = [...ids.slice(at + 1), ...ids.slice(0, Math.max(0, at)).reverse()].find((x) => !find(x)?.read && x !== id);
+      markRead(it);
+      if (next) split.choose(next);
+    };
+    const split = createListPane(ctx, {
+      rows: rowsNow, pane,
+      read: (r) => (isNotificationId(r.query.open) ? r.query.open : ''), write: (id) => ({ open: id }),
+      pageOf: (id) => find(id)?.href || null,
+      async load(id, signal) {
+        const it = find(id);
+        if (!it) return empty('This notice is not in the loaded list', 'Load older ones to reach it.', null, { icon: 'bell' });
+        const body = await about(it, signal);
+        return [noticeHead(it), body];
+      },
+      // Following a row is reading it; passing over it with j and k is not.
+      onShow: (id, { by }) => { const it = find(id); if (it && by === 'route') markRead(it); },
+      onKey: (e, shown) => {
+        if (e.key !== 'x') return false;
+        const row = e.target?.closest?.('.notify-item')?.getAttribute('data-id') || shown;
+        if (!row) return false;
+        doneAndNext(row);
+        return true;
+      },
+    });
+
+    let had = null;
     function draw() {
       const { items, unread, next } = inbox.state();
       const shown = items.filter((it) => matchesInbox(it, f));
       const filtered = Boolean(f.kind || f.severity || f.unread);
-      metaText.textContent = f.severity
-        ? `${formatCount(shown.length)} of the ${formatCount(items.length)} loaded are ${labelFor(f.severity).toLowerCase()} or above.${next ? ' Load more to look further back.' : ''}`
-        : filtered ? `${Number.isInteger(unread) ? `${formatCount(unread)} unread in the inbox. ` : ''}Newest first, grouped by day.`
-        : `${Number.isInteger(unread) ? `${formatCount(unread)} unread. ` : ''}Newest first, grouped by day.`;
+      titleText.textContent = inboxTitle(unread, items.length > 0 || filtered);
+      lead.textContent = f.severity ? `${formatCount(shown.length)} of ${formatCount(items.length)} loaded ${shown.length === 1 ? 'is' : 'are'} ${labelFor(f.severity).toLowerCase()} or above.` : '';
       markAll.hidden = !unread;
-      mount(listSlot, shown.length
-        ? notificationGroups(shown, { headingLevel: 'h3', onRead, onOpen })
-        : empty(filtered ? 'Nothing matches these filters' : 'No notifications yet',
-          filtered ? 'Clear a filter, or load older notifications.' : 'Findings of high severity, planted credentials coming back, agent canaries, new campaigns, posture changes and changes to your account appear here.',
-          filtered ? h('a', { class: 'btn', href: '#/inbox' }, 'Clear filters') : null, { icon: 'bell' }));
-      for (const li of listSlot.querySelectorAll('.notify-item')) li.setAttribute('tabindex', '-1');
+      const focused = globalThis.document.activeElement?.closest?.('.notify-item')?.getAttribute('data-id') || '';
+      if (had !== Boolean(shown.length)) {
+        had = Boolean(shown.length);
+        mount(bodySlot, had
+          ? h('div', { class: 'listdetail' }, h('div', { class: 'listdetail__list' }, listSlot, pagerSlot), pane)
+          : h('div', { class: 'area' }, filtered ? empty('Nothing here matches', '', h('a', { class: ['btn', 'btn--primary'], href: '#/inbox' }, 'Show everything'), { art: true }) : empty('Nothing has needed your attention', '', h('a', { class: 'btn', href: '#/settings/notifications' }, 'What you are told about'), { art: true })));
+      }
+      mount(listSlot, notificationGroups(shown, { headingLevel: 'h2', hrefOf: (it) => split.target(it.id), onRead: markRead }));
+      split.mark();
       mount(pagerSlot, pager({
         shown: items.length, hasMore: Boolean(next), cap: LIST_CAP,
-        capText: 'The inbox stops here. Older notifications stay on the server until its bounded inbox replaces them.',
+        capText: 'The inbox stops here.',
         onMore: async () => {
           inbox.load(await ctx.api.notifications({ limit: PAGE, cursor: next, ...serverQuery }, { signal: ctx.signal }), { append: true });
         },
       }));
-      if (focusedId) listSlot.querySelector(`[data-notify-id="${focusedId}"]`)?.focus({ preventScroll: true });
+      if (focused) rowsNow().find((li) => li.getAttribute('data-id') === focused)?.querySelector('[data-row-link]')?.focus({ preventScroll: true });
     }
     const unsubscribe = inbox.subscribe(() => draw());
 
-    // j/k between rows, Enter opens the focused one, x marks it read.
-    const rows = () => [...listSlot.querySelectorAll('.notify-item')];
-    const onKey = (e) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target) || e.target?.closest?.('.menu') || globalThis.document.querySelector('dialog[open]')) return;
-      const list = rows();
-      if (!list.length) return;
-      const current = e.target?.closest?.('.notify-item');
-      const i = list.indexOf(current);
-      if (e.key === 'j' || e.key === 'k') {
-        e.preventDefault();
-        const row = list[moveIndex(i, e.key === 'j' ? 1 : -1, list.length)];
-        focusedId = row?.getAttribute('data-notify-id') || '';
-        row?.focus();
-        row?.scrollIntoView({ block: 'nearest' });
-        return;
-      }
-      if (!current || e.target !== current) return;
-      const it = inbox.state().items.find((x) => x.id === current.getAttribute('data-notify-id'));
-      if (!it) return;
-      if (e.key === 'Enter' && it.href) {
-        e.preventDefault();
-        onOpen(it);
-        ctx.navigate(it.href);
-      } else if (e.key === 'x' && !it.read) {
-        e.preventDefault();
-        onRead(it);
-      }
-    };
-    globalThis.document.addEventListener('keydown', onKey);
-    listSlot.addEventListener('focusin', (e) => {
-      const row = e.target?.closest?.('.notify-item');
-      if (row) focusedId = row.getAttribute('data-notify-id') || '';
-    });
-
-    const kindField = selectField({
-      label: 'Kind', name: 'kind', value: f.kind,
-      options: [['', 'All kinds'], ...NOTIFICATION_KINDS.map((k) => [k, KIND_META[k].name])],
-      onChange: (v) => go({ kind: v }),
-    });
-    const sevField = selectField({
-      label: 'Minimum severity', name: 'severity', value: f.severity,
-      options: [['', 'Any severity'], ...SEVERITIES.map((s) => [s, labelFor(s)])],
-      onChange: (v) => go({ severity: v }),
-    });
+    const select = (label, value, options, onChange) => h('select', { class: ['select', 'filterline__select'], 'aria-label': label, on: { change: (e) => onChange(e.target.value) } }, options.map(([v, text]) => h('option', { value: v, selected: v === value }, text)));
     draw();
     mount(root,
       pageHead({
-        title: 'Inbox',
-        subtitle: 'Notices from this console: high-severity findings, planted credentials coming back, agent canaries, new campaigns, posture changes and your account. They stay in the console; nothing is sent anywhere.',
-        hint: 'j and k move between notifications, Enter opens one, x marks it as read.',
-        actions: [markAll, h('a', { class: 'btn', href: '#/settings/notifications' }, icon('settings', { size: 'sm' }), 'Notification settings')],
+        title: titleText,
+        lead,
+        actions: [markAll],
+        about: [
+          ['What lands here', 'High and critical findings, planted credentials coming back, agent canaries, new campaigns, posture changes, cases assigned to you and changes to your account. Notices stay in the console; nothing is sent anywhere.'],
+          ['Going through it', 'j and k move and preview without marking anything. Following a notice marks it read. x marks it read and goes to the next unread one. o opens its page.'],
+          ['Choosing what you are told', h('a', { href: '#/settings/notifications' }, 'Notification settings')],
+        ],
       }),
-      h('div', { class: 'filter-bar inbox-filters' },
+      h('div', { class: 'filterline' },
         segmented({ label: 'Show', options: [['', 'All'], ['1', 'Unread']], value: f.unread ? '1' : '', onChange: (v) => go({ unread: v }) }),
-        kindField, sevField),
-      panel({ title: 'Notifications', meta: metaText, flush: true, body: [status, listSlot], foot: pagerSlot }));
+        select('Kind', f.kind, [['', 'Every kind'], ...NOTIFICATION_KINDS.map((k) => [k, KIND_META[k].name])], (v) => go({ kind: v })),
+        select('Minimum severity', f.severity, [['', 'Any severity'], ...SEVERITIES.map((s) => [s, `${labelFor(s)} or higher`])], (v) => go({ severity: v }))),
+      status, bodySlot);
 
     return {
       cleanup() {
         unsubscribe();
         forwardUnread();
-        globalThis.document.removeEventListener('keydown', onKey);
+        split.cleanup();
       },
+      update: split.sync,
+      mounted: () => split.sync(ctx.route),
     };
   },
 };

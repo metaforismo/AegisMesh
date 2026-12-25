@@ -1,7 +1,7 @@
-// First-run tour: seven short steps over the Overview and the shell. It is a
+// First-run tour: six short steps over the field and the top bar. It is a
 // non-modal popover (nothing behind it is inert, no dark overlay), every
-// step names a real control, Esc or "Skip tour" ends it, and finishing or
-// skipping is remembered in this browser. The Guide can start it again.
+// step names something on screen, Esc or "Skip tour" ends it, and finishing
+// or skipping is remembered in this browser. The Guide can start it again.
 // All text is interface copy written here.
 
 import { h } from '../lib/dom.js';
@@ -9,15 +9,13 @@ import { isApple } from './shell.js';
 import { TOUR_KEY, tourStepsFor, tourPlacement } from '../lib/viz.js';
 
 const STEPS = [
-  // `avoid`: the step's key content, which the popover must not cover
-  // either (the brief sits beside its count list).
-  { target: '.brief', avoid: ['.tally'], title: 'Start with the situation', text: 'A few sentences computed from this overview only. Every underlined clause opens the events behind it.' },
-  { target: '.tally', avoid: ['.brief'], title: 'Counts, not alarms', text: 'Changes against the previous window are printed in neutral ink: more observations are not “worse”.' },
-  { target: 'a.nav-link[data-route="sessions"]', title: 'Read a session as a story', text: 'Sessions group one source’s events and show the stages, the pace, and an automation reading stated as an observation.' },
-  { target: 'a.nav-link[data-route="campaigns"]', title: 'Several sources, one playbook', text: 'Campaigns line up sessions from different sources that took the same steps, lane by lane. Similar behaviour, never proof of one operator.' },
-  { target: 'a.nav-link[data-route="digest"]', title: 'A briefing on demand', text: 'The Digest compares the last 24 hours or 7 days with the window before, in plain sentences you can copy as Markdown or print.' },
-  { target: '.top-search', title: 'Search everything', text: () => `Press ${isApple() ? '⌘' : 'Ctrl'} K to search events, sources, rules, sessions, techniques and the guide.` },
-  { target: 'a.nav-link[data-route="guide"]', title: 'Every term, explained', text: 'The Guide explains each word the console uses and its limits. You can restart this tour from there.' },
+  // `avoid`: what the step talks about, which the popover must not cover.
+  { target: '.field__plot', avoid: ['.page-head__title'], title: 'This is the field', text: 'Each band is one of your decoys and time runs left to right. Every stroke is a visit, on the decoys it touched. Click one to read its story.' },
+  { target: '.field__tools', avoid: ['.field__names'], title: 'Weight, texture, shape', text: 'A heavier line has a higher severity. Dashes read as automated. A yellow diamond touched a canary. The key is always here, and so is a table with the same visits.' },
+  { target: '.vol', avoid: ['.field__names'], title: 'Choose the hours', text: 'The strip under the lanes counts every event. Click a bar to open its events, or drag across it to look closer at those hours.' },
+  { target: '.area', title: 'Start here', text: 'The visits that stand out, and why, one per source. Events are observations: the console says what a decoy recorded, not who did it.' },
+  { target: '[data-area="Visitors"]:not(.tabbar__link), .tabbar__link[data-area="Visitors"]', title: 'Follow a visitor', text: 'Sessions, sources and campaigns: one visit step by step, everything from one address, and different sources that took the same steps.' },
+  { target: '.top-search', title: 'Jump anywhere', text: () => `Press ${isApple() ? '⌘' : 'Ctrl'} K to search events, sources, sessions, rules and the guide. The help button beside it explains every term.` },
 ];
 
 let active = null;
@@ -57,11 +55,11 @@ function finish() {
 
 export function startTour() {
   if (active) return;
-  const visible = (sel) => {
-    const el = document.querySelector(sel);
-    const r = el?.getBoundingClientRect?.();
-    return Boolean(r && r.width > 0 && r.height > 0);
-  };
+  // The first match that is on screen: the areas are in the top bar on wide
+  // windows and in the tab bar on phones.
+  const shown = (el) => { const r = el?.getBoundingClientRect?.(); return Boolean(r && r.width > 0 && r.height > 0); };
+  const find = (sel) => [...document.querySelectorAll(sel)].find(shown) || null;
+  const visible = (sel) => Boolean(find(sel));
   const steps = tourStepsFor(STEPS, visible);
   if (!steps.length) return;
   let i = 0;
@@ -73,7 +71,7 @@ export function startTour() {
   const next = h('button', { class: ['btn', 'btn--sm', 'btn--primary'], type: 'button' }, 'Next');
   const skip = h('button', { class: ['btn', 'btn--sm', 'btn--ghost', 'tour__skip'], type: 'button' }, 'Skip tour');
   const box = h('div', { class: 'tour', popover: 'manual', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'tour-title' },
-    count, title, text, h('div', { class: 'tour__actions' }, skip, h('span', { class: 'top-spacer' }), back, next));
+    count, title, text, h('div', { class: 'tour__actions' }, skip, h('span', { class: 'spacer' }), back, next));
   document.body.appendChild(box);
 
   // Placed so it never covers the element it describes nor the step's key
@@ -93,7 +91,7 @@ export function startTour() {
     target?.classList.remove('tour-target');
     i = k;
     const s = steps[i];
-    target = document.querySelector(s.target);
+    target = find(s.target);
     avoidSel = Array.isArray(s.avoid) ? s.avoid : [];
     target.classList.add('tour-target');
     title.textContent = s.title;

@@ -1,61 +1,36 @@
-// Campaigns (GET /campaigns): sessions from different sources that followed
-// the same steps. Each card says how many sources, on what basis, over what
-// span, through which stages, and how the sessions read; a small score
-// drawing repeats the same stops on every lane so the sameness is visible.
-// A campaign is an observation of similar behaviour, never attribution.
+// Campaigns: visits from different sources that took the same steps. Each one
+// is shown by its route, on the surfaces it crossed, so two campaigns look as
+// different as they are. Similar behaviour, never attribution.
 
 import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
-import { formatCount } from '../lib/format.js';
-import { normalizeCampaign, basisSentence, spanText, plural, isMissingEndpoint } from '../lib/insight.js';
-import { glossaryEntry } from '../lib/glossary.js';
-import { pageHead, panel, empty, sevChip, timeEl, helpTip, banner } from '../ui/components.js';
-import { stageTag, kindChips } from '../ui/story.js';
-import { mixView, miniScore, sourceChips } from '../ui/insight.js';
-import { icon } from '../ui/icons.js';
-
-const tip = (id) => helpTip(glossaryEntry(id));
+import { formatRelative, formatDateTime } from '../lib/format.js';
+import { normalizeCampaign, spanText, plural, isMissingEndpoint } from '../lib/insight.js';
+import { boundsNote } from '../lib/story.js';
+import { campaignsAnswer, readingsText } from '../lib/playbook.js';
+import { pageHead, empty, sevChip, evidence, segmented } from '../ui/components.js';
+import { playbookGlyph } from '../ui/playbook.js';
 
 export const campaignHref = (id) => href('campaigns', id);
 
-const head = (extra = {}) => pageHead({
-  title: h('span', { class: 'title-help' }, 'Campaigns', tip('campaign')),
-  subtitle: 'Sessions from different sources that followed the same steps. A recurring playbook is worth knowing; it is never proof of one operator.',
-  hint: 'Open a campaign to compare its sources step by step, then read any session’s story.',
-  ...extra,
-});
-
-// The honest state for a server that predates campaigns.
+// The honest state for a server that predates a screen.
 export function olderServer(what, detail, action) {
-  return panel({
-    body: empty(`This server does not provide ${what} yet`, detail, action, { icon: 'info' }),
-  });
+  return h('div', { class: 'area' }, empty(`This server does not provide ${what} yet`, detail, action, { icon: 'info' }));
 }
 
-function card(raw) {
+function row(raw) {
   const c = normalizeCampaign(raw);
   const span = spanText(c.firstSeen, c.lastSeen);
-  const title = c.label || `Campaign across ${plural(c.sourceCount, 'source')}`;
-  const titleId = `cmp-${c.id || Math.random().toString(36).slice(2, 8)}`;
-  return h('article', { class: 'ccard', 'aria-labelledby': titleId },
-    h('header', { class: 'ccard__head' },
-      h('span', { class: 'ccard__art' }, miniScore(c.sourceCount, c.stages)),
-      h('div', { class: 'ccard__title-wrap' },
-        h('h2', { class: 'ccard__title', id: titleId }, c.id ? h('a', { href: campaignHref(c.id), 'data-row-link': '' }, title) : title),
-        h('p', { class: 'ccard__basis' }, basisSentence(raw))),
-      h('div', { class: 'ccard__sev' }, sevChip(c.maxSeverity))),
-    h('dl', { class: 'ccard__figures' },
-      [['Sources', formatCount(c.sourceCount)], ['Sessions', formatCount(c.sessionCount)], ['Events', c.eventCount === null ? '—' : formatCount(c.eventCount)],
-        ['Span', span || '—'], ['Last seen', timeEl(c.lastSeen, { relative: true })]]
-        .map(([k, v]) => h('div', { class: 'ccard__fig' }, h('dt', null, k), h('dd', null, v)))),
-    h('div', { class: 'ccard__rows' },
-      h('div', { class: 'ccard__row' }, h('span', { class: 'ccard__key' }, 'Stages'),
-        c.stages.length ? h('span', { class: 'stage-row' }, c.stages.map(stageTag)) : h('span', { class: 'muted' }, '—')),
-      h('div', { class: 'ccard__row' }, h('span', { class: 'ccard__key' }, 'Reads as'), mixView(raw?.automation_counts, { compact: true })),
-      h('div', { class: 'ccard__row' }, h('span', { class: 'ccard__key' }, 'Surfaces'), kindChips(c.sensorKinds, { text: true })),
-      h('div', { class: 'ccard__row' }, h('span', { class: 'ccard__key' }, 'Sources'), sourceChips(c.sources, { total: c.sourceCount, truncated: c.sourcesTruncated }))),
-    c.id ? h('footer', { class: 'ccard__foot' },
-      h('a', { class: ['btn', 'btn--sm'], href: campaignHref(c.id) }, 'Compare the sources', icon('chevron-right', { size: 'sm' }))) : null);
+  const art = h('span', { class: 'crow__route' });
+  const reads = readingsText(raw?.automation_counts);
+  const body = [art,
+    h('span', { class: 'crow__main' },
+      h('span', { class: 'crow__label' }, c.label ? evidence(c.label, { max: 120 }) : 'A route without a name'),
+      h('span', { class: 'crow__facts' }, `${plural(c.sourceCount, 'source')} in ${plural(c.sessionCount, 'visit')}${span ? `, ${span}` : ''}`),
+      reads ? h('span', { class: 'crow__reads' }, reads) : null),
+    h('span', { class: 'crow__side' }, sevChip(c.maxSeverity), h('span', { class: 'vrow__when', title: formatDateTime(c.lastSeen) }, formatRelative(c.lastSeen)))];
+  const li = h('li', { class: 'crow' }, c.id ? h('a', { class: 'crow__link', href: campaignHref(c.id), 'data-row-link': '' }, body) : h('div', { class: 'crow__link' }, body));
+  return { li, art, c };
 }
 
 export default {
@@ -66,41 +41,54 @@ export default {
       res = await ctx.api.campaigns({ signal: ctx.signal });
     } catch (err) {
       if (!isMissingEndpoint(err)) throw err;
-      mount(root, head(), olderServer('campaigns',
-        'Campaigns arrive with a newer AegisMesh server. Sessions, their stories and automation observations work as before.',
-        h('a', { class: 'btn', href: href('sessions') }, icon('story', { size: 'sm' }), 'Read the sessions')));
-      return;
+      mount(root, pageHead({ title: 'Campaigns' }), olderServer('campaigns', 'Sessions and their stories work as before.', h('a', { class: ['btn', 'btn--primary'], href: href('sessions') }, 'Read the sessions')));
+      return undefined;
     }
     const items = Array.isArray(res?.items) ? res.items : [];
-    const sources = new Set(items.flatMap((c) => (Array.isArray(c?.sources) ? c.sources : [])));
-    const sessions = items.reduce((n, c) => n + (Number(c?.session_count) || 0), 0);
-    const scanned = Number.isFinite(Number(res?.scanned_sessions)) ? Number(res.scanned_sessions) : null;
+    const answer = campaignsAnswer(res);
+    const rows = items.map(row);
+    let order = 'recent';
+    const list = h('ol', { class: 'crows', 'aria-label': 'Campaigns' });
+    const paint = () => mount(list, (order === 'recent' ? rows : [...rows].sort((a, b) => b.c.sourceCount - a.c.sourceCount)).map((r) => r.li));
+    paint();
+
+    // The list does not carry the steps. A route is read from its campaign
+    // when its row comes near the screen, two at a time.
+    const waiting = [];
+    let running = 0;
+    const next = () => {
+      while (running < 2 && waiting.length && !ctx.signal.aborted) {
+        const r = waiting.shift();
+        running++;
+        Promise.resolve(ctx.api.campaign?.(r.c.id, { signal: ctx.signal }))
+          .then((d) => { const c = normalizeCampaign(d); if (c.steps.length) mount(r.art, playbookGlyph(c)); r.art.classList.add('is-ready'); })
+          .catch(() => {})
+          .finally(() => { running--; next(); });
+      }
+    };
+    const want = (r) => { if (r.c.id && !r.asked) { r.asked = true; waiting.push(r); next(); } };
+    const seen = typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) { seen.unobserve(e.target); want(rows.find((r) => r.li === e.target)); } }, { rootMargin: '300px 0px' })
+      : null;
+    rows.forEach((r, i) => { if (!seen || i < 8) want(r); else seen.observe(r.li); });
+
+    const quals = [answer.listed < answer.total ? `${plural(answer.listed, 'campaign')} listed.` : '', res?.bounds?.scan_truncated || (res?.truncated && answer.listed >= answer.total) ? 'Older visits are past the scan limit.' : ''].filter(Boolean).join(' ');
+    const sorter = h('div');
+    const paintSorter = () => mount(sorter, segmented({ label: 'Order', options: [['recent', 'Latest'], ['size', 'Most sources']], value: order, onChange: (v) => { order = v; paint(); paintSorter(); } }));
+    paintSorter();
     mount(root,
-      head(),
-      h('p', { class: 'page-note' }, icon('info', { size: 'sm' }),
-        h('span', null,
-          scanned !== null ? `Compared ${plural(scanned, 'session')} from the newest indexed events. ` : 'Compared sessions from the newest indexed events. ',
-          res?.truncated ? 'The scan limit was reached, so older sessions are not included. ' : '',
-          'A campaign needs at least two different sources. ',
-          res?.generated_at ? ['Generated ', timeEl(res.generated_at, { relative: true }), '.'] : null),
-        tip('index')),
-      items.length ? h('p', { class: 'camp-tally' },
-        h('strong', null, plural(items.length, 'campaign')), ` across ${plural(sources.size, 'source')} and ${plural(sessions, 'session')}. `,
-        h('span', { class: 'muted' }, 'Newest first.')) : null,
+      pageHead({
+        title: answer.title,
+        lead: items.length ? ['Similar steps from different sources, not proof of one operator.', quals ? h('span', { class: 'page-head__qual' }, ` ${quals}`) : null] : null,
+        about: [
+          ['What a campaign is', 'Visits from at least two sources that took the same steps in the same order. Public tools and copied playbooks produce identical steps, and NAT or relays can make one actor look like many sources. Use a campaign to decide what to watch or harden, not to name who is behind it.'],
+          ['How to read a route', 'Each lane is a surface and each dot a shared step, left to right. A ring is a step only some of the visits took.'],
+          ['What was compared', `${Number.isFinite(Number(res?.scanned_sessions)) ? `${plural(Number(res.scanned_sessions), 'visit')} from the newest indexed events` : 'Visits from the newest indexed events'}${res?.generated_at ? `, ${formatRelative(res.generated_at)}` : ''}.${res?.truncated ? ' The limit on compared visits or listed campaigns was reached.' : ''} ${boundsNote(res?.bounds)}`],
+        ],
+      }),
       items.length
-        ? h('div', { class: 'campaigns' }, items.map(card))
-        : panel({
-          body: empty('No campaigns in the indexed events',
-            'No two sources followed the same steps in the sessions the server compared. That is a normal state: most contact with decoys is one-off scanning.',
-            h('a', { class: 'btn', href: href('sessions', { window: '7d' }) }, icon('story', { size: 'sm' }), 'Sessions in the last 7 days'), { art: true }),
-        }),
-      items.length ? banner('info', 'Similar behaviour, not one operator',
-        'Public tools and copied playbooks produce identical steps, and NAT or relays can make one actor look like many sources. Use a campaign to decide what to watch or harden, not to name who is behind it.') : null);
-    // Card click (outside links) opens the campaign, like a table row.
-    root.addEventListener('click', (e) => {
-      if (e.target.closest?.('a, button')) return;
-      if (String(getSelection?.() ?? '')) return;
-      e.target.closest?.('.ccard')?.querySelector('[data-row-link]')?.click();
-    });
+        ? [items.length > 2 ? h('div', { class: 'filterline' }, sorter) : null, h('div', { class: 'area area--rows' }, list)]
+        : h('div', { class: 'area' }, empty('No two sources took the same steps', 'Most contact with decoys is one-off scanning, so this is normal.', h('a', { class: ['btn', 'btn--primary'], href: href('sessions', { window: '7d' }) }, 'Show 7 days of sessions'), { art: true })));
+    return { cleanup: () => seen?.disconnect() };
   },
 };

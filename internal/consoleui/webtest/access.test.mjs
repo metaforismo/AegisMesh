@@ -183,7 +183,6 @@ test('posture: accepted risk is its own status, counted apart, never "looks righ
   assert.deepEqual(g.accepted[0].accepted, { by: 'cfg:ada', byName: 'ada', reason: 'why', until: '2027-01-20T00:00:00Z' });
   assert.equal(g.groups.find((x) => x.id === 'deception').accepted, 1);
   assert.deepEqual(I.postureCounts(res), { attention: 1, accepted: 1, ok: 1, info: 0 });
-  assert.equal(I.postureLine({ attention: 1, accepted: 1, ok: 1 }), 'Configuration review: 1 item needs attention; 1 accepted as a known risk.');
   assert.equal(I.normalizeCheck({ status: 'attention' }).acceptable, false, 'an older server: no accept action');
   assert.equal(I.normalizeCheck(res.checks[0]).acceptable, true);
 });

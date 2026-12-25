@@ -73,20 +73,28 @@ export function decoySummary(decoys) {
   };
 }
 
-// The per-decoy figures worth printing: rules for HTTP/TCP, tools and fake
-// files for MCP. A zero is printed where the surface could have them.
-export function decoyFigures(d) {
+// What a decoy pretends to be, in one sentence, from the catalog's own
+// families and counts: "Answers like Ollama, with 9 fixed replies".
+const AI_NAMES = { ollama: 'Ollama', openai_compatible: 'an OpenAI-compatible API', litellm: 'LiteLLM', vllm: 'vLLM' };
+const joinWords = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+export function pretence(d) {
   const n = normalizeDecoy(d);
-  const out = [];
-  if (n.kind === 'http' || n.kind === 'tcp' || n.rules) out.push({ key: 'rules', label: plural(n.rules, 'static rule', 'static rules'), value: n.rules });
-  if (n.kind === 'mcp' || n.tools) out.push({ key: 'tools', label: plural(n.tools, 'tool', 'tools'), value: n.tools });
-  if (n.families.some((f) => f.id === 'mcp_environment') || n.fakeFiles) out.push({ key: 'files', label: plural(n.fakeFiles, 'fake file', 'fake files'), value: n.fakeFiles });
-  return out.filter((f) => f.value !== null);
+  const has = (id) => n.families.some((f) => f.id === id);
+  const ai = n.families.filter((f) => Object.hasOwn(AI_NAMES, f.id)).map((f) => AI_NAMES[f.id]);
+  const some = (v, one, many) => (v ? `${count(v)} ${plural(v, one, many)}` : '');
+  const withs = joinWords([some(n.tools, 'tool', 'tools'), some(n.fakeFiles, 'fake file', 'fake files'), some(n.rules, 'fixed reply', 'fixed replies')].filter(Boolean));
+  const base = ai.length ? `Answers like ${joinWords(ai)}`
+    : has('mcp_environment') ? 'An MCP workspace'
+      : n.kind === 'mcp' || has('mcp') || has('mcp_http') ? 'An MCP server'
+        : { http: 'A web server', ssh: 'An SSH server', tcp: 'A TCP service' }[n.kind] || 'A service';
+  return withs ? `${base}${ai.length ? ', with' : ' with'} ${withs}` : base;
 }
-
-// Share of the busiest decoy's events, 0..1, for a decorative mark beside
-// the printed count.
-export const activityShare = (events, busiest) => (busiest > 0 && isCount(events) ? Math.min(1, events / busiest) : 0);
+// Which picture stands for it (ui/icons.js).
+export function decoyFace(d) {
+  const n = normalizeDecoy(d);
+  if (n.families.some((f) => f.shape === 'ai')) return 'face-ai';
+  return { http: 'face-web', mcp: 'face-mcp', ssh: 'face-ssh' }[n.kind] || 'face-tcp';
+}
 
 // One sentence on what the catalog's activity counts cover.
 export function catalogBoundsNote(bounds, windowText = 'this window') {
@@ -219,12 +227,31 @@ const FIGURES = [
   ['sensors_active', 'Sensors with events'],
 ];
 
+// Whether the digest read both windows whole. A digest reads the newest
+// events up to its scan limit, and the index forgets its oldest: when either
+// cut the window before, its counts are too low and "new" only means "not
+// among the few still held", so nothing is compared.
+const DIGEST_SPAN = { '24h': 86400e3, '7d': 7 * 86400e3 };
+export function digestCoverage(d) {
+  const span = DIGEST_SPAN[normalizeDigestWindow(d?.window)];
+  const cut = d?.limits?.scan_truncated === true || d?.bounds?.scan_truncated === true;
+  const { history, oldest } = d?.bounds?.index || {};
+  const forgot = history === 'truncated' || history === 'unavailable' || d?.limits?.history === 'truncated' || d?.limits?.history === 'unavailable';
+  const reaches = Date.parse(oldest) <= Date.parse(d?.as_of) - 2 * span;
+  const comparable = !cut && (!forgot || reaches);
+  // Nothing older was read: this window may itself be cut.
+  const partial = cut && isCount(d?.totals?.events) && d?.previous_totals?.events === 0;
+  const before = normalizeDigestWindow(d?.window) === '7d' ? 'week' : 'day';
+  return { comparable, partial, why: comparable ? '' : `Not compared: the ${before} before is no longer held in full.` };
+}
+
 // Rows for the volume table: this window, the one before, and the neutral
 // difference (a sign and a number; never "better" or "worse").
 export function digestFigures(d) {
+  const { comparable } = digestCoverage(d);
   return FIGURES.map(([key, label]) => {
     const cur = d?.totals?.[key];
-    const prev = d?.previous_totals?.[key];
+    const prev = comparable ? d?.previous_totals?.[key] : null;
     const known = isCount(cur) && isCount(prev);
     const diff = known ? cur - prev : null;
     return { key, label, current: isCount(cur) ? cur : null, previous: isCount(prev) ? prev : null, change: diff === null ? '—' : diff === 0 ? 'same' : `${diff > 0 ? '+' : '−'}${formatCount(Math.abs(diff))}` };
@@ -240,8 +267,9 @@ const num = (v) => ({ t: 'num', v: count(v) });
 export function digestLead(d) {
   const w = normalizeDigestWindow(d?.window);
   const out = [];
+  const { comparable } = digestCoverage(d);
   const cur = d?.totals?.events;
-  const prev = d?.previous_totals?.events;
+  const prev = comparable ? d?.previous_totals?.events : null;
   if (!isCount(cur)) out.push([t('The server did not report an event count for this window.')]);
   else if (cur === 0) out.push([t(`The decoys recorded no events in ${WINDOW_TEXT[w]}`), t(isCount(prev) ? (prev === 0 ? ', and none in the window before.' : `; ${PREV_TEXT[w]} held `) : '.'), ...(isCount(prev) && prev > 0 ? [num(prev), t('.')] : [])]);
   else {
@@ -257,12 +285,12 @@ export function digestLead(d) {
   const src = d?.totals?.sources;
   if (isCount(src) && src > 0) {
     const s = [num(src), t(` distinct ${plural(src, 'source', 'sources')}`)];
-    if (isCount(d?.new_sources) && isCount(d?.returning_sources)) s.push(t(': '), num(d.new_sources), t(' not seen in the window before and '), num(d.returning_sources), t(' returning.'));
+    if (comparable && isCount(d?.new_sources) && isCount(d?.returning_sources)) s.push(t(': '), num(d.new_sources), t(' not seen in the window before and '), num(d.returning_sources), t(' returning.'));
     else s.push(t('.'));
     out.push(s);
   }
   const auto = d?.sessions_consistent_with_automation;
-  if (isCount(auto) && auto > 0) out.push([num(auto), t(` ${plural(auto, 'session was', 'sessions were')} consistent with automation (an observation, not a verdict).`)]);
+  if (isCount(auto) && auto > 0) out.push([num(auto), t(` ${plural(auto, 'session reads', 'sessions read')} as automated (a reading, not a verdict).`)]);
   const ht = d?.honeytoken_hits;
   const ac = d?.agent_canary_hits;
   if ((isCount(ht) && ht > 0) || (isCount(ac) && ac > 0)) {
@@ -281,7 +309,7 @@ export function digestLead(d) {
     s.push(t(', on '), num(top.events), t(` ${plural(top.events, 'event', 'events')}.`));
     out.push(s);
   }
-  const techs = arr(d?.new_techniques).length;
+  const techs = comparable ? arr(d?.new_techniques).length : 0;
   if (techs) out.push([num(techs), t(` related ${plural(techs, 'technique was', 'techniques were')} cited that the window before did not cite.`)]);
   return out;
 }
@@ -349,18 +377,23 @@ export function digestMarkdown(d, { asOfText = '', organization = '' } = {}) {
   lines.push(digestLead(d).map((s) => s.map((x) => (x.t === 'code' || x.t === 'title' ? mdFence(x.v) : x.v)).join('')).join(' ') || 'No figures were reported.', '');
   lines.push('## Volume', '', `| Measure | ${w === '7d' ? 'Last 7 days' : 'Last 24 hours'} | Window before | Change |`, '| --- | ---: | ---: | ---: |');
   for (const f of digestFigures(d)) lines.push(`| ${f.label} | ${count(f.current)} | ${count(f.previous)} | ${f.change} |`);
+  const cover = digestCoverage(d);
+  if (!cover.comparable) lines.push('', cover.why);
   lines.push('', '## Sources and sessions', '');
-  lines.push(`- New sources (absent from the window before): ${count(d?.new_sources)}`);
-  lines.push(`- Returning sources: ${count(d?.returning_sources)}`);
-  lines.push(`- Sessions consistent with automation: ${count(d?.sessions_consistent_with_automation)}`);
+  if (cover.comparable) {
+    lines.push(`- New sources (absent from the window before): ${count(d?.new_sources)}`);
+    lines.push(`- Returning sources: ${count(d?.returning_sources)}`);
+  } else lines.push(`- Sources: ${count(d?.totals?.sources)}`);
+  lines.push(`- Sessions that read as automated: ${count(d?.sessions_consistent_with_automation)}`);
   lines.push('', '## Most cited rules', '');
   const rules = arr(d?.top_rules).filter((r) => typeof r?.rule_id === 'string');
   if (rules.length) {
     rules.forEach((r, i) => lines.push(`${i + 1}. ${mdFence(r.rule_id)}${str(r.title) ? ` ${mdFence(r.title)}` : ''}${isSeverity(r.severity) ? ` (${severityLabel(r.severity)})` : ''}: ${count(r.events)} ${plural(r.events, 'event', 'events')}`));
   } else lines.push('No rule was cited in this window.');
   lines.push('', '## Newly observed techniques', '');
-  const groups = groupTechniques(d?.new_techniques);
-  if (groups.length) {
+  const groups = cover.comparable ? groupTechniques(d?.new_techniques) : [];
+  if (!cover.comparable) lines.push(cover.why);
+  else if (groups.length) {
     for (const g of groups) lines.push(`- ${g.label}: ${g.items.map((x) => `${mdFence(x.id)} ${mdFence(x.name)}`).join(', ')}`);
     lines.push('', 'Editorial "relates to" references: a related rule fired, not proof the technique was used.');
   } else lines.push('No related technique was cited that the window before did not cite.');

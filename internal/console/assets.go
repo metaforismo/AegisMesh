@@ -55,6 +55,11 @@ func (s *Server) loadAssets() error {
 			return errors.New("console UI: asset byte limit exceeded")
 		}
 		contentType := mime.TypeByExtension(path.Ext(name))
+		if path.Ext(name) == ".woff2" {
+			// Not in Go's built-in table, so the answer would depend on the
+			// host's mime files. Fonts are already compressed (see compressible).
+			contentType = "font/woff2"
+		}
 		if contentType == "" {
 			contentType = "application/octet-stream"
 		}

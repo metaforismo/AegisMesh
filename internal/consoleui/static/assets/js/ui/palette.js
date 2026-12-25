@@ -11,6 +11,7 @@ import { rankItems, highlightRuns } from '../lib/palette.js';
 import { moveIndex } from '../lib/keys.js';
 import { capitalize } from '../lib/taxonomy.js';
 import { toCan, ROUTE_PERMS } from '../lib/perms.js';
+import { eventSummary } from './components.js';
 import { icon } from './icons.js';
 import { nodeFilterTargets } from '../lib/origin.js';
 import { NAV, isApple, hasFeature } from './shell.js';
@@ -168,6 +169,8 @@ export function togglePalette(p) {
 
   const labelNode = (r) => {
     const runs = highlightRuns(r.item.label, r.ranges).map((run) => (run.hit ? h('mark', null, run.text) : run.text));
+    // A signal's text is the rule's own; only what it quotes is evidence.
+    if (r.item.event?.classification === 'correlation_signal') return h('span', { class: 'palette__label' }, eventSummary(r.item.event));
     return h('span', { class: 'palette__label' }, r.item.evidence ? h('span', { class: 'evidence' }, runs) : runs);
   };
 
@@ -193,7 +196,7 @@ export function togglePalette(p) {
         eventHits = {
           q, state: 'done', total: Number(res?.total_matched) || list.length,
           items: list.map((ev) => ({
-            group: 'Events', label: String(ev.summary || '(no summary)'), evidence: true, icon: 'events',
+            group: 'Events', label: String(ev.summary || '(no summary)'), evidence: true, icon: 'events', event: ev,
             hint: `${ev.sensor?.id || 'sensor'} · ${formatRelative(ev.time)}`,
             run: (pp) => pp.navigate(href('events', { q, event: ev.id, event_node: ev.node?.id || '' })),
           })),
@@ -330,21 +333,31 @@ export function shortcutGroups(who) {
     { title: 'Anywhere', keys: [
       [['mod', 'K'], 'Search events, sources, rules, screens and the guide; run an action'],
       [['?'], 'Show these shortcuts'],
-      [['/'], 'Focus the search field on Events'],
+      [['/'], 'Focus the search field on Events and Sessions'],
       [['Esc'], 'Close a menu, dialog, side panel or this sheet'],
     ] },
     { title: 'Go to a screen', keys: go },
-    { title: 'Events list', keys: [
+    { title: 'Field', keys: [
+      [['←'], 'Previous visit or time bucket'],
+      [['→'], 'Next visit or time bucket'],
+      [['↑'], 'Visit above'],
+      [['↓'], 'Visit below'],
+      [['Shift', '→'], 'On the volume strip: choose the hours the lanes show'],
+      [['Enter'], 'Open the visit, or the events in the bucket'],
+    ] },
+    { title: 'Lists', keys: [
       [['j'], 'Next row'],
       [['k'], 'Previous row'],
-      [['Enter'], 'Open the row in the side panel'],
+      [['Enter'], 'Open the row'],
+      [['o'], 'Open the row beside the list as a full page'],
+      [['x'], 'In the inbox: mark as read and go to the next'],
     ] },
     { title: 'Session story', keys: [
       [['j'], 'Next event'],
       [['k'], 'Previous event'],
       [['Enter'], 'Open the event in the side panel'],
-      [['←'], 'Tempo ribbon: previous event'],
-      [['→'], 'Tempo ribbon: next event'],
+      [['←'], 'In the drawing: previous step'],
+      [['→'], 'In the drawing: next step'],
     ] },
     { title: 'Event side panel', keys: [
       [['j'], 'Next event'],
@@ -352,10 +365,9 @@ export function shortcutGroups(who) {
       [['o'], 'Open as a full page'],
       [['Esc'], 'Close and return to the list'],
     ] },
-    { title: 'Charts and tabs', keys: [
-      [['←'], 'Previous time bucket or tab'],
-      [['→'], 'Next time bucket or tab'],
-      [['Enter'], 'Open the events in that bucket'],
+    { title: 'Tabs', keys: [
+      [['←'], 'Previous tab'],
+      [['→'], 'Next tab'],
     ] },
   ];
 }

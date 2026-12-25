@@ -1,77 +1,66 @@
+// Events: the log. Every recorded event on one line, newest first, with the
+// chosen one beside it. Filters are one row; live mode adds new lines at the
+// top, and holds them back whenever that would move a line someone is
+// reading or pointing at.
+
 import { h, mount } from '../lib/dom.js';
-import { href, normalizeEventFilters, matchesEventFilters, EVENT_FILTER_KEYS, isEventId, withQuery } from '../lib/route.js';
+import { href, normalizeEventFilters, matchesEventFilters, EVENT_FILTER_KEYS, isEventId } from '../lib/route.js';
 import { CLASSIFICATIONS, SENSOR_KINDS, SEVERITIES, classificationMeta, severityLabel } from '../lib/taxonomy.js';
 import { formatCount, localInputToRfc3339, rfc3339ToLocalInput } from '../lib/format.js';
 import { RingBuffer, createLiveStream } from '../lib/stream.js';
 import { createBatcher } from '../lib/batch.js';
-import { moveIndex, isTypingTarget } from '../lib/keys.js';
-import { pageHead, panel, selectField, inputField, empty, banner, pager, labelFor, errorState, filterChip, anchorPopover, openDialog, toast } from '../ui/components.js';
+import { pageHead, selectField, inputField, empty, banner, pager, filterChip, anchorPopover, openDialog, toast } from '../ui/components.js';
 import { activeFilterChips, addFilterHref, describeFilter, FILTER_NAMES } from '../lib/filters.js';
 import { loadViews, storeViews, addView, removeView, viewFilters } from '../lib/views.js';
 import { icon } from '../ui/icons.js';
 import { eventKey, parseEventKey, normalizeNodeFilter, nodeFilterOptions, originVisible, isNodeId } from '../lib/origin.js';
-import { eventTableView, historyBanner, forwardedNote, notFoundInTenant } from './shared.js';
+import { notFoundInTenant } from './shared.js';
 import { tenantInfo } from '../lib/tenant.js';
+import { plural } from '../lib/insight.js';
+import { eventLog } from '../ui/eventlog.js';
+import { eventKeyHref } from '../ui/event-drawer.js';
+import { createListPane } from '../ui/listpane.js';
 import { renderEventDetail } from './event.js';
 
 const PAGE = 50;
 const LIVE_CAP = 500;
-// Rows kept in the DOM in live mode. Older rows are trimmed from the bottom
+// Rows kept on the page in live mode. Older rows are trimmed from the bottom
 // so a long session never grows the page without bound.
 const MAX_ROWS = 300;
 const PER_FRAME = 40;
 
-const FILTER_LABELS = {
-  node: 'node', classification: 'classification', sensor: 'sensor', kind: 'kind', source: 'source', rule: 'rule',
-  severity: 'severity', since: 'since', until: 'until', q: 'search',
-};
+// The questions asked most, one press away.
+const QUICK = [['severity', 'high', 'High and above'], ['classification', 'canary_invocation', 'Canaries'], ['classification', 'correlation_signal', 'Linked by a rule']];
 
-// Query for the side panel: the event id plus, for forwarded evidence, its
-// origin (`event_node`; `node` is already the list's filter).
-const drawerQuery = (key) => {
-  const { id, node } = parseEventKey(key);
-  return { event: id, event_node: node };
-};
-const pageHref = (key) => {
-  const { id, node } = parseEventKey(key);
-  return node ? href('events', id, { node }) : href('events', id);
-};
-
-// The filter bar: search always visible, active filters as removable chips,
-// saved views, and every other filter behind "All filters".
-function filterForm(filters, sensors, onApply, { showOrigin = false, nodes = [], live = false, views } = {}) {
+// Everything about the filters on one line: search, the full set behind one
+// button, what is active as chips, then saved views.
+function filterLine(filters, sensors, onApply, { showOrigin = false, nodes = [], live = false, views, liveToggle } = {}) {
   const chips = activeFilterChips(filters, { live });
-  const more = EVENT_FILTER_KEYS.filter((k) => k !== 'q' && filters[k]).length;
-  const grid = h('div', { class: 'filters' },
-    showOrigin ? selectField({ label: 'Node', name: 'node', value: filters.node || '', options: nodeFilterOptions(nodes, filters.node) }) : null,
-    selectField({ label: 'Classification', name: 'classification', value: filters.classification || '', options: [['', 'Any'], ...CLASSIFICATIONS.map((c) => [c, classificationMeta(c).label])] }),
-    selectField({ label: 'Minimum severity', name: 'severity', value: filters.severity || '', options: [['', 'Any (incl. no finding)'], ...SEVERITIES.map((s) => [s, `${severityLabel(s)} or higher`])] }),
-    selectField({ label: 'Sensor', name: 'sensor', value: filters.sensor || '', options: [['', 'Any'], ...sensors.map((s) => [s.id, `${s.id} (${s.kind})`]), ...(filters.sensor && !sensors.some((s) => s.id === filters.sensor) ? [[filters.sensor, filters.sensor]] : [])] }),
-    selectField({ label: 'Kind', name: 'kind', value: filters.kind || '', options: [['', 'Any'], ...SENSOR_KINDS.map((k) => [k, k.toUpperCase()])] }),
-    inputField({ label: 'Source', name: 'source', value: filters.source || '', mono: true, placeholder: 'exact match', maxlength: 255 }),
-    inputField({ label: 'Rule', name: 'rule', value: filters.rule || '', mono: true, placeholder: 'e.g. PI-001', maxlength: 64 }),
-    inputField({ label: 'Since (UTC)', name: 'since', type: 'datetime-local', value: rfc3339ToLocalInput(filters.since) }),
-    inputField({ label: 'Until (UTC)', name: 'until', type: 'datetime-local', value: rfc3339ToLocalInput(filters.until) }),
-    h('div', { class: ['btn-row', 'filters__actions'] },
-      h('button', { class: ['btn', 'btn--primary'], type: 'submit' }, icon('filter'), 'Apply filters')));
-  const details = h('details', { class: 'filterbar__more' },
-    h('summary', null, icon('chevron-right', { size: 'sm' }), 'All filters', more ? h('span', { class: 'filterbar__count' }, ` · ${more} set`) : null),
-    grid);
-  const form = h('form', { class: 'filterbar', 'aria-label': 'Event filters' },
-    h('div', { class: 'filterbar__row' },
-      h('div', { class: ['field', 'filterbar__search'] },
-        h('label', { class: 'field__label', for: 'f-q' }, 'Search summaries, sources and rule ids'),
-        h('span', { class: 'input-icon' },
-          icon('search', { size: 'sm' }),
-          h('input', { class: 'input', id: 'f-q', name: 'q', type: 'search', maxlength: 128, placeholder: 'e.g. /admin, 203.0.113, PI-001', prop: { value: filters.q || '' }, autocomplete: 'off', spellcheck: 'false', 'data-search': '', 'aria-keyshortcuts': '/' }),
-          h('kbd', { class: 'input-icon__kbd', 'aria-hidden': 'true' }, '/'))),
-      h('button', { class: 'btn', type: 'submit' }, 'Search'),
-      views || null),
-    h('div', { class: 'filterbar__chips', role: 'group', 'aria-label': 'Active filters' },
-      chips.length
-        ? [...chips.map(filterChip), h('a', { class: ['btn', 'btn--ghost', 'btn--sm'], href: href('events', { live: live ? '1' : '' }) }, 'Clear all')]
-        : h('span', { class: 'muted' }, 'No filters: every stored event, newest first.')),
-    details);
+  const fields = h('div', { class: ['menu', 'filterpop'], id: 'event-filters', popover: 'auto', tabindex: '-1', role: 'group', 'aria-label': 'All filters' },
+    h('div', { class: 'filterpop__grid' },
+      selectField({ label: 'Severity', name: 'severity', value: filters.severity || '', options: [['', 'Any, or no finding'], ...SEVERITIES.map((s) => [s, `${severityLabel(s)} or higher`])] }),
+      selectField({ label: 'Class', name: 'classification', value: filters.classification || '', options: [['', 'Any'], ...CLASSIFICATIONS.map((c) => [c, classificationMeta(c).label])] }),
+      selectField({ label: 'Decoy', name: 'sensor', value: filters.sensor || '', options: [['', 'Any'], ...sensors.map((s) => [s.id, `${s.id}, ${String(s.kind).toUpperCase()}`]), ...(filters.sensor && !sensors.some((s) => s.id === filters.sensor) ? [[filters.sensor, filters.sensor]] : [])] }),
+      selectField({ label: 'Surface', name: 'kind', value: filters.kind || '', options: [['', 'Any'], ...SENSOR_KINDS.map((k) => [k, k.toUpperCase()])] }),
+      inputField({ label: 'Source', name: 'source', value: filters.source || '', mono: true, placeholder: 'Exact', maxlength: 255 }),
+      inputField({ label: 'Rule', name: 'rule', value: filters.rule || '', mono: true, placeholder: 'PI-001', maxlength: 64 }),
+      inputField({ label: 'Since, UTC', name: 'since', type: 'datetime-local', value: rfc3339ToLocalInput(filters.since) }),
+      inputField({ label: 'Until, UTC', name: 'until', type: 'datetime-local', value: rfc3339ToLocalInput(filters.until) }),
+      showOrigin ? selectField({ label: 'Node', name: 'node', value: filters.node || '', options: nodeFilterOptions(nodes, filters.node) }) : null),
+    h('div', { class: 'filterpop__foot' }, h('button', { class: ['btn', 'btn--primary'], type: 'submit' }, 'Apply filters')));
+  const more = h('button', { class: 'btn', type: 'button', popovertarget: 'event-filters' }, icon('filter', { size: 'sm' }), 'Filters');
+  anchorPopover(fields, more);
+  const quick = QUICK.filter(([k]) => !filters[k]).map(([k, v, label]) => h('a', { class: ['btn', 'btn--quiet', 'filterline__quick'], href: addFilterHref(filters, k, v, { live }) }, label));
+  const form = h('form', { class: ['filterline', 'filterline--full'], 'aria-label': 'Filter events' },
+    h('span', { class: 'input-icon' },
+      icon('search', { size: 'sm' }),
+      h('input', { class: 'input', id: 'f-q', name: 'q', type: 'search', maxlength: 128, placeholder: 'Search text, sources, rules', prop: { value: filters.q || '' }, autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'search', 'data-search': '', 'aria-keyshortcuts': '/', 'aria-label': 'Search summaries, sources and rule ids' }),
+      h('kbd', { class: 'input-icon__kbd', 'aria-hidden': 'true' }, '/')),
+    more, fields,
+    chips.length ? h('span', { class: 'fchip-row', role: 'group', 'aria-label': 'Active filters' }, chips.map(filterChip)) : null,
+    quick,
+    chips.length ? h('a', { class: ['btn', 'btn--quiet'], href: href('events', { live: live ? '1' : '' }) }, 'Clear all') : null,
+    h('span', { class: 'filterline__end' }, views, liveToggle));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const el = form.elements;
@@ -97,14 +86,14 @@ function viewsControl(ctx, filters, { live }) {
     }
   })();
   let views = loadViews(store, tenant);
-  const button = h('button', { class: 'btn', type: 'button', popovertarget: 'views-menu' }, icon('bookmark'), 'Views');
+  const button = h('button', { class: ['btn', 'btn--quiet'], type: 'button', popovertarget: 'views-menu' }, icon('bookmark', { size: 'sm' }), 'Views');
   const list = h('ul', { class: 'menu__list' });
   const saveBtn = h('button', { class: ['btn', 'btn--sm', 'btn--block', 'menu__action'], type: 'button' }, icon('plus', { size: 'sm' }), 'Save current filters…');
   const menu = h('div', { class: ['menu', 'views-menu'], id: 'views-menu', popover: 'auto', tabindex: '-1', 'aria-labelledby': 'views-menu-title' },
     h('p', { class: 'menu__title', id: 'views-menu-title' }, 'Saved views'),
     list, saveBtn,
     h('p', { class: 'menu__note' }, 'Stored in this browser only, for this tenant. Source and search filters are never saved: they are attacker-supplied evidence.'));
-  const summary = (f) => Object.entries(f).map(([k, v]) => `${FILTER_NAMES[k] || k} ${describeFilter(k, v).text}`).join(' · ');
+  const summary = (f) => Object.entries(f).map(([k, v]) => `${FILTER_NAMES[k] || k} ${describeFilter(k, v).text}`).join(', ');
   const paint = () => {
     const savable = viewFilters(filters);
     saveBtn.disabled = !store || !Object.keys(savable.filters).length;
@@ -152,51 +141,22 @@ function viewsControl(ctx, filters, { live }) {
   return [button, menu];
 }
 
-// ---- Side panel (event detail over the list) --------------------------------
+const FILTER_LABELS = { ...Object.fromEntries(EVENT_FILTER_KEYS.map((k) => [k, FILTER_NAMES[k].toLowerCase()])) };
 
-export function createDrawer({ onRequestClose, onStep, onFull }) {
-  const titleText = h('span', { class: 'drawer__title-text' }, 'Event');
-  const position = h('span', { class: 'muted' });
-  const prev = h('button', { class: ['btn', 'btn--ghost', 'btn--icon', 'btn--sm'], type: 'button', 'aria-label': 'Previous event (k)', title: 'Previous event (k)' }, icon('chevron-up'));
-  const next = h('button', { class: ['btn', 'btn--ghost', 'btn--icon', 'btn--sm'], type: 'button', 'aria-label': 'Next event (j)', title: 'Next event (j)' }, icon('chevron-down'));
-  const full = h('a', { class: ['btn', 'btn--sm'], href: '#/events' }, icon('external'), 'Full page');
-  const close = h('button', { class: ['btn', 'btn--ghost', 'btn--icon', 'btn--sm'], type: 'button', 'aria-label': 'Close (Esc)', title: 'Close (Esc)' }, icon('close'));
-  const body = h('div', { class: 'drawer__body' });
-  const scroll = h('div', { class: 'drawer__scroll' }, body);
-  const dialog = h('dialog', { class: 'drawer', 'aria-labelledby': 'drawer-title' },
-    h('div', { class: 'drawer__frame' },
-      h('div', { class: 'drawer__head' },
-        h('p', { class: 'drawer__title', id: 'drawer-title', tabindex: '-1' }, icon('events'), titleText, position),
-        h('div', { class: 'btn-row' }, prev, next, full, close)),
-      scroll));
-  prev.addEventListener('click', () => onStep(-1));
-  next.addEventListener('click', () => onStep(1));
-  close.addEventListener('click', onRequestClose);
-  full.addEventListener('click', onFull);
-  // Esc arrives as "cancel": route it through the URL so back/forward agree.
-  dialog.addEventListener('cancel', (e) => {
-    e.preventDefault();
-    onRequestClose();
-  });
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) onRequestClose(); });
-  document.body.appendChild(dialog);
-  return {
-    dialog, body, scroll,
-    focusTitle: () => dialog.querySelector('#drawer-title')?.focus(),
-    setNav({ index, count, id }) {
-      prev.disabled = index <= 0;
-      next.disabled = index < 0 || index >= count - 1;
-      position.textContent = index >= 0 ? `${formatCount(index + 1)} of ${formatCount(count)}` : 'not in the loaded list';
-      full.setAttribute('href', pageHref(id));
-    },
-  };
-}
+const STATE_TEXT = {
+  connecting: 'Connecting…',
+  live: 'Following. New events arrive at the top.',
+  checking: 'Interrupted. Checking your session…',
+  reconnecting: 'Interrupted. Reconnecting',
+  expired: 'Your session ended, so live updates stopped.',
+  stopped: 'Not following.',
+};
 
 export default {
   title: 'Events',
   async render(root, ctx) {
     const { filters, rejected } = normalizeEventFilters(ctx.route.query);
-    const liveRequested = ctx.route.query.live === '1';
+    const live = ctx.route.query.live === '1';
     // Fleet status decides whether rows carry an origin; the node list (hub
     // only) fills the Node filter. Neither failing blocks the list.
     const fleetP = ctx.api.fleet ? ctx.api.fleet({ signal: ctx.signal }).catch(() => null) : Promise.resolve(null);
@@ -215,182 +175,169 @@ export default {
     let cursor = page.next_cursor || '';
     let total = Number(page.total_matched) || firstRows.length;
     let trimmed = 0;
+    const accepting = fleet?.hub?.accept_evidence === true;
     const showOrigin = originVisible({ fleet, events: firstRows, filter: filters.node });
     const fleetNodes = Array.isArray(nodesRes?.nodes) ? nodesRes.nodes : [];
     const seen = new Set(firstRows.map(eventKey));
-    const held = new RingBuffer(LIVE_CAP);
-    let paused = false;
-    let hoverHold = false;
-    let unread = 0;
     const cleanups = [];
+    const active = activeFilterChips(filters, { live });
 
-    const rowHref = (ev) => withQuery(route, drawerQuery(eventKey(ev)));
-    const filterHref = (key, value) => (filters[key] === value ? null : addFilterHref(filters, key, value, { live: liveRequested }));
-    const view = eventTableView(firstRows, { caption: 'Matching events', rowHref, origin: showOrigin, filterHref });
-    const tableSlot = h('div', { class: 'events-table' });
-    const pagerSlot = h('div');
-    const titleCount = h('span', null, formatCount(total));
-    const pill = h('div', { class: 'live-pill', hidden: true });
-    const pillBtn = h('button', { class: ['btn', 'btn--sm', 'btn--primary'], type: 'button' });
-    pill.appendChild(pillBtn);
+    // ---- The answer ----
+    const titleText = h('span');
+    const seededNote = h('span', { class: 'page-head__qual', hidden: true }, ' Every event listed is seeded demo data.');
+    const paintTitle = () => {
+      titleText.textContent = total
+        ? active.length ? `${plural(total, 'event')} ${total === 1 ? 'matches' : 'match'}` : `${plural(total, 'event')} stored`
+        : active.length ? 'No events match these filters' : 'No events stored yet';
+    };
+    paintTitle();
 
+    // ---- The log and its pane ----
+    const read = (r) => {
+      const id = r.query.event;
+      const origin = normalizeNodeFilter(r.query.event_node);
+      return isEventId(id) ? (isNodeId(origin) ? eventKey({ id, node: { id: origin } }) : id) : '';
+    };
+    const write = (key) => {
+      const { id, node: from } = parseEventKey(key);
+      return { event: id, event_node: from };
+    };
+    let split = null;
+    const log = eventLog(firstRows, {
+      hrefOf: (ev) => (split ? split.target(eventKey(ev)) : eventKeyHref(eventKey(ev))),
+      origin: showOrigin,
+      filterHref: (key, value) => (filters[key] === value ? null : addFilterHref(filters, key, value, { live })),
+      onMix: (all) => { seededNote.hidden = !all; },
+    });
+    const pane = h('section', { class: ['pane', 'pane--wide'], 'aria-labelledby': 'pane-title' });
+    split = createListPane(ctx, {
+      rows: log.rows, pane, read, write, pageOf: eventKeyHref,
+      async load(key, signal) {
+        const next = h('div');
+        const ref = parseEventKey(key);
+        await renderEventDetail(next, ctx, ref.id, { node: ref.node, inDrawer: true, signal, attached: () => split.reload() });
+        return [...next.childNodes];
+      },
+      gone: () => {
+        const tenants = tenantInfo(ctx.session);
+        return tenants.show ? notFoundInTenant(tenants) : empty('This event is no longer in the index', 'Older evidence stays on disk; aegismesh inspect reads it.');
+      },
+    });
+    split.refresh();
+
+    const pagerSlot = h('div', { class: 'vrows__foot' });
     const paintPager = () => {
       mount(pagerSlot, trimmed
-        ? h('div', { class: 'pager' }, h('span', { class: 'muted' }, `Showing the newest ${formatCount(view.size)}. ${formatCount(trimmed)} older rows were removed from view to keep the page fast; reload to page through them.`))
+        ? h('div', { class: 'pager' }, h('span', { class: 'muted' }, `Newest ${formatCount(log.size)} shown. Reload for older ones.`))
         : pager({
-          shown: view.size, total, hasMore: Boolean(cursor),
-          capText: 'The list stops here. Add a filter or a time range to reach older events.',
+          shown: log.size, total, hasMore: Boolean(cursor),
+          capText: 'The list stops here. Filter to see older events.',
           onMore: async () => {
             const next = await ctx.api.events(filters, cursor, PAGE, { signal: ctx.signal });
             const fresh = (next.events || []).filter((ev) => !seen.has(eventKey(ev)));
             for (const ev of fresh) seen.add(eventKey(ev));
-            view.append(fresh);
+            log.append(fresh);
             cursor = next.next_cursor || '';
             paintPager();
           },
         }));
     };
-    const emptyChips = activeFilterChips(filters, { live: liveRequested });
-    const paintTable = () => mount(tableSlot, view.size
-      ? [pill, view.el]
-      : emptyChips.length
-        ? empty('No events match these filters', 'Nothing in the index matches all of them. Remove one to widen the list:',
-          h('div', { class: 'fchip-row' }, emptyChips.map(filterChip), h('a', { class: ['btn', 'btn--sm'], href: href('events', { live: liveRequested ? '1' : '' }) }, 'Clear all')), { icon: 'filter' })
-        : empty('No event has been stored yet', liveRequested ? 'Live mode is on: new observations appear here as sensors record them.' : 'Sensors record observations here as they arrive. Decoys have no legitimate users, so an empty list is a normal state.',
-          h('a', { class: 'btn', href: '#/guide?t=index' }, icon('guide', { size: 'sm' }), 'What the console can see'), { icon: 'inbox', art: true }));
-    paintTable();
+
+    // ---- Following ---------------------------------------------------------
+    const held = new RingBuffer(LIVE_CAP);
+    let paused = false;
+    let hovering = false;
+    const status = h('span', { class: 'livebar__text', role: 'status' });
+    const showBtn = h('button', { class: ['btn', 'btn--sm', 'btn--primary'], type: 'button', hidden: true });
+    const pauseBtn = h('button', { class: ['btn', 'btn--sm'], type: 'button', 'aria-pressed': 'false' }, 'Pause');
+    const liveBar = live ? h('div', { class: 'livebar' }, h('span', { class: 'livebar__dot', 'aria-hidden': 'true' }), status, showBtn, pauseBtn) : null;
+    const listBox = h('div', { class: 'listdetail__list' });
+    const bodySlot = h('div');
+    const paintBody = () => {
+      if (!log.size && !live) {
+        mount(bodySlot, h('div', { class: 'area' }, active.length
+          ? empty('Nothing in the index matches all of them', '', h('a', { class: ['btn', 'btn--primary'], href: href('events') }, 'Clear all'), { art: true })
+          : empty('Decoys have no legitimate users', 'An empty log is normal. Events appear here as decoys record them.', h('div', { class: 'btn-row' }, h('a', { class: ['btn', 'btn--primary'], href: href('events', { live: '1' }) }, 'Go live'), h('a', { class: 'btn', href: '#/guide?t=index' }, 'What the console can see')), { art: true })));
+        return;
+      }
+      mount(listBox, liveBar, log.size ? log.el : h('p', { class: 'log__wait' }, 'Waiting for the first event.'), log.size ? pagerSlot : null);
+      mount(bodySlot, h('div', { class: ['listdetail', 'listdetail--log'] }, listBox, pane));
+    };
     paintPager();
+    paintBody();
 
-    // ---- Live mode ---------------------------------------------------------
-    const liveBar = h('div', { class: 'live-bar', hidden: !liveRequested });
-    const liveStatus = h('span', { class: 'live-status', role: 'status' });
-    const heldBtn = h('button', { class: ['btn', 'btn--sm'], type: 'button', hidden: true });
-    const pauseBtn = h('button', { class: ['btn', 'btn--sm'], type: 'button', 'aria-pressed': 'false' }, icon('pause'), 'Pause');
-    liveBar.append(liveStatus, pauseBtn, heldBtn);
-
-    const listTop = () => tableSlot.getBoundingClientRect().top;
-    const topbar = () => document.querySelector('.shell__top')?.offsetHeight || 0;
-    const setTitle = () => { document.title = `${unread ? `(${formatCount(unread)}) ` : ''}Events · AegisMesh`; };
-    const paintPill = () => {
-      pill.hidden = unread === 0;
-      pillBtn.replaceChildren(icon('arrow-up', { size: 'sm' }), `${formatCount(unread)} new event${unread === 1 ? '' : 's'}`);
-      setTitle();
-    };
-    const clearUnread = () => {
-      if (!unread) return;
-      unread = 0;
-      paintPill();
-    };
-    pillBtn.addEventListener('click', () => {
-      const y = window.scrollY + listTop() - topbar() - 8;
-      window.scrollTo({ top: Math.max(0, y), behavior: document.documentElement.hasAttribute('data-reduce-motion') || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      clearUnread();
-    });
-
-    // events: newest first.
-    const insert = (events) => {
-      const fresh = events.filter((ev) => !seen.has(eventKey(ev)));
-      if (!fresh.length) return;
-      for (const ev of fresh) seen.add(eventKey(ev));
-      // Read layout once, before any write in this frame.
-      const away = document.hidden || listTop() < topbar() - 4;
-      const wasEmpty = view.size === 0;
-      view.prepend(fresh);
-      const dropped = view.trim(MAX_ROWS);
-      if (dropped) {
-        trimmed += dropped;
-        cursor = '';
-      }
-      total += fresh.length;
-      titleCount.textContent = formatCount(total);
-      if (away) {
-        unread += fresh.length;
-        paintPill();
-      }
-      if (wasEmpty) paintTable();
-      paintPager();
-      if (drawerId) syncDrawerNav();
-    };
-
-    const paintHeld = () => {
-      heldBtn.hidden = held.size === 0;
-      heldBtn.textContent = `Show ${formatCount(held.size)} new${held.dropped ? ` (${formatCount(held.dropped)} older not kept)` : ''}`;
-    };
-    const releaseHeld = () => {
-      if (!held.size) return;
-      insert(held.newestFirst());
-      held.clear();
-      paintHeld();
-    };
-    heldBtn.addEventListener('click', releaseHeld);
-    const setPaused = (next) => {
-      paused = next;
-      pauseBtn.replaceChildren(icon(paused ? 'play' : 'pause'), paused ? 'Resume' : 'Pause');
-      pauseBtn.setAttribute('aria-pressed', String(paused));
-      if (!paused && !hoverHold) releaseHeld();
-      paintLiveStatus();
-    };
-    pauseBtn.addEventListener('click', () => setPaused(!paused));
-
-    // Pause on hover: rows never shift under the pointer. They wait in the
-    // held buffer and arrive together when the pointer leaves.
-    if (liveRequested) {
-      tableSlot.addEventListener('pointerenter', (e) => {
-        if (e.pointerType === 'touch') return;
-        hoverHold = true;
-        paintLiveStatus();
-      });
-      tableSlot.addEventListener('pointerleave', () => {
-        hoverHold = false;
-        if (!paused) releaseHeld();
-        paintLiveStatus();
-      });
-      const onScroll = () => { if (unread && listTop() >= topbar() - 4) clearUnread(); };
-      const onVisible = () => { if (!document.hidden && listTop() >= topbar() - 4) clearUnread(); };
-      window.addEventListener('scroll', onScroll, { passive: true });
-      document.addEventListener('visibilitychange', onVisible);
-      cleanups.push(() => {
-        window.removeEventListener('scroll', onScroll);
-        document.removeEventListener('visibilitychange', onVisible);
-      });
-    }
-
-    const batcher = createBatcher({
-      perFrame: PER_FRAME,
-      flush: (items) => {
-        const matching = items.filter((ev) => matchesEventFilters(ev, filters));
-        if (!matching.length) return;
-        if (paused || hoverHold) {
-          for (const ev of matching) held.push(ev);
-          paintHeld();
-          return;
-        }
-        insert(matching.reverse());
-      },
-    });
-    cleanups.push(() => batcher.stop());
-
-    const STATE_TEXT = {
-      connecting: 'Connecting to live stream…',
-      live: 'Live: new matching events appear at the top',
-      checking: 'Stream interrupted, checking session…',
-      reconnecting: 'Stream interrupted, reconnecting',
-      expired: 'Session expired. Live updates stopped.',
-      stopped: 'Live updates off',
-    };
+    const barTop = () => (document.querySelector('.shell__top')?.offsetHeight || 0);
+    const scrolledAway = () => listBox.getBoundingClientRect().top < barTop() - 4;
+    const keyboardInside = () => log.el.contains(document.activeElement) && Boolean(document.activeElement?.matches?.(':focus-visible'));
+    // Anything that would move a line under the reader's eyes, pointer or
+    // keyboard waits.
+    const holding = () => paused || hovering || document.hidden || scrolledAway() || keyboardInside();
+    const setDocTitle = () => { document.title = `${held.size ? `(${formatCount(held.size)}) ` : ''}Events · AegisMesh`; };
     let streamState = 'stopped';
     let streamExtra = '';
-    function paintLiveStatus() {
-      liveStatus.className = `live-status live-status--${streamState}`;
-      let text = `${STATE_TEXT[streamState] || streamState}${streamExtra}`;
-      if (streamState === 'live' && paused) text = 'Paused: new events are held below the limit until you resume';
-      else if (streamState === 'live' && hoverHold) text = 'Holding new events while the pointer is over the list';
-      liveStatus.textContent = text;
-    }
+    const paintBar = () => {
+      if (!live) return;
+      liveBar.setAttribute('data-state', paused && streamState === 'live' ? 'paused' : streamState);
+      status.textContent = streamState === 'live' && paused ? 'Paused. New events wait here.' : `${STATE_TEXT[streamState] || streamState}${streamExtra}`;
+      showBtn.hidden = held.size === 0;
+      showBtn.textContent = `Show ${formatCount(held.size)} new${held.dropped ? `, ${formatCount(held.dropped)} older not kept` : ''}`;
+      setDocTitle();
+    };
+    const insert = (events) => {
+      const first = log.size === 0;
+      log.prepend(events);
+      const dropped = log.trim(MAX_ROWS);
+      if (dropped) { trimmed += dropped; cursor = ''; }
+      split.mark();
+      paintPager();
+      if (first) { paintBody(); split.sync(route); }
+    };
+    const release = () => {
+      if (!held.size) return;
+      const events = held.newestFirst();
+      held.clear();
+      insert(events);
+      paintBar();
+    };
+    const settle = () => { if (live && !holding()) release(); };
+    showBtn.addEventListener('click', () => {
+      release();
+      if (scrolledAway()) window.scrollTo({ top: 0, behavior: 'auto' });
+    });
+    pauseBtn.addEventListener('click', () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+      pauseBtn.setAttribute('aria-pressed', String(paused));
+      settle();
+      paintBar();
+    });
 
-    let stream = null;
-    if (liveRequested) {
-      stream = createLiveStream({
+    if (live) {
+      log.el.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') hovering = true; });
+      log.el.addEventListener('pointerleave', () => { hovering = false; settle(); });
+      log.el.addEventListener('focusout', () => setTimeout(settle, 0));
+      window.addEventListener('scroll', settle, { passive: true });
+      document.addEventListener('visibilitychange', settle);
+      cleanups.push(() => {
+        window.removeEventListener('scroll', settle);
+        document.removeEventListener('visibilitychange', settle);
+      });
+      const batcher = createBatcher({
+        perFrame: PER_FRAME,
+        flush: (items) => {
+          const fresh = items.filter((ev) => matchesEventFilters(ev, filters) && !seen.has(eventKey(ev)));
+          if (!fresh.length) return;
+          for (const ev of fresh) seen.add(eventKey(ev));
+          total += fresh.length;
+          paintTitle();
+          if (held.size || holding()) {
+            for (const ev of fresh) held.push(ev);
+            paintBar();
+            settle();
+          } else insert(fresh.reverse());
+        },
+      });
+      const stream = createLiveStream({
         // The server narrows the stream by origin; every other filter is
         // re-applied in the browser.
         url: filters.node ? `/api/v1/events/stream?node=${encodeURIComponent(filters.node)}` : undefined,
@@ -398,166 +345,60 @@ export default {
         onEvent: (ev) => batcher.push(ev),
         onState: (state, d) => {
           streamState = state;
-          streamExtra = state === 'reconnecting' && d.delay ? ` in ${Math.ceil(d.delay / 1000)}s` : '';
-          paintLiveStatus();
-          mount(ctx.liveSlot, h('span', { class: ['live-dot', `live-dot--${state}`] }, state === 'live' ? 'Live' : labelFor(state)));
+          streamExtra = state === 'reconnecting' && d.delay ? ` in ${Math.ceil(d.delay / 1000)} s.` : '';
+          paintBar();
           if (state === 'expired') ctx.rerender();
         },
       });
+      paintBar();
       stream.start();
-      cleanups.push(() => stream.stop());
+      cleanups.push(() => stream.stop(), () => batcher.stop());
     }
 
-    // ---- Drawer --------------------------------------------------------------
-    let drawer = null;
-    let drawerId = '';
-    let drawerCtl = null;
-    let pushedOpen = false;
-
-    const syncDrawerNav = () => drawer?.setNav({ index: view.indexOf(drawerId), count: view.size, id: drawerId });
-    const requestClose = () => {
-      if (pushedOpen) history.back();
-      else location.replace(withQuery(route, { event: '', event_node: '' }));
-    };
-    const step = (delta) => {
-      const i = view.indexOf(drawerId);
-      const j = moveIndex(i, delta, view.size);
-      if (j < 0 || j === i) return;
-      location.replace(withQuery(route, drawerQuery(view.ids[j])));
-    };
-
-    const openDrawer = async (id) => {
-      if (!drawer) {
-        drawer = createDrawer({
-          onRequestClose: requestClose,
-          onStep: step,
-          onFull: (e) => { e.preventDefault(); location.hash = pageHref(drawerId); },
-        });
-      }
-      if (!drawer.dialog.open) {
-        drawer.dialog.showModal();
-        // Start reading at the panel's title, not on its first button.
-        drawer.focusTitle();
-      }
-      if (id === drawerId) return;
-      drawerId = id;
-      view.setOpen(id);
-      syncDrawerNav();
-      drawerCtl?.abort();
-      drawerCtl = new AbortController();
-      const signal = drawerCtl.signal;
-      drawer.body.setAttribute('aria-busy', 'true');
-      try {
-        const next = h('div');
-        const ref = parseEventKey(id);
-        await renderEventDetail(next, ctx, ref.id, { node: ref.node, inDrawer: true, signal });
-        if (signal.aborted) return;
-        next.querySelector('#page-title')?.setAttribute('id', 'drawer-event-title');
-        mount(drawer.body, ...next.childNodes);
-        drawer.scroll.scrollTop = 0;
-      } catch (err) {
-        if (signal.aborted || err?.name === 'AbortError') return;
-        const tenants = tenantInfo(ctx.session);
-        mount(drawer.body, h('div', { class: 'panel' }, err?.code === 'not_found' && tenants.show ? notFoundInTenant(tenants) : errorState(err)));
-      } finally {
-        if (!signal.aborted) drawer.body.removeAttribute('aria-busy');
-      }
-    };
-
-    const closeDrawer = () => {
-      const last = drawerId;
-      drawerCtl?.abort();
-      drawerId = '';
-      pushedOpen = false;
-      view.setOpen('');
-      if (drawer?.dialog.open) {
-        drawer.dialog.close();
-        // Return focus to the row the operator was last reading.
-        if (last) view.focusRow(last);
-      }
-    };
-    cleanups.push(() => {
-      drawerCtl?.abort();
-      if (drawer) {
-        if (drawer.dialog.open) drawer.dialog.close();
-        drawer.dialog.remove();
-      }
+    // The whole line is the target, not only its text. Clicks on other
+    // controls and drags that selected text keep their own meaning.
+    log.el.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.target.closest?.('a, button') || String(getSelection?.() ?? '')) return;
+      e.target.closest?.('.lrow')?.querySelector('[data-row-link]')?.click();
     });
 
-    const syncRoute = (r) => {
-      route = r;
-      const id = r.query.event;
-      const origin = normalizeNodeFilter(r.query.event_node);
-      if (isEventId(id)) openDrawer(isNodeId(origin) ? eventKey({ id, node: { id: origin } }) : id);
-      else closeDrawer();
-    };
-
-    // A click on a row link pushes a history entry; Esc then goes back.
-    tableSlot.addEventListener('click', (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-      if (e.target.closest?.('[data-row-link]')) { pushedOpen = true; return; }
-      // The whole row is the target, not only its summary link. Clicks on
-      // other controls and drags that selected text keep their own meaning.
-      if (e.target.closest?.('a, button, input, select, summary')) return;
-      if (String(getSelection?.() ?? '')) return;
-      e.target.closest?.('tr')?.querySelector('[data-row-link]')?.click();
-    });
-
-    // ---- Keyboard: j/k rows, Enter opens, o for full page --------------------
-    const onKey = (e) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
-      const k = e.key;
-      if (drawer?.dialog.open) {
-        if (k === 'j' || k === 'k') { e.preventDefault(); step(k === 'j' ? 1 : -1); }
-        else if (k === 'o') { e.preventDefault(); location.hash = pageHref(drawerId); }
-        return;
-      }
-      if (document.querySelector('dialog[open]')) return;
-      if (k === 'j' || k === 'k') {
-        if (!view.size) return;
-        e.preventDefault();
-        view.setCursor(moveIndex(view.cursor, k === 'j' ? 1 : -1, view.size));
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    cleanups.push(() => document.removeEventListener('keydown', onKey));
-
-    const applyFilters = (next) => {
+    const apply = (next) => {
       const { filters: clean } = normalizeEventFilters(next);
-      ctx.navigate(href('events', { ...clean, live: liveRequested ? '1' : '' }));
+      ctx.navigate(href('events', { ...clean, live: live ? '1' : '' }));
     };
-    const liveToggle = h('a', { class: ['btn', liveRequested ? 'btn--primary' : ''], href: href('events', { ...filters, live: liveRequested ? '' : '1' }) },
-      icon(liveRequested ? 'pause' : 'live'), liveRequested ? 'Stop live' : 'Go live');
+    const liveToggle = h('a', { class: 'btn', href: href('events', { ...filters, live: live ? '' : '1' }), 'aria-label': live ? 'Stop following live events' : 'Follow live events' }, icon(live ? 'pause' : 'live', { size: 'sm' }), live ? 'Stop live' : 'Go live');
+    const history = node?.index?.history;
+    const encrypted = node?.storage?.encrypted === true;
+    const quals = [
+      history === 'truncated' ? 'Only the newest events are indexed.' : '',
+      history === 'unavailable' && !(accepting && !encrypted) ? 'Since process start only.' : '',
+      accepting ? 'Includes forwarded copies.' : '',
+    ].filter(Boolean).join(' ');
 
-    const active = EVENT_FILTER_KEYS.filter((k) => filters[k]);
     mount(root,
       pageHead({
-        title: 'Events',
-        subtitle: 'Every stored observation, newest first. Text in tinted monospace is attacker-supplied evidence, shown exactly as received.',
-        hint: 'Search or filter, open a row in the side panel (j/k to step), or follow new events live.',
-        actions: liveToggle,
+        title: titleText,
+        lead: log.size || live ? ['Newest first. Yellow labels are words a visitor sent.', quals ? h('span', { class: 'page-head__qual' }, ` ${quals}`) : null, seededNote] : quals || null,
+        about: [
+          ['What an event is', ['One thing a decoy recorded: an observation, not an incident. ', h('a', { href: '#/guide?t=classification' }, 'The three kinds')]],
+          ['What the log holds', ['The console’s bounded in-memory index, newest events first. Older evidence stays on disk: ', h('code', null, 'aegismesh inspect'), ' reads it.']],
+          history === 'unavailable' && encrypted ? ['Evidence is encrypted at rest', 'The runtime holds no key to read it back, so events stored before this start cannot be shown.'] : null,
+          ['Following live', 'New events wait while the pointer or the keyboard is on the log, while you are scrolled down, and while the tab is hidden, so a line never moves while you read it. Filters are applied again in the browser.'],
+          accepting ? ['Forwarded evidence', 'This hub also lists events its enrolled nodes forwarded. Forwarding is experimental and best effort: losses are counted per node on the Fleet page, history starts at the hub’s last restart, and each node’s own store remains the authoritative record.'] : null,
+        ],
       }),
-      historyBanner(node, { accepting: fleet?.hub?.accept_evidence === true }),
-      fleet?.hub?.accept_evidence === true ? forwardedNote('list') : null,
-      rejected.length ? banner('warn', 'Some filters were ignored', `These link parameters were not valid and were dropped: ${[...new Set(rejected)].map((k) => FILTER_LABELS[k]).join(', ')}.`) : null,
-      panel({ title: 'Filters', body: filterForm(filters, sensorsRes.sensors || [], applyFilters, { showOrigin, nodes: fleetNodes, live: liveRequested, views: viewsControl(ctx, filters, { live: liveRequested }) }), meta: active.length ? `${active.length} active · server-side` : 'None active' }),
-      liveBar,
-      panel({
-        primary: true,
-        title: h('span', null, titleCount, ' matching'),
-        meta: liveRequested
-          ? (filters.node ? 'Live: the server narrows the stream to this origin; the other filters are re-applied in the browser.' : 'Live: the stream is unfiltered, so these filters are re-applied in the browser.')
-          : 'Newest first. j and k move between rows, Enter opens one. Select a value to filter by it.',
-        flush: true, body: tableSlot, foot: pagerSlot,
-      }));
+      rejected.length ? banner('warn', 'Part of this link was ignored', `Not a valid filter: ${[...new Set(rejected)].map((k) => FILTER_LABELS[k]).join(', ')}.`) : null,
+      filterLine(filters, sensorsRes.sensors || [], apply, { showOrigin, nodes: fleetNodes, live, views: viewsControl(ctx, filters, { live }), liveToggle }),
+      bodySlot);
 
     return {
       cleanup() {
+        split.cleanup();
         for (const fn of cleanups.splice(0)) fn();
         document.title = 'Events · AegisMesh';
       },
-      update: syncRoute,
-      mounted: () => syncRoute(route),
+      update: (r) => { route = r; split.sync(r); },
+      mounted: () => split.sync(route),
     };
   },
 };

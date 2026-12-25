@@ -117,6 +117,10 @@ none is implemented.
 11. Local-first clustering and TTP summaries over redacted evidence, with model
     output kept non-behavioral.
 12. Publish the static landing page under `site/` (needs approval).
+13. Make `TestAgentQueueRecoveryOverflowAndGaps` and
+    `TestEvidenceByteQuotaIsolationAndRetention` (`internal/fleet/hub`) hold on a
+    slow host: they failed under `-race` on a heavily loaded machine
+    (see [verification.md](verification.md), 2026-12-22).
 
 ## Later product direction — not shipped commitments
 
