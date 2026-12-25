@@ -59,7 +59,9 @@ export function checkProse({ visit, route, week }) {
     ['steps and rule links together', visit.events.length, 15],
     ['steps on the AI service', steps.filter((e) => e.sensor === 'demo-http').length, 5],
     ['signals seen', visit.signals.filter((s) => s.present).map((s) => s.code).sort().join(' '), 'agent_canary_followed honeytoken_replayed human_think_time multi_surface_sweep sdk_client_family'],
-    ['signals checked', visit.signals.length, 10],
+    ['signals looked for and not seen', visit.signals.filter((s) => !s.present).map((s) => s.code).sort().join(' '), 'adaptive_after_error browser_client_family fast_or_steady_run many_credentials_tried regular_cadence sub_second_bursts tool_call_chaining typo_corrections'],
+    ['signals checked', visit.signals.length, 13],
+    ['what the reading rests on', visit.basis.join(' '), 'agent_canary_followed'],
     ['visits on the route', route.length, 17],
     ['sources on the route', new Set(route.map((v) => v.source)).size, 16],
     ['visits that share the first nine steps', route.filter((v) => v.marks.slice(0, 9).every(([i], k) => i === k)).length, 17],
@@ -288,7 +290,7 @@ async function refresh(base) {
   const data = {
     about: 'Synthetic visits of `aegismesh demo --console --seed small`, taken by build.mjs --refresh. Do not edit by hand.',
     visit: {
-      id: v.id, source: v.source, severity: v.max_severity, reading: v.actor.assessment,
+      id: v.id, source: v.source, severity: v.max_severity, reading: v.actor.assessment, basis: v.actor.basis,
       signals: v.actor.signals.map(({ code, strength, present }) => ({ code, strength, present })),
       events: v.timeline.map((e) => ({ at_ms: Date.parse(e.time) - t0, sensor: e.sensor, class: e.classification, summary: e.summary, rules: e.rule_ids })),
     },
