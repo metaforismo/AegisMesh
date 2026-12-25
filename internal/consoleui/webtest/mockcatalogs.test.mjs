@@ -78,7 +78,7 @@ test('honeytokens: ids and kinds only, never a value; hits from planted ids', as
 test('digest: documented keys, arrays present, 24h and 7d only', async () => {
   const c = await login('dev-viewer');
   const d = await (await get(c, '/digest')).json();
-  assert.deepEqual(Object.keys(d).sort(), ['agent_canary_hits', 'as_of', 'bounds', 'dry_run_recommendations', 'honeytoken_hits', 'limits', 'new_sources', 'new_techniques', 'open_investigations', 'previous_totals', 'returning_sources', 'sessions_consistent_with_automation', 'top_rules', 'totals', 'window']);
+  assert.deepEqual(Object.keys(d).sort(), ['agent_canary_hits', 'as_of', 'bounds', 'dry_run_recommendations', 'honeytoken_hits', 'limits', 'new_sources', 'new_techniques', 'open_investigations', 'previous_totals', 'previous_visitor_events', 'previous_window_coverage', 'returning_sources', 'sessions_consistent_with_automation', 'top_rules', 'totals', 'visit_groups', 'visitor_events', 'window', 'window_coverage']);
   assert.equal(d.window, '24h');
   assert.deepEqual(Object.keys(d.limits).sort(), ['history', 'interpretation', 'investigations_available', 'recommendation_cap', 'recommendation_excluded', 'recommendation_missing', 'scan_truncated', 'source_comparison']);
   assert.ok(Array.isArray(d.top_rules) && d.top_rules.length <= 10);

@@ -37,6 +37,28 @@ ADR-0031. macOS (Apple M3, 8 cores, Go 1.27.5) on a host shared with other agent
 | The console on this API, in a browser | **NOT RUN**: the console is a separate change |
 | A hub with real nodes forwarding across a crash; an installation with months of real evidence | **NOT RUN**: loopback tests and synthetic seeds only |
 
+## 2026-12-25 — console round 11: one set of numbers, and work that can be finished (local branch `feat/console-r11`, UI only)
+
+An operator's session on the seeded demo (2026-12-25, notes kept outside the
+repository) was repeated on this branch. Host: macOS, in-app Chromium.
+
+| Check | Result |
+|---|---|
+| `make ui-test` | **PASS**, 531 tests, including `truth.test.mjs` and `mocktruth.test.mjs` |
+| `go build ./...`, `go test ./internal/consoleui/...` (non-race) | **PASS** |
+| `make lint` | **PASS**; golangci-lint **BLOCKED** (not installed), vet+fmt fallback ran |
+| `make secrets-scan` | **PASS** |
+| Go race suite (`make test`) | **NOT RUN**: no Go file changed here; the same Go code passed it in the entry below |
+| Real server, `demo --console --seed large`: every number in the operator's table, from the API by script and from the pages after a load and after navigating away and back | **PASS**: the Field, the digest, planted bait, the filtered visits and the source list agree, for 24 hours and 7 days |
+| Real server: sign-in to an opened case with the keyboard only | **PASS**, except that a script put the focus on the page title once, after the first-run tour was closed with Esc |
+| Real server: address and SIEM files from a campaign and the 24-hour window; a window too large for STIX or ECS says so and saves nothing | **PASS** |
+| Real server: a viewer signing in with a key made in the console; archive, permanent delete | **PASS** |
+| Detach after a copy was stored behind the page's back | **PASS** in tests and by hand against the mock; not repeated on the real server |
+| 30 to 32 screens for sideways scroll, one `h1`, heading order and unnamed controls (by script): real server as administrator at 390, 768 and 1024 px; the mock as a viewer with `--scale large --worst on` at 390 and 1024 px; the mock with `--round11 off` at 390 px | **PASS** after fixing the posture page and the marked addresses in the event log |
+| Screens looked at by eye, light and dark | A selection at 390, 1024 and 1440 px; 768 px by script only |
+| Screen readers, Firefox, Safari, a real phone, printing | **NOT RUN** |
+| A CEF or ECS file loaded into a SIEM | **NOT RUN**: none available |
+
 ## 2026-12-25 — true numbers: readings, exports, counts (local branch `feat/true-numbers`)
 
 ADR-0030, with `master` through #120 merged in. macOS on a host shared with

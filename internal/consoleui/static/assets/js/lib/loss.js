@@ -38,7 +38,7 @@ export function lossNotice(node) {
     return {
       level: 'now', key: 'now',
       title: 'The disk is low, so ordinary events are being discarded.',
-      detail: `Canary, planted-credential and high-severity events are still kept.${l.shed ? ` ${formatCount(l.shed)} discarded so far.` : ''}`,
+      detail: `Decoy tool calls, planted credentials and high-severity events are still kept.${l.shed ? ` ${formatCount(l.shed)} discarded so far.` : ''}`,
     };
   }
   return {

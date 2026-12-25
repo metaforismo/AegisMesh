@@ -20,12 +20,12 @@ export const NOTIFICATION_KINDS = Object.freeze(['critical_observation', 'honeyt
 // beside the word, never colour alone).
 export const KIND_META = Object.freeze({
   critical_observation: { label: 'Finding', name: 'High and critical findings', icon: 'warn', describe: 'A rule found something of severity high or critical on a decoy. Repeats of the same rule and source are counted into one notice rather than repeated.' },
-  honeytoken_replay: { label: 'Planted credential', name: 'Planted credentials used', icon: 'key', describe: 'A decoy credential came back, on the same sensor or a second one. Only someone who read a decoy can hold it.' },
-  agent_canary: { label: 'Agent canary', name: 'Agent canaries', icon: 'flag', describe: 'An agent followed an instruction planted in a decoy. Consistent with automation; never a verdict about who is behind it.' },
+  honeytoken_replay: { label: 'Planted credential', name: 'Planted credentials used', icon: 'key', describe: 'A credential planted in a decoy came back, on the same decoy or another one. Only someone who read a decoy can hold it.' },
+  agent_canary: { label: 'Planted instruction', name: 'Planted instructions followed', icon: 'flag', describe: 'Something followed an instruction planted in a decoy. Consistent with automation; never a verdict about who is behind it.' },
   new_campaign: { label: 'Campaign', name: 'New campaigns', icon: 'campaign', describe: 'Several sources were seen following the same steps for the first time. Similar behaviour, not attribution.' },
   posture_attention: { label: 'Posture', name: 'Posture changes', icon: 'posture', describe: 'A configuration check newly needs attention, or an accepted risk expires within 7 days.' },
-  account_security: { label: 'Your account', name: 'Your account’s security', icon: 'lock', describe: 'A key was created or revoked for you, your role changed, or someone else signed out one of your sessions. Only you see these. Always on, at any severity.' },
-  assignment: { label: 'Assigned to you', name: 'Investigations assigned to you', icon: 'user', describe: 'Someone made you the assignee of an investigation. Only you see these.' },
+  account_security: { label: 'Your account', name: 'Your account’s security', icon: 'lock', describe: 'A key was created or revoked for you, your role changed, or someone else ended one of your sign-ins. Only you see these. Always on, at any severity.' },
+  assignment: { label: 'Assigned to you', name: 'Cases assigned to you', icon: 'user', describe: 'Someone assigned a case to you. Only you see these.' },
 });
 
 export const isNotificationKind = (v) => NOTIFICATION_KINDS.includes(v);
@@ -67,7 +67,21 @@ export function notificationHref(link) {
   }
 }
 
+// A notice that stands for many ("172 more planted-credential alerts") opens
+// the list of them, not the one that happened to come last.
+const OVERFLOW_LISTS = Object.freeze({
+  honeytoken_replay: () => href('events', { rule: 'HT-001' }),
+  agent_canary: () => href('events', { rule: 'AGT-001' }),
+  critical_observation: () => href('events', { severity: 'high' }),
+  new_campaign: () => href('campaigns'),
+});
+
+const timeOf = (v) => (typeof v === 'string' && RFC3339.test(v) ? v : '');
+
 // One item from the server (or a live event) → a validated item, or null.
+// `last_at` is when the newest thing it counts happened: a notice that keeps
+// counting repeats would otherwise carry the time of the first one.
+
 export function normalizeNotification(raw) {
   if (!raw || typeof raw !== 'object' || !isNotificationId(raw.id) || !isNotificationKind(raw.kind)) return null;
   const count = Number(raw.group_count);
@@ -77,9 +91,11 @@ export function normalizeNotification(raw) {
     severity: SEVERITIES.includes(raw.severity) ? raw.severity : 'info',
     title: cleanText(raw.title, TITLE_MAX) || KIND_META[raw.kind].name,
     summary: cleanText(raw.summary, SUMMARY_MAX),
-    created_at: typeof raw.created_at === 'string' && RFC3339.test(raw.created_at) ? raw.created_at : '',
+    created_at: timeOf(raw.created_at),
+    last_at: timeOf(raw.updated_at) || timeOf(raw.created_at),
     read: raw.read === true,
-    href: notificationHref(raw.link),
+    overflow: raw.overflow === true,
+    href: raw.overflow === true && OVERFLOW_LISTS[raw.kind] ? OVERFLOW_LISTS[raw.kind]() : notificationHref(raw.link),
     group_count: Number.isInteger(count) && count > 1 ? count : 1,
   };
 }
@@ -91,15 +107,17 @@ export function normalizeList(body) {
   return { items, unread: Number.isInteger(unread) && unread >= 0 ? unread : null, next };
 }
 
-// Newest first, grouped under a day heading in the chosen zone. Order
-// within a day is kept as given.
+// Newest first by the latest thing each notice counts, grouped under a day
+// heading in the chosen zone. Notices of one moment keep the order given.
 export function groupByDay(items, now = Date.now()) {
   const out = [];
   let cur = null;
-  for (const it of items) {
-    const key = dayKey(it.created_at) || 'unknown';
+  const at = (it) => it.last_at || it.created_at;
+  const ordered = items.map((it, i) => ({ it, i, t: Date.parse(at(it)) || -Infinity })).sort((a, b) => (b.t === a.t ? a.i - b.i : b.t - a.t)).map((x) => x.it);
+  for (const it of ordered) {
+    const key = dayKey(at(it)) || 'unknown';
     if (!cur || cur.key !== key) {
-      cur = { key, label: it.created_at ? dayLabel(it.created_at, now) : 'Unknown day', items: [] };
+      cur = { key, label: at(it) ? dayLabel(at(it), now) : 'Unknown day', items: [] };
       out.push(cur);
     }
     cur.items.push(it);

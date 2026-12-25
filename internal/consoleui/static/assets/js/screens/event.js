@@ -9,9 +9,9 @@ import { formatCount, formatDateTime, formatDurationMs } from '../lib/format.js'
 import { jsonTokens, tokensToText } from '../lib/json.js';
 import { addFilterHref } from '../lib/filters.js';
 import { classificationMeta } from '../lib/taxonomy.js';
-import { surfaceName } from '../lib/visit.js';
+import { surfaceName, tellingClause } from '../lib/visit.js';
 import { plural } from '../lib/insight.js';
-import { pageHead, kv, sevChip, clsChip, evidence, seal, chip, eventSummary, toast, labelFor, banner, copyable } from '../ui/components.js';
+import { pageHead, kv, sevChip, clsChip, evidence, sourceName, seal, chip, eventSummary, toast, labelFor, banner, copyable } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { sessionTrackView, trackKey } from '../ui/track.js';
 import { stageLabel } from '../ui/visit.js';
@@ -61,10 +61,10 @@ function jsonViewer(value) {
 
 // "198.51.100.9 used web", the source as evidence.
 function headline(s) {
-  const who = s.source ? evidence(s.source, { max: 60 }) : 'An unnamed source';
+  const who = s.source ? sourceName(s.source, { max: 60 }) : 'An unnamed source';
   const where = s.sensor?.id || 'a decoy';
   if (s.classification === 'correlation_signal') return s.source ? ['A rule linked what ', who, ' did'] : ['A rule linked several events'];
-  return [who, s.classification === 'canary_invocation' ? ` touched a canary on ${where}` : ` used ${where}`];
+  return [who, s.classification === 'canary_invocation' ? ` called a tool on ${where}` : ` used ${where}`];
 }
 
 // Mark one step of a visit's drawing as the event on this page. The drawing
@@ -138,7 +138,7 @@ export async function renderEventDetail(root, ctx, id, { node = '', inDrawer = f
 
   // Investigations annotate bare event ids, which resolve to local
   // observations only; a forwarded copy cannot be attached.
-  const attach = ctx.can('investigations.write') && !forwarded ? h('button', { class: ['btn', inDrawer ? '' : 'btn--primary'], type: 'button' }, 'Add to investigation') : null;
+  const attach = ctx.can('investigations.write') && !forwarded ? h('button', { class: ['btn', inDrawer ? '' : 'btn--primary'], type: 'button' }, 'Add to a case') : null;
   attach?.addEventListener('click', async () => {
     try {
       const inv = await attachDialog(ctx, id);
@@ -148,14 +148,18 @@ export async function renderEventDetail(root, ctx, id, { node = '', inDrawer = f
         else ctx.rerender();
       }
     } catch (err) {
-      toast('error', err?.message || 'Could not load investigations.');
+      toast('error', err?.message || 'Could not load the cases.');
     }
   });
 
   const facts = h('span', null, `${classificationMeta(s.classification).label}${s.sensor?.kind ? ` over ${surfaceName(s.sensor.kind)}` : ''}, ${formatDateTime(s.time)}.`);
   const flags = [forwarded ? h('span', { class: 'note' }, 'Forwarded copy, best effort.') : null, s.synthetic === true ? syntheticChip() : null];
 
+  // Why it is severe, before the request itself: the line a visitor sent
+  // often looks like any other.
+  const why = isSignal ? '' : tellingClause(s.rule_ids, { severity: s.severity });
   const recorded = h('div', { class: 'recorded' },
+    why ? h('p', { class: 'recorded__why' }, why) : null,
     // A signal's text is the rule's own, with what it quotes as evidence.
     isSignal ? h('p', { class: 'recorded__rule' }, eventSummary(s)) : evidence(s.summary || '(no summary)', { block: true }),
     integrity.verified ? null : banner('danger', forwarded ? 'Hash mismatch: do not trust this copy' : 'Hash mismatch: do not trust this record', integrity.error ? h('p', null, evidence(integrity.error)) : null));
@@ -163,7 +167,7 @@ export async function renderEventDetail(root, ctx, id, { node = '', inDrawer = f
   const tripped = section(heading, isSignal ? 'What fired' : 'What it tripped', null,
     findings.length ? findingList(findings) : (s.rule_ids || []).length ? h('p', null, ruleChips(s.rule_ids, undefined, { max: 12 })) : h('p', { class: 'quiet' }, 'No rule matched. Still recorded.'));
   const linked = related.length || isSignal ? section(heading, isSignal ? 'The events it links' : 'Linked by a rule', null,
-    related.length ? eventLog(related, { label: 'Related events', origin: origin.accepting || 'auto', source: false }).el : h('p', { class: 'quiet' }, 'Its source events aged out of the index.')) : null;
+    related.length ? eventLog(related, { label: 'Related events', origin: origin.accepting || 'auto', source: false }).el : h('p', { class: 'quiet' }, 'The events it links can no longer be read here.')) : null;
   const visit = visitSection(ctx, s, sessionId, { compact: inDrawer, signal, heading });
   const cases = forwarded
     ? section(heading, 'Cases', null, h('p', { class: 'quiet' }, 'Cases hold this node’s own events only.'))
@@ -205,7 +209,7 @@ export async function renderEventDetail(root, ctx, id, { node = '', inDrawer = f
         iv.about,
         ['The envelope', 'The complete aegismesh.event/v1 record. Every string in it is untrusted.'],
         forwarded ? ['Forwarded copies', 'Another node saw this event and forwarded it to this hub. Forwarding is best effort, and that node’s own store is the authoritative record. The hub cannot command the node or fetch anything from it.'] : null,
-        forwarded ? ['Cases', 'Investigations hold this node’s own observations only. Investigate on the forwarding node, or note the event id there.'] : null,
+        forwarded ? ['Cases', 'A case holds this node’s own events only. Open one on the forwarding node, or note the event id there.'] : null,
       ],
     }),
     h('div', { class: 'evpage' },

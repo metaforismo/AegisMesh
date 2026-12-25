@@ -18,10 +18,13 @@ import { NAV, isApple, hasFeature } from './shell.js';
 import { GLOSSARY } from '../lib/glossary.js';
 import { loadRecents, storeRecents, pushRecent } from '../lib/views.js';
 import { formatRelative } from '../lib/format.js';
-import { assessmentOf, frameworkLabel } from '../lib/story.js';
+import { frameworkLabel } from '../lib/story.js';
+import { readingOf } from '../lib/visit.js';
+import { addressScope, SCOPES } from '../lib/address.js';
+import { isAddress } from '../lib/summary.js';
 
-const GROUP_ORDER = ['Recent', 'Go to', 'Actions', 'Sessions', 'Campaigns', 'Investigations', 'Rules', 'Techniques', 'Nodes', 'Sensors', 'Sources', 'Guide'];
-const PER_GROUP_EMPTY = { Recent: 6, 'Go to': 20, Actions: 10, Sessions: 4, Campaigns: 3, Investigations: 5, Rules: 0, Techniques: 0, Nodes: 5, Sensors: 6, Sources: 5, Guide: 0 };
+const GROUP_ORDER = ['Recent', 'Go to', 'Actions', 'Visits', 'Campaigns', 'Cases', 'Rules', 'Techniques', 'Nodes', 'Sensors', 'Sources', 'Guide'];
+const PER_GROUP_EMPTY = { Recent: 6, 'Go to': 20, Actions: 10, Visits: 4, Campaigns: 3, Cases: 5, Rules: 0, Techniques: 0, Nodes: 5, Sensors: 6, Sources: 5, Guide: 0 };
 const EVENT_SEARCH_MIN = 2;
 const EVENT_RESULTS = 6;
 
@@ -59,11 +62,11 @@ async function dataItems(api, signal) {
   };
   const [sensors, sources, invs, nodes, rules, sessions, coverage, campaigns] = await Promise.allSettled([
     api.sensors({ signal }),
-    api.sources('24h', 50, { signal }),
+    api.sources({ window: '24h', sort: 'severity' }, '', 50, { signal }).catch((err) => (err?.status === 400 ? api.sources({ window: '24h' }, '', 50, { signal }) : Promise.reject(err))),
     api.investigations('', { signal }),
     api.fleet ? nodesOf() : Promise.resolve([]),
     api.rules ? api.rules({ signal }) : Promise.resolve({ rules: [] }),
-    api.sessions ? api.sessions('24h', '', '', 50, { signal }) : Promise.resolve({ sessions: [] }),
+    api.sessions ? api.sessions({ window: '24h' }, '', 50, { signal }) : Promise.resolve({ sessions: [] }),
     api.coverage ? api.coverage('7d', { signal }) : Promise.resolve({ frameworks: [] }),
     // Older servers answer 404: no campaign results, and not a failure.
     api.campaigns ? api.campaigns({ signal }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
@@ -83,7 +86,7 @@ async function dataItems(api, signal) {
   if (invs.status === 'fulfilled') {
     for (const i of invs.value?.investigations || []) {
       if (!isOpaqueId(i?.id)) continue;
-      out.push({ group: 'Investigations', label: String(i.title || '(untitled)'), hint: capitalize(i.status || ''), icon: 'investigations', run: (p) => p.navigate(href('investigations', i.id)), recent: { kind: 'investigation', id: i.id } });
+      out.push({ group: 'Cases', label: String(i.title || '(untitled)'), hint: capitalize(i.status || ''), icon: 'investigations', run: (p) => p.navigate(href('investigations', i.id)), recent: { kind: 'investigation', id: i.id } });
     }
   } else failed++;
   if (nodes.status === 'fulfilled') {
@@ -102,14 +105,14 @@ async function dataItems(api, signal) {
     for (const x of sessions.value?.sessions || []) {
       if (!/^[0-9a-f]{32}$/.test(x?.id) || typeof x.source !== 'string') continue;
       // The source key is evidence: the label keeps the evidence treatment.
-      out.push({ group: 'Sessions', label: x.source, evidence: true, icon: 'story', hint: `${x.event_count ?? 0} events · ${assessmentOf(x.automation).label}`, keywords: ['session', 'story'], run: (p) => p.navigate(href('sessions', x.id)) });
+      out.push({ group: 'Visits', label: x.source, evidence: true, icon: 'story', hint: `${x.event_count ?? 0} events · ${readingOf(x).short} · ${formatRelative(x.last_seen)}`, keywords: ['visit', 'session', 'story'], run: (p) => p.navigate(href('sessions', x.id)) });
     }
   }
   if (campaigns.status === 'fulfilled') {
     for (const c of campaigns.value?.items || []) {
       if (!/^cmp_[0-9a-z]{4,64}$/.test(c?.id)) continue;
       const n = Number(c.source_count) || 0;
-      out.push({ group: 'Campaigns', label: String(c.label || 'Campaign'), icon: 'campaign', hint: `${n} sources · ${Number(c.session_count) || 0} sessions`, keywords: ['campaign', 'playbook', ...(Array.isArray(c.sources) ? c.sources.slice(0, 5).map(String) : [])], run: (p) => p.navigate(href('campaigns', c.id)) });
+      out.push({ group: 'Campaigns', label: String(c.label || 'Campaign'), icon: 'campaign', hint: `${n} sources · ${Number(c.session_count) || 0} visits`, keywords: ['campaign', 'playbook', ...(Array.isArray(c.sources) ? c.sources.slice(0, 5).map(String) : [])], run: (p) => p.navigate(href('campaigns', c.id)) });
     }
   }
   if (coverage.status === 'fulfilled') {
@@ -147,13 +150,13 @@ export function togglePalette(p) {
   let eventTimer = null;
   let eventCtl = null;
   let data = [];
-  let note = 'Loading sensors, sources, rules and investigations…';
+  let note = 'Loading sensors, sources, rules and cases…';
   let results = [];
   let active = 0;
 
   const input = h('input', {
     class: 'palette__input', type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'palette-list',
-    'aria-autocomplete': 'list', 'aria-label': 'Search screens, actions, events, sources, rules, sensors, investigations and the guide',
+    'aria-autocomplete': 'list', 'aria-label': 'Search screens, actions, events, sources, rules, sensors, cases and the guide',
     placeholder: 'Search or jump to…', autocomplete: 'off', spellcheck: 'false', maxlength: 64,
   });
   const list = h('ul', { class: 'palette__list', id: 'palette-list', role: 'listbox', 'aria-label': 'Results' });
@@ -222,6 +225,12 @@ export function togglePalette(p) {
     }
     if (q) {
       // Best match first; then each group keeps the position of its best hit.
+      // A whole address leads to everything it did, listed above or not: the
+      // lists loaded here hold only part of the visits and sources.
+      if (isAddress(q) && toCan(p.can ?? p.role)('evidence.read')) {
+        items = [{ group: 'Go to', label: `Everything from ${q}`, icon: 'sources', hint: addressScope(q) ? SCOPES[addressScope(q)].label : 'Source', weight: 2000, run: (pp) => pp.navigate(href('sources', q)) },
+          { group: 'Go to', label: `All visits from ${q}`, icon: 'story', hint: 'Visits, 7 days', weight: 1900, run: (pp) => pp.navigate(href('sessions', { source: q, window: '7d' })) }, ...items];
+      }
       const ranked = rankItems(items, q, { limit: 40 });
       const order = [];
       for (const r of ranked) if (!order.includes(r.item.group)) order.push(r.item.group);
@@ -333,7 +342,7 @@ export function shortcutGroups(who) {
     { title: 'Anywhere', keys: [
       [['mod', 'K'], 'Search events, sources, rules, screens and the guide; run an action'],
       [['?'], 'Show these shortcuts'],
-      [['/'], 'Focus the search field on Events and Sessions'],
+      [['/'], 'Focus the search field on Events and Visits'],
       [['Esc'], 'Close a menu, dialog, side panel or this sheet'],
     ] },
     { title: 'Go to a screen', keys: go },
@@ -352,7 +361,7 @@ export function shortcutGroups(who) {
       [['o'], 'Open the row beside the list as a full page'],
       [['x'], 'In the inbox: mark as read and go to the next'],
     ] },
-    { title: 'Session story', keys: [
+    { title: 'One visit', keys: [
       [['j'], 'Next event'],
       [['k'], 'Previous event'],
       [['Enter'], 'Open the event in the side panel'],

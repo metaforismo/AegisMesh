@@ -13,6 +13,7 @@ import { describeError } from '../lib/api.js';
 import { formatDateTime, formatRelative } from '../lib/format.js';
 import { typedMatches, refusalMessage, settingSourceMeta } from '../lib/settings.js';
 import { missingText } from '../lib/perms.js';
+import { addressScope } from '../lib/address.js';
 import { banner, copyable, timeEl, empty, link } from './components.js';
 import { icon } from './icons.js';
 
@@ -149,7 +150,8 @@ export function keyReveal(minted, { onDone, owner = '' } = {}) {
     h('dl', { class: 'reveal__facts' },
       h('div', null, h('dt', null, 'Prefix'), h('dd', null, h('code', null, key.prefix || '—'))),
       h('div', null, h('dt', null, 'Expires'), h('dd', null, key.expires_at ? timeEl(key.expires_at) : '—')),
-      h('div', null, h('dt', null, 'Use it as'), h('dd', null, h('code', null, 'Authorization: Bearer <key>')))),
+      h('div', null, h('dt', null, 'To sign in'), h('dd', null, 'Open ', h('code', null, globalThis.location?.origin || 'this console'), ' and paste it into “Key or token”.', addressScope(String(globalThis.location?.hostname || '').replace('localhost', '127.0.0.1')) === 'loopback' ? ' This address opens only on the machine the console runs on.' : '')),
+      h('div', null, h('dt', null, 'In a script'), h('dd', null, 'Send it as ', h('code', null, 'Authorization: Bearer <key>'), '.'))),
     h('div', { class: ['btn-row', 'reveal__actions'] }, copy, done, status));
   let destroyed = false;
   const destroy = () => {

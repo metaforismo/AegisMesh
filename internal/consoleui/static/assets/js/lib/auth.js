@@ -31,7 +31,7 @@ export function ssoDisplayName(value) {
 // Which controls the sign-in card shows.
 //   token, oidc   methods offered
 //   primary       'oidc' | 'token' | 'none'
-//   collapseToken the token form sits behind "Use an operator token"
+//   collapseToken the token form sits behind "Use a key or token"
 //   known         false when /meta could not be read (older server or an
 //                 outage): the token form is shown, as before OIDC existed
 export function signInOptions(meta) {
@@ -62,7 +62,7 @@ export function loginErrorCode(query) {
 // Operator-facing words for each code. Calm and specific; never the
 // provider's text. `tokenAvailable` adds the token fallback where it helps.
 export function loginErrorMessage(code, { tokenAvailable = false } = {}) {
-  const orToken = tokenAvailable ? ' You can also sign in with an operator token.' : '';
+  const orToken = tokenAvailable ? ' You can also sign in with a key or token.' : '';
   switch (code) {
     case 'unavailable':
       return {
@@ -99,6 +99,6 @@ export function authMethodLabel(method, meta) {
     const opts = signInOptions(meta);
     return opts.oidc ? `Single sign-on (${opts.displayName})` : 'Single sign-on (OIDC)';
   }
-  if (method === 'token') return 'Operator token';
+  if (method === 'token') return 'Key or token';
   return 'Unknown method';
 }

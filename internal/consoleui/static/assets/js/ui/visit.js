@@ -8,7 +8,7 @@ import { formatClock, formatCount, formatDateTime, zoneLabel } from '../lib/form
 import { eventKey } from '../lib/origin.js';
 import { storyItems, stageMeta, formatDurationMs, assessmentOf, evidenceMeta } from '../lib/story.js';
 import { actorProfile } from '../lib/insight.js';
-import { readingOf } from '../lib/visit.js';
+import { readingOf, tellingClause } from '../lib/visit.js';
 import { decoysOf } from '../lib/taxonomy.js';
 import { pauseMs } from '../lib/track.js';
 import { eventSummary, glyph, chip, empty } from './components.js';
@@ -25,12 +25,16 @@ export function clockMs(t) {
 
 export const stageLabel = (s) => stageMeta(s).label;
 
-// How the visit reads, in one sentence with the server's own words when it
-// has them.
+// How the visit reads and what that rests on, in one sentence. The server
+// names the signals (`actor.basis`); a server that does not is quoted for
+// its own summary instead.
 export function readingLine(d) {
   const r = readingOf(d);
   const p = actorProfile(d?.actor);
-  if (p) return h('p', { class: 'reading' }, h('strong', null, `${r.phrase}. `), p.summary && r.key !== 'plain' ? `${p.summary} ` : null, h('span', { class: 'muted' }, `${p.tally}; a reading, not a verdict.`));
+  if (p) {
+    const why = p.basis ? [`${r.phrase}, because ${p.basis}. `] : r.key === 'plain' ? 'No clear reading: the signals are too few, or point both ways. ' : [`${r.phrase}. `, p.summary && !Array.isArray(d?.actor?.basis) ? `${p.summary} ` : null];
+    return h('p', { class: 'reading' }, h('strong', null, why), h('span', { class: 'muted' }, `${p.tally}; a reading, not a verdict.`));
+  }
   const a = assessmentOf(d?.automation);
   return h('p', { class: 'reading' }, h('strong', null, `${a.label}. `), h('span', { class: 'muted' }, `${a.observations} observation${a.observations === 1 ? '' : 's'}; a reading, not a verdict.`));
 }
@@ -50,7 +54,11 @@ export function keySteps(timeline, max = 7) {
   const list = (Array.isArray(timeline) ? timeline : []).map((ev, i) => ({ ev, i }));
   const telling = list.filter(({ ev }) => (ev.rule_ids || []).length || ev.classification !== 'interaction');
   const from = telling.length ? telling : list;
-  return { steps: from.slice(0, max), rest: from.length - Math.min(max, from.length), telling: telling.length > 0 };
+  // The ones with something to say in words come first when not all fit;
+  // what is shown stays in the order it happened.
+  const said = (x) => (x.ev.classification !== 'correlation_signal' && tellingClause(x.ev.rule_ids) ? 0 : 1);
+  const steps = [...from].sort((a, b) => said(a) - said(b) || a.i - b.i).slice(0, max).sort((a, b) => a.i - b.i);
+  return { steps, rest: from.length - steps.length, telling: telling.length > 0 };
 }
 
 export function keyStepList(timeline, { onHot, max, source } = {}) {
@@ -60,7 +68,7 @@ export function keyStepList(timeline, { onHot, max, source } = {}) {
     const li = h('li', { class: 'step', 'data-step': String(i) },
       h('span', { class: 'step__n' }, String(i + 1)),
       h('span', { class: 'step__mark', 'aria-hidden': 'true' }, glyph(ev.classification)),
-      h('div', { class: 'step__body' }, eventSummary({ ...ev, source }, { max: 120 }), (ev.rule_ids || []).length ? ruleChips(ev.rule_ids, undefined, { max: 3 }) : null),
+      h('div', { class: 'step__body' }, tellingLine(ev), eventSummary({ ...ev, source }, { max: 120 }), (ev.rule_ids || []).length ? ruleChips(ev.rule_ids, undefined, { max: 3 }) : null),
       h('time', { class: 'step__when', datetime: ev.time, title: formatDateTime(ev.time) }, formatClock(ev.time)));
     if (onHot) {
       li.addEventListener('pointerenter', () => onHot(i, true));
@@ -70,11 +78,18 @@ export function keyStepList(timeline, { onHot, max, source } = {}) {
   }), k.rest > 0 ? h('li', { class: 'step step--rest' }, `and ${formatCount(k.rest)} more`) : null);
 }
 
+// What makes a step worth stopping at, in words above the request itself. A
+// correlation signal already says it in its own sentence.
+const tellingLine = (ev) => {
+  const text = ev.classification === 'correlation_signal' ? '' : tellingClause(ev.rule_ids);
+  return text ? h('strong', { class: 'step__why' }, text) : null;
+};
+
 // Every step in order, under the stage the rules put it in, with long
 // pauses said in words. `rowHref(key)` opens a step.
 export function stepList(d, { rowHref, onHot }) {
   const items = storyItems(d?.timeline, d?.phases, { idleMs: pauseMs(d) });
-  if (!items.length) return empty('This session has no indexed events', 'They aged out of the index since it was listed.', null, { icon: 'story' });
+  if (!items.length) return empty('This visit has no readable events', 'They aged out of memory since it was listed.', null, { icon: 'story' });
   return h('ol', { class: 'steps', 'aria-label': 'Steps, oldest first' }, items.map((it) => {
     if (it.type === 'idle') return h('li', { class: 'steps__quiet' }, h('span', null, `${formatDurationMs(it.ms)} quiet`));
     if (it.type === 'phase') {
@@ -91,6 +106,7 @@ export function stepList(d, { rowHref, onHot }) {
       h('span', { class: 'step__n' }, String(it.index + 1)),
       h('span', { class: 'step__mark', 'aria-hidden': 'true' }, glyph(ev.classification)),
       h('div', { class: 'step__body' },
+        tellingLine(ev),
         isEventId(ev.event_id) ? h('a', { class: 'story__summary', href: rowHref(key), 'data-row-link': '', 'data-key': key }, summary) : summary,
         h('div', { class: 'step__meta' },
           signal ? h('span', null, 'Linked by a rule') : h('code', null, ev.sensor || '—'),

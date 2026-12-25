@@ -108,19 +108,19 @@ test('the draft: title from the campaign label or the session source; the count 
   const big = W.investigationDraft({ kind: 'campaign', label: '', id: 'cmp_aaaa11112222', eventCount: 950 });
   assert.equal(big.title, 'Campaign: cmp_aaaa11112222');
   assert.equal(big.count, 200);
-  assert.match(big.sentence, /the newest 200 of 950, newest per session first/);
+  assert.match(big.sentence, /the newest 200 of 950, newest per visit first/);
   const s = W.investigationDraft({ kind: 'session', source: '2001:db8::1f‮', id: 'f'.repeat(32), eventCount: 1 });
-  assert.equal(s.title, 'Session from 2001:db8::1f');
+  assert.equal(s.title, 'Visit from 2001:db8::1f');
   assert.match(s.sentence, /^One event will be attached/);
-  assert.equal(Array.from(W.investigationDraft({ kind: 'session', source: 'x'.repeat(400) }).title).length, 173, 'the source is capped at 160 characters');
+  assert.equal(Array.from(W.investigationDraft({ kind: 'session', source: 'x'.repeat(400) }).title).length, 171, 'the source is capped at 160 characters');
 });
 
 test('origin and features: only closed shapes; an older server has none of the new fields', () => {
   assert.deepEqual(W.normalizeOrigin({ kind: 'campaign', id: 'cmp_23529e45783c' }), { kind: 'campaign', id: 'cmp_23529e45783c' });
   assert.equal(W.normalizeOrigin({ kind: 'campaign', id: '../x' }), null);
   assert.equal(W.normalizeOrigin({ kind: 'ticket', id: 'x' }), null);
-  assert.deepEqual(W.workspaceFeatures({ id: 'inv_1', notes: [] }), { assignee: false, activity: false, summary: false, origin: false });
-  assert.deepEqual(W.workspaceFeatures({ assignee: null, activity: [], summary: {}, origin: null }), { assignee: true, activity: true, summary: true, origin: true });
+  assert.deepEqual(W.workspaceFeatures({ id: 'inv_1', notes: [] }), { assignee: false, activity: false, summary: false, origin: false, evidence: false, archive: false });
+  assert.deepEqual(W.workspaceFeatures({ assignee: null, activity: [], summary: {}, origin: null }), { assignee: true, activity: true, summary: true, origin: true, evidence: false, archive: false });
 });
 
 test('a submit guard runs one request at a time and can run again after', async () => {

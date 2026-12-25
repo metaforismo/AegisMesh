@@ -41,7 +41,7 @@ chestnut. Light is designed first. Dark is a pine green, not black.
 | `site/assets/css/{tokens,base,components}.css`, `site/assets/fonts/` | Byte-identical copies for the site. `webtest/site.test.mjs` fails if they drift: edit the console file, then copy it over |
 | `site/assets/css/site.css` | Layout of the reference page only |
 | `site/assets/landing/` | The landing page's own stylesheet and images (see [Landing page](#landing-page)) |
-| `.../assets/js/lib/` | Pure logic with no DOM. `track.js` (the drawing's geometry), `visit.js` (words for a visit), `presence.js`, `playbook.js`, `route.js`, `perms.js`, `settings.js`, `taxonomy.js`, `format.js`, `loss.js`, `motion.js` and others |
+| `.../assets/js/lib/` | Pure logic with no DOM. `track.js` (the drawing's geometry), `visit.js` (words for a visit), `coverage.js` (what a figure covers), `address.js` (this machine, a private network), `summary.js`, `presence.js`, `playbook.js`, `route.js`, `perms.js`, `settings.js`, `taxonomy.js`, `format.js`, `loss.js`, `motion.js` and others |
 | `.../assets/js/ui/` | Builders that make DOM: `components.js`, `shell.js`, `track.js` (draws the drawing), `eventlog.js`, `listpane.js`, `icons.js`, `skeletons.js` and others |
 | `.../assets/js/screens/` | One module per screen; `index.js` is the registry |
 | `internal/consoleui/devserver/` | The mock API (development only, never shipped) |
@@ -317,15 +317,15 @@ screen is an item in `NAV`, a route in `lib/route.js` and a descriptor in
 | Watch | Field (`#/overview`) | `g o` | |
 | | Events (`#/events`) | `g e` | `#/events/<id>` |
 | | Digest (`#/digest`) | `g b` | |
-| Visitors | Sessions (`#/sessions`) | `g c` | `#/sessions/<id>` |
+| Visitors | Visits (`#/sessions`) | `g c` | `#/sessions/<id>` |
 | | Sources (`#/sources`) | `g s` | `#/sources/<key>` |
 | | Campaigns (`#/campaigns`) | `g m` | `#/campaigns/<id>` |
 | | Techniques (`#/techniques`) | `g t` | |
-| Cases | Investigations (`#/investigations`) | `g i` | `#/investigations/<id>` |
+| Cases | Cases (`#/investigations`; `?archived=1` the archive) | `g i` | `#/investigations/<id>` |
 | | Recommendations (`#/recommendations`) | `g r` | |
 | | Inbox (`#/inbox`), only when the server has notifications | `g y` | |
 | Decoys | Decoys (`#/decoys`) | `g d` | |
-| | Honeytokens (`#/honeytokens`) | `g k` | |
+| | Planted bait (`#/honeytokens`) | `g k` | |
 | | Sensors (`#/sensors`) | `g n` | |
 | | Rules (`#/rules`) | `g u` | |
 | System | Posture (`#/posture`) | `g p` | |
@@ -336,18 +336,18 @@ screen is an item in `NAV`, a route in `lib/route.js` and a descriptor in
 | Help button | Guide (`#/guide`) | `g h` | |
 
 Other keys: Cmd or Ctrl+K opens the palette, `?` the shortcut sheet, `/`
-focuses the search field on Events and Sessions, `j` and `k` move through a
+focuses the search field on Events and Visits, `j` and `k` move through a
 list with a pane, `o` opens the shown item's own page, `x` in the inbox marks
 as read and goes to the next unread, Esc closes. In a drawing the arrows move
 and Enter opens; on the Field's volume strip Shift with an arrow chooses the
 hours the lanes show. Single-letter keys never fire in a text field.
 
-**List and pane.** Sessions, Events, Investigations, Recommendations and the
+**List and pane.** Visits, Events, Cases, Recommendations and the
 Inbox work the same way. From 72rem, choosing a row opens it beside the list
 and puts it in the URL (`open=<id>`; Events uses `event=<id>` with
 `event_node`), so the address can be shared. Narrower, the list is alone and a
 row goes to its own page. Use `createListPane` (`ui/listpane.js`) for a new
-one; Sessions has its own copy of the same behaviour.
+one; Visits has its own copy of the same behaviour.
 
 **Filters** are one line above the results, with removable chips; the full
 event filter form is behind "All filters".
@@ -402,10 +402,19 @@ mount(root,
 - **`about`** replaces subtitles, hints and standing caveats. A limit that
   changes how a number reads stays beside the number in a few words
   (`.page-head__qual`), with the long version in the panel.
-- **Comparisons** with the window before are made only when that window is
-  still held in full. A truncated index or a scan limit leaves it out
-  (`comparable()` and `fieldAnswer()` in `lib/visit.js`, `digestCoverage()` in
-  `lib/catalogs.js`).
+- **Counts come from the server.** Groups of visits, totals, filters and order
+  are asked for, never worked out from the rows a page happens to hold: that is
+  how two screens came to give different numbers for one question. If the
+  server cannot answer, say so and leave the number out.
+- **What a number covers** is said beside it when it is less than the window it
+  names: `coverageNote()` in `lib/coverage.js` reads `window_coverage`, and the
+  title then says "since Dec 24 02:59 UTC", not "in the last 7 days". "Nothing
+  was lost on the way in" and "what can be read here starts at" are two
+  different sentences and stay apart.
+- **Comparisons** with the window before are made only when both windows can be
+  read in full (`mayCompare()` in `lib/coverage.js`).
+- **Events** in a title are what visitors did (`visitor_events`). Signals the
+  rules wrote are counted apart, and the event log, which lists both, says so.
 
 **Surfaces.** The title, drawings and side columns sit on the canvas. The
 lists and tables people act on sit on a surface (`.area` with `.area__head`,
@@ -435,6 +444,7 @@ heading (`failureState`). An endpoint an older server lacks
 | `clsChip`, `glyph` | `.cls`, `.glyph` | Shape plus word |
 | `badge` | `.badge--{ok,warn,danger,info,neutral}` | System state; each kind has its own dot shape |
 | `chip`, `chipList` | `.chip`, `.chip-row` | Ids in one line: the first few, then "+N" naming the rest |
+| `sourceName`, `scopeChip` | `.srcname`, `.chip--scope` | A source wherever one is named, with "This machine" or "Private network" beside such an address. `brief` is for log rows: a shorter word, the full one read out |
 | `evidence`, `eventSummary` | `.evidence` | See [the evidence label](#the-evidence-label) |
 | `seal` | `.seal` | An integrity result |
 | `copyable`, `copyButton` | `.copyable`, `.copy` | The icon becomes a check; a polite status says what was copied |
@@ -453,6 +463,8 @@ heading (`failureState`). An endpoint an older server lacks
 | `openDialog`; `confirmAction` (`ui/settings-kit.js`) | `.dialog` | Native `<dialog>` |
 | `createDrawer` (`ui/event-drawer.js`) | `.drawer` | One event over the story that listed it |
 | `anchorPopover`, `helpTip` | `.menu`, `.tip-pop` | Native popovers growing from their button |
+| `downloadMenu` (`ui/download-menu.js`) | `.exportpop` | Files for one visitor, campaign, case or window. Says what the file covers and leaves out before, and what was saved after. A refusal names what works instead |
+| `openSummary` (`ui/summary.js`) | `.dialog` | A few lines for someone else: the operator's last conclusion first, then facts, then what was not checked |
 | `installPeek` | `.peek` | The full value of truncated evidence, on hover and focus |
 | (shell) | `.shell__top`, `.subbar`, `.tabbar`, `.loss-bar`, `.notice-bar` | The frame |
 
@@ -475,8 +487,17 @@ These are behaviour rules that outlive any layout.
   names the target, asks for it typed for keys and accounts, and keeps a
   server refusal inside the dialog. Forms report errors inline with a summary
   that takes focus.
+- **What cannot be undone is decided on the record as it is now.** Anything the
+  page captured when it was drawn may be old: another tab, a retry or a
+  colleague changed it. Before a detach that would go unasked, a permanent
+  delete, a role change, an accepted risk or "sign out all others", the record
+  is read again past the page's cache (`investigationNow`, `postureNow`, or a
+  read that is never cached). Skipping a question needs a state that says
+  outright that nothing is lost; unknown, missing or unreadable asks or stops.
+  The words beside a thing and the decision about it use the same record.
 - **A key is shown once.** A new API key or enrollment token is one Text node,
-  emptied when dismissed or when the page is left.
+  emptied when dismissed or when the page is left. The panel says where to
+  sign in with it, and warns when that address opens only on this machine.
 - **Optimistic changes roll back** and say why when the server refuses.
   Settings the server owns are not optimistic: the row shows the answer.
 - **Live events** are batched per animation frame (at most 40 rows), capped at
@@ -486,6 +507,14 @@ These are behaviour rules that outlive any layout.
 - **Notifications are quiet.** The bell's number changes in place, arrivals are
   announced once per quiet spell, and the only toast is one for a critical
   item, at most once a minute, which can be turned off.
+- **Evidence of a case** is kept, only in memory, gone or altered
+  (`evidenceLedger` in `lib/workspace.js`). The page counts each state, says
+  why, and marks an event only when it is not kept. The last copy of an event
+  can be removed only by someone who may delete cases (`last_copy`).
+- **A case is archived before it can be deleted.** Archived is read-only and can
+  be restored. Deleting asks for the word typed and names what is destroyed.
+- **Real systems.** AegisMesh cannot say whether anything real was reached.
+  The Field, the Guide and every summary say that once, with where to look.
 - **Accepted risk is not fixed.** It stays listed, says who, why and until
   when, and "Still present".
 - **Downloads** use fixed file names chosen by the console,
@@ -512,6 +541,18 @@ These are behaviour rules that outlive any layout.
 - Buttons say what happens, and the toast uses the same verb.
 - A caveat that changes how a number reads stays next to the number, in a few
   words.
+- One word for one thing, in the console and in the Guide. Addresses, API names
+  and rule texts keep theirs:
+
+  | Word | Means | API |
+  |---|---|---|
+  | visit | One source's events, close in time | session |
+  | source, visitor | The address; a visitor when people are counted | source |
+  | case | What you open, assign and close | investigation |
+  | planted credential, planted instruction; together "planted bait" | Material that exists only in a decoy | honeytoken, agent canary |
+  | decoy tool call | A call to a tool no honest task needs | `canary_invocation` |
+  | protocol | HTTP, SSH, MCP, TCP | surface, sensor kind |
+  | session | A browser that is signed in, and nothing else | console session |
 - Counted words use `plural()`; comparisons use `compareWords()`.
 
 ## Motion
@@ -636,8 +677,8 @@ The console server sends
 - What the browser does keep: preferences (`aegismesh.theme`,
   `aegismesh.density`, `aegismesh.prefs`), which caveats were folded
   (`aegismesh.caveats`), the tour and the critical-notice switch
-  (`aegismesh.tour`, `aegismesh.notify-toast`), how the investigations list
-  opens and which cases were seen (`aegismesh.investigations-view`,
+  (`aegismesh.tour`, `aegismesh.notify-toast`), how the case list
+  opens and which cases each account saw, by account id and case id (`aegismesh.investigations-view`,
   `aegismesh.cases-seen`), dismissed banner and loss notices for this tab only
   (`aegismesh.banner-seen`, `aegismesh.loss-seen`, in `sessionStorage`), and per
   tenant saved event views (`aegismesh.views.<tenant>`) and up to six palette
@@ -645,7 +686,7 @@ The console server sends
   Saved views keep only non-evidence filters (node, class, sensor, kind, rule,
   severity, since, until): source keys and search text are
   attacker-influenced and never written. Recents name screens, actions, rules,
-  sensors, investigations and Guide entries, never sources or events. All of it
+  sensors, cases and Guide entries, never sources or events. All of it
   is read back as untrusted input: parsed defensively, names stripped of
   control and bidi characters and capped, filters re-validated by
   `normalizeEventFilters` before they reach a URL or a request.
@@ -765,6 +806,8 @@ so sign in again after switching mocks. It also serves `site/` read-only under
 | `--settings-editing` | `on`, `off` | Whether console settings can be edited |
 | `--posture-acceptable` | `on`, `off` | `off`: posture checks without the `acceptable` fields |
 | `--round8` | `on`, `off` | `off`: no notifications, assignees or cases from campaigns and sessions; `GET /__mock/notify?kind=…&severity=…` raises one when on |
+| `--round11` | `on`, `off` | `off`: no visit groups, window coverage, server-side filters and order, kept evidence, archive or delete |
+| `--readable` | full, `short` | `short`: the console's memory starts inside the window, so figures are partial and say from when |
 | `--fail-prefs` | off | Preference saves fail, to see the rollback |
 
 The `--round*` flags make the mock answer like an older server.
@@ -782,7 +825,10 @@ Tests worth knowing when changing the UI: `style` (the visual rules),
 `preload` (`index.html` preloads exactly the first screen's modules; screens
 load on first visit), `track`, `visit`, `fieldscreens` (includes
 `assertEvidence()`, which fails when received text is outside an evidence
-label), `loss`. Each screen render is a User Timing measure `screen:<route>`.
+label), `loss`, `truth` (numbers that must agree between screens, what they
+cover, and decisions that cannot be undone), `mocktruth` (the mock's endpoints
+agree with each other). Each screen render is a User Timing measure
+`screen:<route>`.
 
 When you change `tokens.css`, `base.css` or `components.css`, copy it to
 `site/assets/css/` and update `site/design-system.html`. Then look at the

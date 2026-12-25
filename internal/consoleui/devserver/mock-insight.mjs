@@ -81,15 +81,18 @@ const clientOf = (session) => {
 
 const SIGNAL_LABELS = {
   regular_cadence: 'Requests arrive at a near-constant interval',
-  sub_second_bursts: 'Several requests less than a second apart',
-  agent_canary_followed: 'An instruction planted in decoy content was followed',
-  honeytoken_replayed: 'A planted credential was presented',
-  tool_call_chaining: 'Tool calls chained back to back',
-  sdk_client_family: 'Client identifies as an API library or SDK',
-  adaptive_after_error: 'Request changed right after an error',
-  human_think_time: 'Long, uneven pauses between steps',
-  typo_corrections: 'A request was retyped with a small correction',
-  multi_surface_sweep: 'Several decoy surfaces probed in one run',
+  sub_second_bursts: 'Most requests follow the previous one in under a second',
+  agent_canary_followed: 'An instruction planted for AI agents was followed',
+  honeytoken_replayed: 'A decoy credential was presented back',
+  tool_call_chaining: 'MCP tools were discovered and then called in a chain',
+  sdk_client_family: 'The client identified itself as an LLM SDK or agent framework',
+  adaptive_after_error: 'A rejected request was corrected within seconds',
+  human_think_time: 'Pauses between requests are irregular and several seconds long',
+  typo_corrections: 'A not-found path was retried with a small spelling change',
+  multi_surface_sweep: 'Several decoy protocols or AI API families were probed',
+  fast_or_steady_run: 'A run of requests came fast or evenly spaced',
+  many_credentials_tried: 'Many different credentials were presented',
+  browser_client_family: 'The client identified itself as a web browser',
 };
 export const SIGNAL_CODES = Object.keys(SIGNAL_LABELS);
 
@@ -134,6 +137,10 @@ export function actorOf(session) {
   const surfaces = new Set(list.map((e) => e.sensor?.id).filter(Boolean));
   set('multi_surface_sweep', surfaces.size >= 2 || rules.has('COR-006'), rules.has('COR-006') ? 'strong' : 'moderate', `${surfaces.size} decoy surface${surfaces.size === 1 ? '' : 's'} touched`);
 
+  set('fast_or_steady_run', rules.has('COR-005'), 'moderate', rules.has('COR-005') ? 'COR-005 observed; it judges a short run of events, not the whole visit' : 'COR-005 not observed');
+  set('many_credentials_tried', rules.has('COR-007'), 'moderate', rules.has('COR-007') ? 'COR-007 observed' : 'COR-007 not observed');
+  set('browser_client_family', false, 'weak', 'no browser User-Agent, or not on every HTTP request');
+
   const signals = SIGNAL_CODES.map((k) => sig[k]);
   const on = (k) => sig[k].present;
   const autoN = ['regular_cadence', 'sub_second_bursts', 'sdk_client_family', 'multi_surface_sweep'].filter(on).length;
@@ -150,7 +157,9 @@ export function actorOf(session) {
     likely_human: 'Long, uneven pauses suggest a person at a keyboard, though a throttled script can look alike.',
     inconclusive: list.length < 4 ? 'Too few interactions to lean either way.' : 'The signals point in different directions, so the reading stays open.',
   }[assessment];
-  return { assessment, summary, signals };
+  // The signals the reading rests on, as the server names them.
+  const RESTS = { possibly_ai_agent: ['agent_canary_followed', 'tool_call_chaining', 'adaptive_after_error'], likely_automated: ['regular_cadence', 'sub_second_bursts', 'sdk_client_family', 'multi_surface_sweep'], likely_human: ['human_think_time', 'typo_corrections'], inconclusive: [] };
+  return { assessment, summary, basis: RESTS[assessment].filter(on), signals };
 }
 
 // ---- Campaigns --------------------------------------------------------------------
