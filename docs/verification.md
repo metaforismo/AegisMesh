@@ -37,6 +37,34 @@ code is that of `feat/operator-second-pass`, merged and not edited here.
 | 413 and 429 answers | **PASS** in tests only: not provoked on a running server |
 | Screen readers, Firefox, Safari, a real phone, printing | **NOT RUN** |
 
+## 2026-12-25 — files for other people's tools (local branch `feat/operator-third-pass`)
+
+ADR-0033. macOS (Apple M3, 8 cores, Go 1.27.5) on a host shared with other work.
+
+| Check | Result |
+|---|---|
+| `make lint`, `make secrets-scan`, `go vet` with the tags `perf` and `stress`, `scripts/check-supply-chain.sh` | **PASS**; golangci-lint **BLOCKED** (not installed), vet+fmt fallback ran |
+| `internal/console` with the race detector, four parts at the same time, two processors each | **PASS**: 159 of 159 tests, no data race; 193, 128, 163 and 161 s without compiling |
+| Every other package with the race detector | **PASS**, 58 packages, 123 s; then `visitormemory` without the detector, **PASS** |
+| Twelve tests about windows, slow readers and the new answers, race detector on, 8 processes at once on a busy host | **PASS**, 96 of 96, no data race. An earlier try with 12 processes was stopped without a result |
+| `make ui-test` | **PASS**, 573; no console file changed |
+| Every endpoint asked the same questions for 1 h, 24 h and 7 days, now also visits by reading and addresses without events | **PASS**, no tolerance |
+| New surfaces as roles with exactly one permission | **PASS** |
+| `make sbom` | **FAIL** in a git worktree, as before; not caused by this branch |
+| Hosted CI with four parts | **NOT RUN**: not pushed |
+| The console on this API in a browser; a file loaded into a SIEM or a firewall | **NOT RUN** |
+
+**Why the race tests took so long.** With three parts the hosted jobs took 4:52 to 8:53.
+One process with all tests took 865 s here. `sync.Pool` drops a quarter of what it is given
+under the race detector, so the matchers of the redaction expressions, over 100 KB each, were allocated
+again for most values: 116 GB for one large history. Every process made that
+history twice, for two test servers. The generator now keeps what redaction made of a
+repeated value (the output is the same, byte for byte), and one history serves both.
+A server with the history is ready after 42 s instead of 105 s with the
+detector, once instead of twice. An export plan reads each event once and not four times, and
+tests of large files use a day where it shows the same as a week. Each part still has
+to make the history, so a fifth part would save little.
+
 ## 2026-12-25 — console race tests split over CI jobs
 
 | Check | Result |
@@ -45,7 +73,7 @@ code is that of `feat/operator-second-pass`, merged and not edited here.
 | The package without the race detector | **PASS**, 149 tests, 72 s in total |
 | `scripts/test-shard.sh ./internal/console N 3`, names of the three parts together | equal to the package's 149 tests, each once |
 
-CI runs the three parts as separate jobs. `make test` runs the package whole, with a
+CI ran the three parts as separate jobs; there are four now, see above. `make test` runs the package whole, with a
 limit of 30 minutes. No test is skipped and none lost the race detector.
 
 ## 2026-12-25 — answers a second operator can act on (local branch `feat/operator-second-pass`)
