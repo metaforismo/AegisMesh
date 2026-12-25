@@ -36,7 +36,9 @@ OTLP is format only; AegisMesh does not ship an OTLP exporter. Output files must
 
 Decoy contact is an observation, not an incident. Low confidence (15/100).
 TXT is a PROPOSED blocklist for operator review, never applied by AegisMesh.
-Non-IP source keys are skipped and counted on stderr. No network requests.
+Non-IP source keys are skipped, and addresses that are not globally reachable
+(loopback, private, link-local, multicast, reserved) are left out; both are
+counted in the output and on stderr. No network requests.
 Every input event is verified before output. At most 8192 events are read,
 including events older than --since; exports exceeding 2 MiB fail closed.
 Open encrypted v3 segments expose checkpoint prefixes with stderr notices;
@@ -123,7 +125,8 @@ func (c *exportCmd) Run(ctx context.Context, args []string) error {
 		return err
 	}
 	reportOpenSegments(c.env.Err, notices)
-	fmt.Fprintf(c.env.Err, "scanned %d event(s); selected %d; skipped non-IP source keys: %d; events: %d\n", read, len(events), result.SkippedSource, result.SkippedEvents)
+	fmt.Fprintf(c.env.Err, "scanned %d event(s); selected %d; skipped non-IP source keys: %d; events: %d; left out, not globally reachable: %d (%s); events: %d\n",
+		read, len(events), result.SkippedSource, result.SkippedEvents, result.ExcludedSource, result.Excluded(), result.ExcludedEvents)
 	_, err = c.env.Out.Write(body)
 	return err
 }

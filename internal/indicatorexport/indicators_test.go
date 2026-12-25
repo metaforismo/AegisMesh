@@ -167,3 +167,44 @@ func TestExportBounds(t *testing.T) {
 		t.Fatal("invalid format")
 	}
 }
+
+// TestNonGlobalAddressesAreLeftOutAndCounted: a list meant for blocking must
+// never contain the operator's own host or networks, and says what it omits.
+func TestNonGlobalAddressesAreLeftOutAndCounted(t *testing.T) {
+	events := []evidenceindex.Summary{
+		exportEvent(1, "127.0.0.1"), exportEvent(2, "127.0.0.1"), exportEvent(3, "::1"), exportEvent(4, "10.0.0.8"), exportEvent(5, "169.254.169.254"),
+		exportEvent(6, "8.8.8.8"), exportEvent(7, "[2606:4700::1111]"), exportEvent(8, "192.0.2.9"), exportEvent(9, "0.0.0.0"), exportEvent(10, "224.0.0.5"),
+	}
+	result, err := Collect(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, indicator := range result.Indicators {
+		got = append(got, indicator.IP)
+	}
+	if fmt.Sprint(got) != "[192.0.2.9 2606:4700::1111 8.8.8.8]" || result.ExcludedSource != 6 || result.ExcludedEvents != 7 ||
+		fmt.Sprint(result.ExcludedReasons) != "map[link_local:1 loopback:2 multicast:1 private:1 unspecified:1]" || result.Documentation != 1 {
+		t.Fatalf("%v %+v", got, result)
+	}
+	for _, format := range []string{"stix", "csv", "txt"} {
+		body, _, err := Render(events, format, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, address := range []string{"127.0.0.1", "::1'", "10.0.0.8", "169.254.169.254", "0.0.0.0", "224.0.0.5"} {
+			if bytes.Contains(body, []byte(address)) {
+				t.Errorf("%s contains %s", format, address)
+			}
+		}
+		for _, want := range []string{"loopback", "link_local"} {
+			if !bytes.Contains(body, []byte(want)) {
+				t.Errorf("%s does not say why addresses were left out (%s):\n%s", format, want, body)
+			}
+		}
+	}
+	body, _, err := Render(events[:3], "txt", "test")
+	if err != nil || !bytes.Contains(body, []byte("# Left out, not globally reachable: 2 address(es), 3 event(s) (loopback 2).")) {
+		t.Fatalf("a list of local addresses only must be empty and say so: %v\n%s", err, body)
+	}
+}

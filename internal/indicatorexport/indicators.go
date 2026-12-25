@@ -18,6 +18,7 @@ import (
 
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
+	"github.com/metaforismo/aegismesh/internal/peeraddr"
 )
 
 const (
@@ -47,26 +48,60 @@ type Result struct {
 	Indicators    []Indicator
 	SkippedSource int
 	SkippedEvents int
+	// ExcludedSource and ExcludedEvents count addresses left out because they
+	// are not globally reachable (this host, private networks, reserved
+	// ranges); ExcludedReasons counts the addresses per peeraddr reason.
+	ExcludedSource  int
+	ExcludedEvents  int
+	ExcludedReasons map[string]int
+	// Documentation counts included addresses from ranges reserved for
+	// examples, such as those of the seeded demo.
+	Documentation int
 }
 
-// Collect skips non-IP source keys (no DNS, ports or IPv6 zones) and counts them.
+// Excluded names the reasons in fixed order, for example "loopback 1,
+// private 2", or "none".
+func (r Result) Excluded() string {
+	parts := []string{}
+	for _, reason := range peeraddr.Reasons() {
+		if n := r.ExcludedReasons[reason]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", reason, n))
+		}
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Collect skips non-IP source keys (no DNS, ports or IPv6 zones) and leaves
+// out addresses that are not globally reachable, counting both. Blocking the
+// operator's own host or network would do harm, and identifies nobody.
 func Collect(events []evidenceindex.Summary) (Result, error) {
 	if len(events) > MaxEvents {
 		return Result{}, ErrLimit
 	}
-	out := Result{Indicators: []Indicator{}}
+	out := Result{Indicators: []Indicator{}, ExcludedReasons: map[string]int{}}
 	byIP := map[string][]evidenceindex.Summary{}
-	skipped := map[string]bool{}
+	skipped, excluded := map[string]bool{}, map[netip.Addr]bool{}
 	for _, e := range evidenceview.Chronological(events) {
-		ip, err := netip.ParseAddr(e.Source)
-		if err != nil || ip.Zone() != "" {
+		ip, ok := peeraddr.Parse(e.Source)
+		if !ok {
 			skipped[e.Source] = true
 			out.SkippedEvents++
 			continue
 		}
-		byIP[ip.Unmap().String()] = append(byIP[ip.Unmap().String()], e)
+		if reason := peeraddr.NonGlobal(ip); reason != "" {
+			out.ExcludedEvents++
+			if !excluded[ip] {
+				excluded[ip] = true
+				out.ExcludedReasons[reason]++
+			}
+			continue
+		}
+		byIP[ip.String()] = append(byIP[ip.String()], e)
 	}
-	out.SkippedSource = len(skipped)
+	out.SkippedSource, out.ExcludedSource = len(skipped), len(excluded)
 	ips := make([]string, 0, len(byIP))
 	for ip := range byIP {
 		ips = append(ips, ip)
@@ -74,9 +109,12 @@ func Collect(events []evidenceindex.Summary) (Result, error) {
 	sort.Strings(ips)
 	for _, ip := range ips {
 		events := byIP[ip]
-		kind := "ipv6-addr"
-		if netip.MustParseAddr(ip).Is4() {
+		kind, addr := "ipv6-addr", netip.MustParseAddr(ip)
+		if addr.Is4() {
 			kind = "ipv4-addr"
+		}
+		if peeraddr.Documentation(addr) {
+			out.Documentation++
 		}
 		indicator := Indicator{IP: ip, Type: kind, FirstSeen: stamp(events[0].Time), LastSeen: stamp(events[len(events)-1].Time), EventRefs: []string{}, RuleIDs: []string{}}
 		rules, refs := map[string]bool{}, map[string]bool{}
@@ -117,14 +155,18 @@ func Render(events []evidenceindex.Summary, format, instance string) ([]byte, Re
 		fmt.Fprintln(&buffer, "# PROPOSED blocklist for operator review; never applied by AegisMesh.")
 		fmt.Fprintf(&buffer, "# Decoy contact is an observation, not an incident. Confidence: %d/100 (low).\n", Confidence)
 		fmt.Fprintf(&buffer, "# Skipped non-IP source keys: %d; events: %d.\n", result.SkippedSource, result.SkippedEvents)
+		fmt.Fprintf(&buffer, "# Left out, not globally reachable: %d address(es), %d event(s) (%s).\n", result.ExcludedSource, result.ExcludedEvents, result.Excluded())
+		if result.Documentation > 0 {
+			fmt.Fprintf(&buffer, "# Included from ranges reserved for documentation: %d address(es). They are synthetic; no real peer has them.\n", result.Documentation)
+		}
 		for _, indicator := range result.Indicators {
 			fmt.Fprintln(&buffer, indicator.IP)
 		}
 	case "csv":
 		writer := csv.NewWriter(&buffer)
-		_ = writer.Write([]string{"indicator", "type", "first_seen", "last_seen", "event_count", "confidence", "interpretation", "skipped_non_ip_sources", "skipped_non_ip_events"})
+		_ = writer.Write([]string{"indicator", "type", "first_seen", "last_seen", "event_count", "confidence", "interpretation", "skipped_non_ip_sources", "skipped_non_ip_events", "excluded_non_global_addresses", "excluded_non_global_events", "excluded_reasons"})
 		for _, indicator := range result.Indicators {
-			_ = writer.Write([]string{indicator.IP, indicator.Type, indicator.FirstSeen, indicator.LastSeen, strconv.Itoa(len(indicator.EventRefs)), strconv.Itoa(Confidence), "observation_not_incident", strconv.Itoa(result.SkippedSource), strconv.Itoa(result.SkippedEvents)})
+			_ = writer.Write([]string{indicator.IP, indicator.Type, indicator.FirstSeen, indicator.LastSeen, strconv.Itoa(len(indicator.EventRefs)), strconv.Itoa(Confidence), "observation_not_incident", strconv.Itoa(result.SkippedSource), strconv.Itoa(result.SkippedEvents), strconv.Itoa(result.ExcludedSource), strconv.Itoa(result.ExcludedEvents), result.Excluded()})
 		}
 		writer.Flush()
 		if err = writer.Error(); err != nil {
@@ -224,8 +266,8 @@ func stix(result Result, instance string) ([]byte, error) {
 			objects = append(objects, relation)
 		}
 	}
-	summary := common("note", objectID("note", instance, "export-summary", strconv.Itoa(result.SkippedSource), strconv.Itoa(result.SkippedEvents)), epoch, identityID)
-	summary["content"] = fmt.Sprintf("Proposed indicators for operator review; never applied. Confidence %d/100. Skipped non-IP sources: %d; events: %d. Retained redacted observations only; bounded index or local read, at most 8192 events. No incident or completeness claim.", Confidence, result.SkippedSource, result.SkippedEvents)
+	summary := common("note", objectID("note", instance, "export-summary", strconv.Itoa(result.SkippedSource), strconv.Itoa(result.SkippedEvents), strconv.Itoa(result.ExcludedEvents), result.Excluded()), epoch, identityID)
+	summary["content"] = fmt.Sprintf("Proposed indicators for operator review; never applied. Confidence %d/100. Skipped non-IP sources: %d; events: %d. Left out, not globally reachable: %d address(es), %d event(s) (%s). Retained redacted observations only; bounded index or local read, at most 8192 events. No incident or completeness claim.", Confidence, result.SkippedSource, result.SkippedEvents, result.ExcludedSource, result.ExcludedEvents, result.Excluded())
 	summary["object_refs"] = []string{identityID}
 	objects = append(objects, summary)
 	// Bundle has no spec_version in STIX 2.1; each contained SDO/SRO does.

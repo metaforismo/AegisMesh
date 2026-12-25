@@ -1,4 +1,6 @@
 # PROPOSED blocklist for operator review; never applied by AegisMesh.
 # Decoy contact is an observation, not an incident. Confidence: 15/100 (low).
 # Skipped non-IP source keys: 0; events: 0.
+# Left out, not globally reachable: 0 address(es), 0 event(s) (none).
+# Included from ranges reserved for documentation: 1 address(es). They are synthetic; no real peer has them.
 192.0.2.8
