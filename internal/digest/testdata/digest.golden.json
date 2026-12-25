@@ -147,7 +147,8 @@
               "summary": "Timing, credential or client signals suggest scripted or automated traffic (regular_cadence); this does not establish whether an AI model was involved.",
               "basis": [
                 "regular_cadence"
-              ]
+              ],
+              "mixed": false
             }
           }
         ]
@@ -193,7 +194,8 @@
             "actor": {
               "assessment": "inconclusive",
               "summary": "Only 1 interaction(s) retained; at least 8 are needed before timing is assessed.",
-              "basis": []
+              "basis": [],
+              "mixed": false
             }
           }
         ]
