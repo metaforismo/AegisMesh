@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/metaforismo/aegismesh/internal/observe"
 )
@@ -66,7 +67,15 @@ func TestBusReservesCapacityForHighValue(t *testing.T) {
 	b := NewBusWithOptions(BusOptions{Capacity: 8, PriorityCapacity: 4, Sink: sink,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Meter: reg})
 	noise := mk(t, ClassificationInteraction, `{"path":"/scan"}`)
-	for i := 0; i < 50; i++ {
+	// The consumer must already hold one noise envelope: if it woke later it
+	// would take a canary first and free a reserved slot.
+	b.Submit(noise)
+	for deadline := time.Now().Add(10 * time.Second); len(b.low) > 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("consumer never picked up the first envelope")
+		}
+	}
+	for i := 0; i < 49; i++ {
 		b.Submit(noise)
 	}
 	for i := 0; i < 4; i++ {
@@ -78,8 +87,7 @@ func TestBusReservesCapacityForHighValue(t *testing.T) {
 		t.Fatal("fifth canary should overflow both full lanes")
 	}
 	d := b.DroppedByClass()
-	// One noise envelope may already sit in the stalled consumer.
-	if d.HighValue != 1 || d.Low < 41 || d.Low > 42 || b.Dropped() != d.Low+d.HighValue {
+	if d.HighValue != 1 || d.Low != 41 || b.Dropped() != d.Low+d.HighValue {
 		t.Fatalf("drops = %+v total %d", d, b.Dropped())
 	}
 	if !strings.Contains(reg.WritePrometheus(), `aegismesh_bus_dropped_total{label="high_value"} 1`) {
