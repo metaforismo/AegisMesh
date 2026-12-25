@@ -431,7 +431,7 @@ func TestContractExamples(t *testing.T) {
 	h := newConsoleHarness(t, nil)
 	account := createAccount(t, h, "synthetic-admin", `{"name":"Dana Analyst","kind":"person","role":"analyst","tenants":["default"]}`)
 	minted := h.request(t, apiRequest{method: "POST", path: "/api/v1/me/keys", token: createKey(t, h, "synthetic-admin", account.ID).Token,
-		body: `{"label":"laptop","expires_in_days":90}`})
+		body: `{"label":"laptop","expires_in_days":30}`})
 	requireStatus(t, minted, 201)
 	token := decode[keyCreated](t, minted).Token
 	examples := map[string]apiResponse{
