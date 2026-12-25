@@ -78,6 +78,13 @@ export function cadenceOf(list) {
   return { min_gap_ms: sorted[0], median_gap_ms: median, p90_gap_ms: p90, events_per_minute: elapsedMin > 0 ? (list.length - 1) / elapsedMin : 0, regularity: regular / g.length };
 }
 
+// The pace of a visit leaves the engine's own signals out, and says how many
+// events it was measured on.
+export function paceOf(list) {
+  const own = list.filter((e) => e.classification !== 'correlation_signal');
+  return { interactions: own.length, ...cadenceOf(own) };
+}
+
 export function automationOf(list, rules) {
   const a = { assessment: 'inconclusive', evidence: [] };
   const inter = list.filter((e) => e.classification !== 'correlation_signal');
@@ -116,7 +123,7 @@ function sessionOf(tenant, source, list) {
     duration_ms: ms(list[list.length - 1].time) - ms(list[0].time), event_count: list.length,
     sensors: sensors.slice(0, 64), sensor_kinds: kinds.slice(0, 64), sensors_truncated: sensors.length > 64 || kinds.length > 64,
     classification_counts: counts, rule_ids: sortStr([...rules]), max_severity: max,
-    frameworks: frameworksFor([...rules]), cadence: cadenceOf(list), automation: automationOf(list, rules),
+    frameworks: frameworksFor([...rules]), cadence: paceOf(list), automation: automationOf(list, rules),
     _events: list,
   };
 }
@@ -150,8 +157,17 @@ function stageOf(e) {
 
 export function sessionDetail(session) {
   const list = session._events.slice(0, TIMELINE_CAP);
-  const timeline = list.map((e, i) => ({
-    event_id: e.id, node_id: originOf(e), time: nano(e.time), gap_ms: i ? Math.max(0, ms(e.time) - ms(list[i - 1].time)) : null,
+  // Gaps run between interactions: a correlation signal has none, and does
+  // not shorten the next one.
+  let before = null;
+  const gapOf = (e) => {
+    if (e.classification === 'correlation_signal') return null;
+    const gap = before === null ? null : Math.max(0, ms(e.time) - before);
+    before = ms(e.time);
+    return gap;
+  };
+  const timeline = list.map((e) => ({
+    event_id: e.id, node_id: originOf(e), time: nano(e.time), gap_ms: gapOf(e),
     sensor: e.sensor?.id || '', kind: e.sensor?.kind || '', classification: e.classification, rule_ids: [...(e.rule_ids || [])].sort(), summary: e.summary,
   }));
   const phases = [];

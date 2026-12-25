@@ -67,16 +67,19 @@ export function actorMeta(assessment) {
 // signal leans. "context" signals say something about the run without
 // favouring a person or a machine.
 export const SIGNALS = Object.freeze({
-  regular_cadence: { title: 'Steady rhythm', looked: 'Loops send at a fixed interval; people drift.', leans: 'automation' },
-  sub_second_bursts: { title: 'Sub-second bursts', looked: 'People rarely read and act within a second; scripts and tool loops do.', leans: 'automation' },
-  agent_canary_followed: { title: 'Agent canary followed', looked: 'Only a client that reads decoy content acts on it, though a person can copy it too.', leans: 'agent' },
-  honeytoken_replayed: { title: 'Planted credential presented', looked: 'Whoever sent it had read the decoy; it says nothing about person or machine.', leans: 'context' },
-  tool_call_chaining: { title: 'Tool calls chained', looked: 'Agents feed one tool’s answer into the next call without pausing.', leans: 'agent' },
-  sdk_client_family: { title: 'Library or SDK client', looked: 'API libraries name themselves; browsers and hand-typed requests look different.', leans: 'automation' },
-  adaptive_after_error: { title: 'Adapted after an error', looked: 'A changed request right after a refusal suggests the answer was read.', leans: 'agent' },
-  human_think_time: { title: 'Thinking pauses', looked: 'Uneven pauses fit someone reading and deciding; a throttled script can mimic them.', leans: 'human' },
-  typo_corrections: { title: 'Typing corrections', looked: 'Retyping with one character fixed is a human habit.', leans: 'human' },
-  multi_surface_sweep: { title: 'Several surfaces swept', looked: 'Sweeping many services in one run is typical of scanners and agents.', leans: 'automation' },
+  regular_cadence: { because: 'its requests came at a steady interval', title: 'Steady rhythm', looked: 'Loops send at a fixed interval; people drift.', leans: 'automation' },
+  sub_second_bursts: { because: 'most requests followed the last one in under a second', title: 'Sub-second bursts', looked: 'People rarely read and act within a second; scripts and tool loops do.', leans: 'automation' },
+  agent_canary_followed: { because: 'it followed an instruction planted for AI agents', title: 'Planted instruction followed', looked: 'Only a client that reads decoy content acts on it, though a person can copy it too.', leans: 'agent' },
+  honeytoken_replayed: { because: 'it sent a planted credential back', title: 'Planted credential presented', looked: 'Whoever sent it had read the decoy; it says nothing about person or machine.', leans: 'context' },
+  tool_call_chaining: { because: 'it listed the decoy’s tools and then called them in a chain', title: 'Tool calls chained', looked: 'Agents feed one tool’s answer into the next call without pausing.', leans: 'agent' },
+  sdk_client_family: { because: 'it named itself as an AI library or agent framework', title: 'Library or SDK client', looked: 'API libraries name themselves; browsers and hand-typed requests look different.', leans: 'automation' },
+  adaptive_after_error: { because: 'it corrected a refused request within seconds', title: 'Adapted after an error', looked: 'A changed request right after a refusal suggests the answer was read.', leans: 'agent' },
+  human_think_time: { because: 'it paused for uneven stretches of several seconds', title: 'Thinking pauses', looked: 'Uneven pauses fit someone reading and deciding; a throttled script can mimic them.', leans: 'human' },
+  typo_corrections: { because: 'it retried a missing path with a small spelling change', title: 'Typing corrections', looked: 'Retyping with one character fixed is a human habit.', leans: 'human' },
+  fast_or_steady_run: { because: 'part of it ran fast or evenly spaced', title: 'Fast or steady run', looked: 'A rule watches short runs for script-like pace. It judges part of the visit, not all of it.', leans: 'automation' },
+  many_credentials_tried: { because: 'it tried many different credentials', title: 'Many credentials tried', looked: 'Going through a list of credentials is work people hand to tools.', leans: 'automation' },
+  browser_client_family: { because: 'it named itself as a web browser', title: 'Web browser', looked: 'People use browsers. Any client can claim to be one, so this counts for little.', leans: 'human' },
+  multi_surface_sweep: { because: 'it swept several services in one run', title: 'Several surfaces swept', looked: 'Sweeping many services in one run is typical of scanners and agents.', leans: 'automation' },
 });
 
 export const LEANS = Object.freeze({ automation: 'Points to automation', agent: 'Points to an agent', human: 'Points to a person', context: 'Context' });
@@ -85,7 +88,16 @@ export const STRENGTHS = Object.freeze({ strong: { label: 'Strong', bars: 3 }, m
 export const strengthMeta = (s) => (STRENGTHS[s] ? { key: s, ...STRENGTHS[s] } : { key: 'unknown', label: 'Not rated', bars: 0 });
 
 export function signalMeta(code) {
-  return SIGNALS[code] || { title: humanize(code) || 'Signal', looked: '', leans: 'context' };
+  return SIGNALS[code] || { title: humanize(code) || 'Signal', looked: '', leans: 'context', because: '' };
+}
+
+// What a reading rests on, in words: "it followed an instruction planted for
+// AI agents and most requests followed the last one in under a second". From
+// the server's `basis` (contract r11); a code without words here is left to
+// the list of signals, which has the server's own label. '' when the server
+// named nothing or predates it.
+export function basisWords(actor) {
+  return listJoin(arr(actor?.basis).map((c) => signalMeta(c).because).filter(Boolean));
 }
 
 // Normalise an actor object from the API. Signals keep the server's order
@@ -100,13 +112,15 @@ export function actorProfile(actor) {
     meta: signalMeta(s.code),
     strength: strengthMeta(s.strength),
     present: s.present === true,
+    decisive: arr(actor.basis).includes(s.code),
     detail: typeof s.detail === 'string' ? s.detail : '',
     i,
   }));
-  const present = signals.filter((s) => s.present).sort((a, b) => rank(b.strength.key) - rank(a.strength.key) || a.i - b.i);
+  const present = signals.filter((s) => s.present).sort((a, b) => Number(b.decisive) - Number(a.decisive) || rank(b.strength.key) - rank(a.strength.key) || a.i - b.i);
   const absent = signals.filter((s) => !s.present);
   return {
     ...meta,
+    basis: basisWords(actor),
     summary: typeof actor.summary === 'string' ? actor.summary : '',
     present, absent,
     checked: signals.length,
@@ -123,6 +137,7 @@ export const BASIS = Object.freeze({
   similar_pace: 'a similar pace',
   same_pace: 'a similar pace',
   same_honeytoken: 'the same planted credential',
+  same_step_prefix: 'the same first steps',
   same_target: 'the same decoys',
   same_tool_sequence: 'the same tool calls',
 });
@@ -150,7 +165,7 @@ export function automationMix(counts) {
 
 export function mixSentence(counts) {
   const rows = automationMix(counts);
-  if (!rows.length) return 'No actor profile was reported for these sessions.';
+  if (!rows.length) return 'No actor profile was reported for these visits.';
   return rows.map((r) => `${formatCount(r.count)} ${r.meta.short.toLowerCase()}`).join(' · ');
 }
 

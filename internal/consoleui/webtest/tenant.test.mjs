@@ -166,7 +166,7 @@ test('top bar: no tenant control with one tenant named default', () => {
   assert.equal(all(cls('top-tenant')).length, 0);
   assert.equal(all((n) => n.getAttribute('id') === 'tenant-menu').length, 0);
   const menu = all((n) => n.getAttribute('id') === 'account-menu')[0];
-  assert.match(menu.textContent, /Signed in withOperator token/);
+  assert.match(menu.textContent, /Signed in withKey or token/);
   assert.doesNotMatch(menu.textContent, /Tenant/);
 });
 
@@ -216,14 +216,14 @@ test('areas: the top bar and the tab bar list the same areas; the second row lis
   assert.deepEqual(names('area-link'), ['Watch', 'Visitors', 'Cases', 'Decoys', 'System']);
   assert.deepEqual(names('tabbar__link'), names('area-link'));
   shell.setActive('attack_session');
-  assert.deepEqual(names('nav-link'), ['Sessions', 'Sources', 'Campaigns', 'Techniques']);
+  assert.deepEqual(names('nav-link'), ['Visits', 'Sources', 'Campaigns', 'Techniques']);
   const now = (c) => all(cls(c)).filter((a) => a.getAttribute('aria-current')).map((a) => [a.textContent, a.getAttribute('aria-current')]);
   assert.deepEqual(now('area-link'), [['Visitors', 'true']]);
   assert.deepEqual(now('tabbar__link'), [['Visitors', 'true']]);
   // A detail page marks its list, but the list is not the current page.
-  assert.deepEqual(now('nav-link'), [['Sessions', 'true']]);
+  assert.deepEqual(now('nav-link'), [['Visits', 'true']]);
   shell.setActive('sessions');
-  assert.deepEqual(now('nav-link'), [['Sessions', 'page']]);
+  assert.deepEqual(now('nav-link'), [['Visits', 'page']]);
   // The inbox appears when the server turns out to have it, and leaves again.
   shell.setActive('investigations');
   assert.ok(!names('nav-link').includes('Inbox'));

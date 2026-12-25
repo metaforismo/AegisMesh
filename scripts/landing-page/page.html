@@ -217,7 +217,7 @@
   <div class="page">
     <div class="intro">
       <h2 id="reading-title"><span>It reads as a possible AI agent.</span> <span>That is not a verdict.</span></h2>
-      <p>AegisMesh checks every visit for the same ten signals and lists them all, including the ones that disagree. Here five were seen, and one of them points to a person.</p>
+      <p>AegisMesh checks every visit for the same thirteen signals and lists them all, including the ones that disagree. Here five were seen. The reading rests on the first; one of the others points to a person.</p>
     </div>
     <div class="signals">
       <div>
@@ -238,6 +238,9 @@
           <li>Tool calls chained without a pause</li>
           <li>A rejected request corrected within seconds</li>
           <li>A mistyped path tried again</li>
+          <li>A run of requests that came fast or evenly spaced</li>
+          <li>Many different credentials tried</li>
+          <li>A client that called itself a web browser</li>
         </ul>
       </div>
     </div>
@@ -247,7 +250,7 @@
       <source media="(max-width: 40rem) and (prefers-color-scheme: dark)" srcset="assets/landing/img/session-phone-dark.webp" width="731" height="1499">
       <source media="(max-width: 40rem)" srcset="assets/landing/img/session-phone-light.webp" width="731" height="1499">
       <source media="(prefers-color-scheme: dark)" srcset="assets/landing/img/session-dark.webp" width="2560" height="1600">
-      <img src="assets/landing/img/session-light.webp" width="2560" height="1600" loading="lazy" decoding="async" alt="The AegisMesh console on the same visit. The title reads {{source}} touched 2 decoys in 30 s. Below it are the track, the steps with the rules they matched, and the reading: a possible AI agent, 5 of 10 signals observed, not a verdict.">
+      <img src="assets/landing/img/session-light.webp" width="2560" height="1600" loading="lazy" decoding="async" alt="The AegisMesh console on the same visit. The title reads {{source}} touched 2 decoys in 30 s. Below it are the track, and the reading: a possible AI agent, because it followed an instruction planted for AI agents.">
     </picture>
     <figcaption>The same visit in the console, running on 127.0.0.1. It numbers rule links as steps too, so its count goes to 15.</figcaption>
   </figure>
@@ -293,13 +296,13 @@
         <li><svg viewBox="0 0 8 18" width="8" height="18" aria-hidden="true"><use href="#v-high" x="4" y="9"/></svg>High</li>
         <li><svg viewBox="0 0 8 18" width="8" height="18" aria-hidden="true"><use href="#v-medium" x="4" y="9"/></svg>Medium</li>
         <li><svg viewBox="0 0 8 18" width="8" height="18" aria-hidden="true"><use href="#v-quiet" x="4" y="9"/></svg>Low or none</li>
-        <li><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><use href="#m-canary" x="6" y="6"/></svg>Touched a canary</li>
+        <li><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><use href="#m-canary" x="6" y="6"/></svg>Called a decoy tool</li>
         <li><svg viewBox="0 0 24 14" width="24" height="14" aria-hidden="true"><path class="events" d="M0 2h24v10h-24z"/></svg>Every event the decoy recorded</li>
       </ul>
     </figcaption>
   </figure>
   <div class="page">
-    <p class="next">What you do with it is up to you. Open an investigation from a visit or a campaign, assign it, and keep notes. Export the evidence as a Markdown report, or the indicators as STIX 2.1, CSV or text.</p>
+    <p class="next">What you do with it is up to you. Open a case from a visit or a campaign, assign it, and keep notes. The case keeps its own copy of the events. Export them as a Markdown report, or the addresses as STIX 2.1, CSV or text.</p>
   </div>
 </section>
 
@@ -327,7 +330,7 @@
         <code class="cmd">make build</code></li>
       <li><h3>Start the demo</h3>
         <code class="cmd">./bin/aegismesh demo --console --seed small</code>
-        <p>It prints a local address and a token, once. Sign in, open Visitors, then Sessions, choose 7d and enter <code>{{source}}</code> as the source. This visit is the critical one. <span class="nowrap">Ctrl-C</span> stops the demo and deletes everything it wrote.</p></li>
+        <p>It prints a local address and a token, once. Sign in, open Visitors, then Visits, choose 7d and enter <code>{{source}}</code> as the source. This visit is the critical one. <span class="nowrap">Ctrl-C</span> stops the demo and deletes everything it wrote.</p></li>
       <li><h3>Set out your own decoys</h3>
         <code class="cmd">./bin/aegismesh init --profile ai-decoy --dir ./ai-lab</code>
         <code class="cmd">./bin/aegismesh run --config ai-lab/mesh.yaml</code>

@@ -8,7 +8,7 @@ import { formatCount, formatDurationMs } from '../lib/format.js';
 import { markPath, railPath, roundedPath, seedOf, trackDash, trackTexture, trackTone, trackWeight } from '../lib/track.js';
 import { routeLayout, compareRows, paceScale, routeSpread } from '../lib/playbook.js';
 import { readingOf, surfaceName } from '../lib/visit.js';
-import { evidence, segmented } from './components.js';
+import { evidence, sourceName, segmented } from './components.js';
 import { trackKey } from './track.js';
 
 const px = (n) => `${Math.round(n * 10) / 10}px`;
@@ -147,7 +147,7 @@ export function playbookView(c, { sessionHref, cap = 24, onStep = () => {} } = {
       });
       links.push(a);
       base.appendChild(a);
-      place(h('span', { class: 'route__src' }, evidence(s.source, { max: phone ? 34 : 24 })), 0, row.y - (phone ? 20 : 10), phone ? undefined : gutter - 14);
+      place(h('span', { class: 'route__src' }, sourceName(s.source, { max: phone ? 34 : 24 })), 0, row.y - (phone ? 20 : 10), phone ? undefined : gutter - 14);
     });
     more.hidden = shown >= all.length;
     more.textContent = `Compare all ${formatCount(all.length)} visits`;

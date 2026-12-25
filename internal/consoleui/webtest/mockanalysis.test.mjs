@@ -34,13 +34,13 @@ test('sessions: documented shape, bounds and the scripted stories', async () => 
   const res = await get(c, '/sessions?window=24h&limit=200');
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.deepEqual(Object.keys(body).sort(), ['as_of', 'bounds', 'next_cursor', 'sessions', 'total_matched', 'window']);
+  assert.deepEqual(Object.keys(body).sort(), ['as_of', 'bounds', 'next_cursor', 'sessions', 'total_matched', 'window', 'window_coverage']);
   assert.deepEqual(Object.keys(body.bounds).sort(), ['index', 'scan_limit', 'scan_truncated', 'scanned_events']);
   assert.equal(body.bounds.scan_limit, 8192);
   for (const s of body.sessions) {
     assert.deepEqual(Object.keys(s).sort(), SESSION_KEYS);
     assert.match(s.id, /^[0-9a-f]{32}$/);
-    assert.deepEqual(Object.keys(s.cadence).sort(), ['events_per_minute', 'median_gap_ms', 'min_gap_ms', 'p90_gap_ms', 'regularity']);
+    assert.deepEqual(Object.keys(s.cadence).sort(), ['events_per_minute', 'interactions', 'median_gap_ms', 'min_gap_ms', 'p90_gap_ms', 'regularity']);
   }
   // Signals are written by the engine as if it were a sensor, as the runtime
   // does (internal/runtime/correlate.go), here and in the overview.
@@ -84,7 +84,10 @@ test('session detail: timeline with gaps, contiguous phases in precedence order'
   const d = await (await get(c, `/sessions/${sessions[0].id}`)).json();
   assert.equal(d.timeline.length, d.event_count);
   assert.equal(d.timeline[0].gap_ms, null);
-  assert.ok(d.timeline.slice(1).every((e) => typeof e.gap_ms === 'number'));
+  const own = d.timeline.filter((e) => e.classification !== 'correlation_signal');
+  assert.equal(own[0].gap_ms, null);
+  assert.ok(own.slice(1).every((e) => typeof e.gap_ms === 'number'));
+  assert.ok(d.timeline.filter((e) => e.classification === 'correlation_signal').every((e) => e.gap_ms === null), 'a signal has no pace');
   assert.deepEqual(Object.keys(d.timeline[0]).sort(), ['classification', 'event_id', 'gap_ms', 'kind', 'node_id', 'rule_ids', 'sensor', 'summary', 'time']);
   assert.equal(d.timeline[0].node_id, 'local');
   assert.deepEqual(d.phases.map((p) => p.stage), ['discovery', 'ai_service_abuse', 'discovery', 'decoy_credential_replay', 'discovery', 'ai_service_abuse', 'discovery']);

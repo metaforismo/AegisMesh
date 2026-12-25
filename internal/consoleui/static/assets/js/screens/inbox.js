@@ -13,7 +13,7 @@ import { h, mount } from '../lib/dom.js';
 import { describeError } from '../lib/api.js';
 import { parseHash, withQuery } from '../lib/route.js';
 import { SEVERITIES } from '../lib/taxonomy.js';
-import { formatCount, formatRelative } from '../lib/format.js';
+import { formatCount, formatRelative, formatMoment } from '../lib/format.js';
 import { createInbox, normalizeInboxFilters, matchesInbox, isNotificationId, NOTIFICATION_KINDS, KIND_META } from '../lib/notify.js';
 import { normalizeCampaign, spanText, plural } from '../lib/insight.js';
 import { readingsText } from '../lib/playbook.js';
@@ -26,7 +26,7 @@ import { renderEventDetail } from './event.js';
 import { visitPane } from './sessions.js';
 
 const PAGE = 100;
-const TARGET_WORDS = { event: 'the event', attack_session: 'the visit', campaign: 'the campaign', investigation: 'the case', posture: 'Posture', settings: 'Settings' };
+const TARGET_WORDS = { events: 'the events', campaigns: 'the campaigns', event: 'the event', attack_session: 'the visit', campaign: 'the campaign', investigation: 'the case', posture: 'Posture', settings: 'Settings' };
 
 // "28 unread notices", or what there is instead.
 export function inboxTitle(unread, listed) {
@@ -99,7 +99,7 @@ export default {
       const read = h('button', { class: ['btn', 'btn--sm'], type: 'button', disabled: it.read }, it.read ? 'Read' : 'Mark as read');
       read.addEventListener('click', () => { read.disabled = true; read.textContent = 'Read'; markRead(it); });
       return h('div', { class: 'npane' },
-        h('p', { class: 'npane__what' }, kindMark(it.kind), h('span', null, formatRelative(it.created_at)), it.group_count > 1 ? h('span', null, `${formatCount(it.group_count)} times`) : null),
+        h('p', { class: 'npane__what' }, kindMark(it.kind), h('span', null, formatRelative(it.last_at || it.created_at)), it.group_count > 1 ? h('span', null, `${formatCount(it.group_count)} times since ${formatMoment(it.created_at)}`) : null),
         h('p', { class: 'npane__title' }, it.title),
         it.summary ? h('p', { class: 'npane__text' }, it.summary) : null,
         h('div', { class: 'btn-row' }, it.href ? h('a', { class: ['btn', 'btn--sm', 'btn--primary'], href: it.href }, `Open ${TARGET_WORDS[to] || 'it'}`) : null, read));
@@ -174,8 +174,9 @@ export default {
         lead,
         actions: [markAll],
         about: [
-          ['What lands here', 'High and critical findings, planted credentials coming back, agent canaries, new campaigns, posture changes, cases assigned to you and changes to your account. Notices stay in the console; nothing is sent anywhere.'],
+          ['What lands here', 'High and critical findings, planted credentials coming back, planted instructions followed, new campaigns, posture changes, cases assigned to you and changes to your account. Notices stay in the console; nothing is sent anywhere.'],
           ['Going through it', 'j and k move and preview without marking anything. Following a notice marks it read. x marks it read and goes to the next unread one. o opens its page.'],
+          ['When many come at once', 'Past 20 a minute the inbox stops listing them one by one and counts them in one notice of each kind. Every one is still in Events. The list is ordered by the latest thing a notice counts.'],
           ['Choosing what you are told', h('a', { href: '#/settings/notifications' }, 'Notification settings')],
         ],
       }),

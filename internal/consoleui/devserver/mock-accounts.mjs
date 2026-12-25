@@ -667,5 +667,5 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
     return BUILTIN[s.role] ? [...BUILTIN[s.role]] : [];
   };
 
-  return { handle, principalForKey, touchOidc, configuredId: (name) => `cfg:${name}`, handleOf, accounts, keys, roles: R, overlay, permissionsOf, permissions: { version: 1, items: PERMISSIONS.map((x) => ({ ...x })) } };
+  return { handle, principalForKey, touchOidc, configuredId: (name) => `cfg:${name}`, handleOf, accounts, keys, roles: R, overlay, permissionsOf, permissions: { version: 2, items: PERMISSIONS.map((x) => ({ ...x })) } };
 }

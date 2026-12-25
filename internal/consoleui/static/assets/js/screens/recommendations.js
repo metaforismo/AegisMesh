@@ -44,7 +44,7 @@ export function groupRecommendations(recs) {
 // server's sentence, often the same for many, is under it.
 const headlineOf = (r) => {
   const where = r.sensor_id && isDecoyKind(r.sensor_kind) ? ` on ${r.sensor_id}` : '';
-  if (r.classification === 'canary_invocation') return `Canary touched${where}`;
+  if (r.classification === 'canary_invocation') return `Decoy tool called${where}`;
   if (r.classification === 'correlation_signal' || r.sensor_kind === 'correlation') return 'Events linked by a rule';
   return `Rule matched${where}`;
 };
@@ -61,7 +61,7 @@ function evidenceSection(ctx, r, signal) {
       if (signal?.aborted) return;
       const events = got.filter(Boolean);
       mount(slot, events.length ? eventLog(events, { label: 'Events behind this proposal', origin: 'auto' }).el : null,
-        events.length < Math.min(ids.length, EVIDENCE_SHOWN) ? h('p', { class: 'note' }, `${plural(Math.min(ids.length, EVIDENCE_SHOWN) - events.length, 'event')} aged out of the index.`) : null);
+        events.length < Math.min(ids.length, EVIDENCE_SHOWN) ? h('p', { class: 'note' }, `${plural(Math.min(ids.length, EVIDENCE_SHOWN) - events.length, 'event')} can no longer be read here.`) : null);
     });
   }
   return h('section', { class: 'evsec' }, h('div', { class: 'evsec__head' }, h('h3', null, 'The events behind it'), ids.length > EVIDENCE_SHOWN ? h('span', { class: 'note' }, `${EVIDENCE_SHOWN} of ${formatCount(ids.length)}`) : null), slot,
@@ -87,7 +87,7 @@ function detail(ctx, r, signal, { heading = true } = {}) {
     conflicts.length ? h('section', { class: 'evsec' }, h('h3', null, 'Signals that disagree'),
       h('ul', { class: 'plain-list' }, conflicts.map((c) => h('li', null, chip(String(c.code ?? ''), { mono: true }), ` ${labelFor(c.resolution)}. `, c.note, ' ', (c.rule_ids || []).length ? ruleChips(c.rule_ids) : null)))) : null,
     evidenceSection(ctx, r, signal),
-    r.source_resolution ? h('p', { class: 'note' }, `Source events: ${formatCount(r.source_resolution.resolved)} still indexed, ${formatCount(r.source_resolution.unresolved)} not.`) : null);
+    r.source_resolution ? h('p', { class: 'note' }, `Source events: ${formatCount(r.source_resolution.resolved)} can still be read here, ${formatCount(r.source_resolution.unresolved)} cannot.`) : null);
 }
 
 export default {

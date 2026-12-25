@@ -69,12 +69,12 @@ test('every error code has its own calm message; unknown codes get the generic o
   assert.equal(loginErrorMessage('anything-else').title, generic.title);
   assert.match(loginErrorMessage('unavailable').title, /temporarily unavailable/);
   // The token fallback is mentioned only when tokens are accepted.
-  assert.match(loginErrorMessage('unavailable', { tokenAvailable: true }).detail, /operator token/);
-  assert.doesNotMatch(loginErrorMessage('unavailable', { tokenAvailable: false }).detail, /operator token/);
+  assert.match(loginErrorMessage('unavailable', { tokenAvailable: true }).detail, /key or token/);
+  assert.doesNotMatch(loginErrorMessage('unavailable', { tokenAvailable: false }).detail, /key or token/);
 });
 
 test('authMethodLabel names the method for the account menu', () => {
-  assert.equal(authMethodLabel('token'), 'Operator token');
+  assert.equal(authMethodLabel('token'), 'Key or token');
   assert.equal(authMethodLabel('oidc', meta(true, true, 'Corp IdP')), 'Single sign-on (Corp IdP)');
   assert.equal(authMethodLabel('oidc', null), 'Single sign-on (OIDC)');
   assert.equal(authMethodLabel('saml'), 'Unknown method');
@@ -135,7 +135,7 @@ test('sign-in card: token only, SSO only, both, none', () => {
   assert.equal(both.sso.length, 1);
   assert.equal(both.divider.length, 1);
   assert.equal(both.details.length, 1, 'token form collapsed behind a disclosure');
-  assert.match(both.details[0].textContent, /Use an operator token/);
+  assert.match(both.details[0].textContent, /Use a key or token/);
   assert.equal(both.details[0].getAttribute('open'), null);
   assert.equal(both.forms.length, 1);
   assert.equal(both.forms[0].parentNode, both.details[0]);

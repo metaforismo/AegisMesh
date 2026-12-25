@@ -55,7 +55,7 @@ test('durations, regularity and the scan bounds', () => {
   assert.equal(formatDurationMs(8500), '8.5 s');
   assert.equal(formatDurationMs(null), '—');
   assert.equal(regularityText({ regularity: 0.625 }), '63%');
-  assert.match(boundsNote({ scanned_events: 8192, scan_limit: 8192, scan_truncated: true, index: { history: 'truncated' } }), /scan limit was reached.*evicted older evidence.*not an actor identity/);
+  assert.match(boundsNote({ scanned_events: 8192, scan_limit: 8192, scan_truncated: true, index: { history: 'truncated' } }), /older ones are not included.*Older evidence stays on disk.*not an actor identity/);
 });
 
 test('downloads: fixed file names, header facts parsed defensively', () => {

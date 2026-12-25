@@ -1,71 +1,82 @@
-// Download actions for a session or an investigation: the Markdown
-// observation report and indicator exports. Analyst role (the server
-// enforces it and audits each download); viewers see why the buttons are
-// unavailable instead of buttons that fail.
+// Files to take away: the addresses of a scope (a list, CSV, STIX), its
+// events for a SIEM, and a report. Every panel says what the file will hold
+// and what is left out before it is asked for, and what was left out after.
+// The server enforces the permissions and audits each download; a role
+// without them sees why, instead of buttons that fail.
 
 import { h } from '../lib/dom.js';
-import { saveResponse } from '../lib/download.js';
+import { saveResponse, exclusionWords } from '../lib/download.js';
 import { describeError } from '../lib/api.js';
+import { formatCount } from '../lib/format.js';
+import { plural } from '../lib/insight.js';
+import { scopeMeta } from '../lib/address.js';
 import { toast } from './components.js';
 import { icon } from './icons.js';
 import { EVENT_FORMATS } from '../lib/catalogs.js';
 
 const FORMATS = [
-  ['stix', 'STIX 2.1 bundle', 'Low-confidence IP indicators (15/100) with evidence notes'],
-  ['csv', 'CSV', 'One row per IP address'],
-  ['txt', 'Proposed blocklist', 'Plain IP list. Proposed for review; never applied by AegisMesh'],
+  ['txt', 'Address list', 'One address per line, to search your logs for or to review as a blocklist. AegisMesh never applies it'],
+  ['csv', 'CSV', 'One row per address, with when and what was seen'],
+  ['stix', 'STIX 2.1', 'Low-confidence indicators (15 of 100) with evidence notes'],
 ];
 
-// scope: { session } | { investigation } | { source } ; report(): Promise<Response> | null
-// `notes: false` when the screen says what the files are in its own "About
-// this data" panel.
-export function downloadActions(ctx, { scope, report, what = 'this session', notes = true }) {
-  // Reports need reports.download; indicator and event files need
-  // evidence.export. A role may hold one and not the other.
-  const canReport = ctx.can('reports.download');
+// What was saved, from the counts the server sent with the file.
+export function savedText(facts, kind) {
+  const list = ['txt', 'csv', 'stix'].includes(kind);
+  const parts = [`Saved ${facts.name}${list && facts.indicators !== null ? `, ${plural(facts.indicators, 'address', 'addresses')}` : ''}.`];
+  if (facts.excludedSources) parts.push(`Left out: ${exclusionWords(facts.excludedReasons) || plural(facts.excludedSources, 'address', 'addresses')}.`);
+  if (facts.skippedSources) parts.push(`${plural(facts.skippedSources, 'source')} without an IP address ${facts.skippedSources === 1 ? 'was' : 'were'} skipped.`);
+  if (facts.caseUnavailable) parts.push(`${plural(facts.caseUnavailable, 'attached event')} could not be read and ${facts.caseUnavailable === 1 ? 'is' : 'are'} missing.`);
+  if (facts.truncated) parts.push(`It covers the newest ${formatCount(facts.scanned)} events.`);
+  return parts.join(' ');
+}
+
+// scope: exactly one of { session | source | campaign | investigation |
+// window }. `covers` completes "the addresses of …" and "every event of …".
+// `source` when the scope is one source. `wide` for a window: files can be
+// refused as too large, and the panel then says what does work.
+export function downloadActions(ctx, { scope, report = null, covers = 'this visit', source = '', wide = false }) {
+  const canReport = Boolean(report) && ctx.can('reports.download');
   const canExport = ctx.can('evidence.export');
   if (!canReport && !canExport) {
-    return h('div', { class: 'downloads' },
-      h('p', { class: 'muted' }, icon('info', { size: 'sm' }), ' Reports, indicator exports and event files need the download permissions, which your role does not include: each download is an audited read.'));
+    return h('p', { class: ['muted', 'downloads__none'] }, icon('info', { size: 'sm' }), ' Your role cannot download files. Each download is a recorded read of the evidence, so it needs its own permission.');
   }
   const status = h('p', { class: ['downloads__status', 'muted'], role: 'status' });
   const run = async (btn, fetcher, kind, label) => {
     btn.disabled = true;
     status.textContent = `Preparing ${label}…`;
     try {
-      const res = await fetcher();
-      const facts = await saveResponse(res, kind);
-      const skipped = facts.skippedSources ? ` ${facts.skippedSources} non-IP source${facts.skippedSources === 1 ? ' was' : 's were'} skipped (${facts.skippedEvents} events).` : '';
-      const scan = facts.truncated ? ` The scan limit was reached: only the newest ${facts.scanned} events were read.` : '';
-      status.textContent = `Saved ${facts.name}.${skipped}${scan}`;
+      const facts = await saveResponse(await fetcher(), kind);
+      status.textContent = savedText(facts, kind);
       toast('ok', `Saved ${facts.name}. The download was recorded in the audit trail.`);
     } catch (err) {
-      status.textContent = '';
-      toast('error', `Could not prepare ${label}: ${describeError(err).detail}`);
+      const large = err?.status === 503;
+      status.textContent = large && kind === 'stix' ? 'Too many addresses for one STIX file, so nothing was saved. The address list and the CSV hold the same addresses.'
+        : large && EVENT_FORMATS.some((f) => f.format === kind) ? `Too many events for one file, so nothing was saved. ${wide ? 'Choose a shorter window, or one visitor.' : 'Choose one visit or one source.'}`
+          : err?.status === 404 ? 'It is no longer held in memory, so no file could be made.'
+            : err?.status === 400 ? 'This server cannot make a file for this selection. A newer one can.'
+              : `Could not prepare ${label}. ${describeError(err).detail}`;
     } finally {
       btn.disabled = false;
     }
   };
-  const button = (label, iconName, onClick, hint) => {
-    const b = h('button', { class: ['btn', 'btn--sm'], type: 'button', title: hint || null }, icon(iconName, { size: 'sm' }), label);
+  const button = (label, onClick, hint) => {
+    const b = h('button', { class: ['btn', 'btn--sm'], type: 'button', title: hint || null }, icon('download', { size: 'sm' }), label);
     b.addEventListener('click', () => onClick(b));
     return b;
   };
-  const reportBtn = report && canReport ? button('Report (Markdown)', 'download', (b) => run(b, report, 'report', 'the report'), `Observation report for ${what}`) : null;
-  const exportBtns = FORMATS.map(([fmt, label, hint]) => button(label, fmt === 'txt' ? 'shield' : 'download', (b) => run(b, () => ctx.api.exportIndicators(scope, fmt), fmt, label), hint));
-  // Local SIEM event files: the observations themselves in a format a SIEM
-  // can import. Older servers without the route answer 404, which the status
-  // line reports like any other failure.
-  const eventBtns = canExport && ctx.api.exportEvents ? EVENT_FORMATS.map((f) => button(f.label, 'download', (b) => run(b, () => ctx.api.exportEvents(scope, f.format), f.format, `the ${f.label} file`), f.hint)) : [];
+  const group = (title, note, buttons) => h('div', { class: 'downloads__group' }, h('p', { class: 'downloads__title' }, title), note ? h('p', { class: ['muted', 'downloads__note'] }, note) : null, h('div', { class: 'btn-row' }, buttons));
+  const own = scopeMeta(source);
+  const addresses = canExport ? (own
+    ? h('div', { class: 'downloads__group' }, h('p', { class: 'downloads__title' }, 'Addresses'), h('p', { class: ['muted', 'downloads__note'] }, `There is no address to list: ${own.key === 'loopback' ? 'this one is the machine’s own' : 'this one is not on the internet'}, and blocking it would hit you.`))
+    : group('Addresses', `The public addresses of ${covers}. Those of this machine and of private networks are left out. Contact with a decoy is a weak signal: 15 of 100 in the file.`,
+      FORMATS.map(([fmt, label, hint]) => button(label, (b) => run(b, () => ctx.api.exportIndicators(scope, fmt), fmt, `the ${label.toLowerCase().replace('csv', 'CSV').replace('stix', 'STIX')} file`), hint)))) : null;
+  // Older servers without the route answer 404, which the status line says.
+  const events = canExport && ctx.api.exportEvents ? group('Events, for a SIEM', `Every recorded event of ${covers}, up to 2 MiB. You import it: AegisMesh sends nothing.`,
+    EVENT_FORMATS.map((f) => button(f.label, (b) => run(b, () => ctx.api.exportEvents(scope, f.format), f.format, `the ${f.label} file`), f.hint))) : null;
   return h('div', { class: 'downloads' },
-    reportBtn ? h('div', { class: 'downloads__group' }, h('p', { class: 'caps' }, 'Report'), h('div', { class: 'btn-row' }, reportBtn)) : null,
-    canExport ? h('div', { class: 'downloads__group' }, h('p', { class: 'caps' }, 'Indicators'), h('div', { class: 'btn-row' }, exportBtns)) : null,
-    canExport && notes ? h('p', { class: 'muted downloads__note' }, 'IP sources only, confidence 15/100: contact with a decoy is an observation, not attribution. The blocklist is proposed, never applied by AegisMesh. Each download is audited.') : null,
-    !canExport ? h('p', { class: 'muted downloads__note' }, 'Indicator and event files need the export permission, which your role does not include.') : null,
-    report && !canReport ? h('p', { class: 'muted downloads__note' }, 'The report needs the report permission, which your role does not include.') : null,
-    eventBtns.length ? h('div', { class: 'downloads__group' },
-      h('p', { class: 'caps' }, 'Event files for a SIEM'),
-      h('div', { class: 'btn-row' }, eventBtns),
-      !notes ? null : h('p', { class: ['muted', 'downloads__note'] }, 'File formats only: AegisMesh sends nothing and ships no exporter or collector. OTLP JSON is a file you import, not a delivery. Severity is the catalog’s, not an incident rating.')) : null,
+    canReport ? group('Report', 'Markdown, with every step or note. Long: for the record, not for a message.', button('Full report', (b) => run(b, report, 'report', 'the report'))) : null,
+    addresses, events,
+    canExport ? null : h('p', { class: ['muted', 'downloads__note'] }, 'Address and event files need the export permission, which your role does not include.'),
     status);
 }

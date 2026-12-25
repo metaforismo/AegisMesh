@@ -46,11 +46,11 @@ function ctx(api, query = {}, role = 'analyst') {
 const find = (root, pred) => root.querySelectorAll(pred);
 const cls = (el) => String(el.getAttribute('class') || '').split(' ');
 
-test('surface families: closed vocabulary with a shape each; unknown is "Other surface"', () => {
+test('surface families: closed vocabulary with a shape each; unknown is "Other service"', () => {
   assert.deepEqual(C.familyMeta('ollama'), { id: 'ollama', label: 'Ollama', shape: 'ai', ai: true });
   assert.equal(C.familyMeta('mcp_environment').shape, 'mcp');
   assert.equal(C.familyMeta('ssh').shape, 'proto');
-  assert.equal(C.familyMeta('__proto__').label, 'Other surface');
+  assert.equal(C.familyMeta('__proto__').label, 'Other service');
   for (const m of Object.values(C.SURFACE_FAMILIES)) assert.ok(['ai', 'mcp', 'proto'].includes(m.shape));
 });
 
@@ -69,10 +69,10 @@ test('decoys: summary, figures per kind, malformed fields never become numbers',
 });
 
 test('catalog bounds note states scan, history and forwarded exclusion', () => {
-  assert.match(C.catalogBoundsNote(BOUNDS, 'the last 24 hours'), /within the newest 11 indexed events\. Forwarded copies/);
+  assert.match(C.catalogBoundsNote(BOUNDS, 'the last 24 hours'), /within the newest 11 events in memory\. Forwarded copies/);
   const t = C.catalogBoundsNote({ ...BOUNDS, scan_truncated: true, index: { ...BOUNDS.index, history: 'truncated' } });
   assert.match(t, /8,192-event scan limit was reached/);
-  assert.match(t, /evicted older evidence/);
+  assert.match(t, /Older evidence stays on disk/);
 });
 
 test('honeytokens: kinds, ranking by hits then recency, summary', () => {
@@ -114,9 +114,9 @@ test('event formats: the four documented formats; OTLP says file only', () => {
 test('digest lead: neutral comparison, never invents numbers', () => {
   const text = C.digestLeadText(DIGEST);
   assert.match(text, /^In the last 24 hours the decoys recorded 9 events, 7 more than the 24 hours before\./);
-  assert.match(text, /2 distinct sources: 1 not seen in the window before and 1 returning\./);
-  assert.match(text, /1 session reads as automated \(a reading, not a verdict\)\./);
-  assert.match(text, /A planted decoy credential came back on 1 event\./);
+  assert.match(text, /2 visitors: 1 not seen in the window before and 1 returning\./);
+  assert.match(text, /1 visit reads as automated \(a reading, not a verdict\)\./);
+  assert.match(text, /A planted credential came back on 1 event\./);
   assert.match(text, /The most cited rule was MCP-001/);
   assert.match(text, /3 related techniques were cited that the window before did not cite\./);
   assert.doesNotMatch(text, /worse|better|alarm|attack(ed)?\b/i);
@@ -150,7 +150,7 @@ test('Markdown export fences every server string; controls and bidi removed', ()
   assert.match(md, /1\. `MCP-001` `` declared <img src=x onerror=alert\(1\)> \\\|`x` `` \(Medium\): 3 events/);
   assert.match(md, /The most cited rule was `MCP-001`, `` declared <img/);
   assert.doesNotMatch(md, /‮/);
-  assert.match(md, /- Open investigations: not available/);
+  assert.match(md, /- Open cases: not available/);
   assert.match(md, /Interpretation: `Retained observations, not incidents\.`/);
   for (const line of md.split('\n')) assert.ok(!line.includes('<img') || line.includes('`'), 'hostile text only inside code spans');
 });
@@ -179,7 +179,7 @@ test('decoys screen: one lane per decoy, what each pretends to be, what came bac
   const links = find(root, (e) => e.tagName === 'a').map((a) => a.getAttribute('href'));
   assert.ok(links.some((l) => l.startsWith('#/events?sensor=ai-api&since=')));
   assert.ok(links.includes('#/honeytokens?t=decoy-key'));
-  assert.match(text, /within the newest 11 indexed events/);
+  assert.match(text, /within the newest 11 events in memory/);
   // Only the catalog is required.
   const bare = document.createElement('main');
   await decoys.render(bare, ctx({ decoys: () => Promise.resolve({ decoys: DECOYS, bounds: BOUNDS }), overview: () => Promise.reject(new Error('x')) }));
@@ -197,7 +197,7 @@ test('honeytokens screen: values never shown, sources stay evidence text, empty 
   const root = document.createElement('main');
   await honeytokens.render(root, ctx({ honeytokens: () => Promise.resolve({ honeytokens: TOKENS, bounds: BOUNDS }) }, { t: 'echo' }));
   assert.match(root.textContent, /Values are never shown/);
-  assert.match(find(root, (e) => e.tagName === 'h1')[0].textContent, /^2 of 3 tokens came back in the last 24 hours$/);
+  assert.match(find(root, (e) => e.tagName === 'h1')[0].textContent, /^2 of 3 pieces of bait came back in the last 24 hours$/);
   const ev = find(root, (e) => cls(e).includes('evidence'));
   // Its right-to-left override is drawn as a labelled token, not applied.
   assert.ok(ev.some((e) => e.getAttribute('title') === HOSTILE && HOSTILE.replace('\u202e', 'RLO').startsWith(e.textContent.replace(/…$/, ''))), 'the hostile source stays text in an evidence span (full value in the peek)');
@@ -242,10 +242,10 @@ test('digest: a window before that is not held in full is never compared with', 
   assert.match(c.why, /^Not compared: the day before/);
   assert.deepEqual(C.digestFigures(cut).map((f) => [f.previous, f.change]), Array(6).fill([null, '—']));
   const text = C.digestLeadText(cut);
-  assert.match(text, /recorded 9 events\. 2 distinct sources\./);
+  assert.match(text, /recorded 9 events\. 2 visitors\./);
   assert.doesNotMatch(text, /before|returning/);
   const md = C.digestMarkdown(cut);
-  assert.match(md, /Not compared: the day before is no longer held in full\./);
+  assert.match(md, /Not compared: the day before can no longer be read in full\./);
   assert.doesNotMatch(md, /New sources|AML\.T0055/);
   // A truncated index that still reaches back over both windows is whole.
   const old = { ...DIGEST, bounds: { ...BOUNDS, index: { ...BOUNDS.index, history: 'truncated', oldest: '2026-11-10T00:00:00Z' } }, limits: { ...DIGEST.limits, history: 'truncated' } };
@@ -261,7 +261,7 @@ test('digest screen: one page with the answer first, limits verbatim, figures li
   const text = root.textContent;
   assert.match(find(root, (e) => e.tagName === 'h1')[0].textContent, /^9 events in the last 7 days, about five times the week before$/);
   assert.match(text, /Retained observations, not incidents\./);
-  assert.match(text, /open investigations: not available/);
+  assert.match(text, /open cases: not available/);
   assert.match(text, /proposed, not executed/);
   assert.match(text, /1event sent a planted credential back/);
   assert.equal(find(root, (e) => e.tagName === 'img').length, 0, 'the hostile title stays text');

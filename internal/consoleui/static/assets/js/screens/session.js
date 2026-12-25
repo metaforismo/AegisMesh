@@ -1,7 +1,10 @@
 // One visit, read as a story (GET /sessions/{id}): the title says what it
 // did, the drawing shows it step by step, and the list under it says each
-// step in words. Beside the list: how it reads and why, its pace, the
-// techniques its rules relate to, and the downloads.
+// step in words. How it reads comes right after the drawing, with what the
+// reading rests on, so a phone does not put it under every step; beside the
+// list are the signals, its pace, the related techniques and the files.
+// The source's other visits and the open cases that already hold this one
+// are said near the top: without them a reader opens the same case twice.
 //
 // Everything received (the source key, summaries) is evidence text. Stages
 // say which rules fired, not what anyone meant; the reading is a reading.
@@ -13,19 +16,21 @@ import { eventKey, parseEventKey, isNodeId } from '../lib/origin.js';
 import { moveIndex, isTypingTarget } from '../lib/keys.js';
 import { cadence as gapBins } from '../lib/cadence.js';
 import { formatDurationMs, regularityText, boundsNote, evidenceMeta } from '../lib/story.js';
-import { pageHead, kv, sevChip, evidence, chip, errorState, copyable } from '../ui/components.js';
+import { pageHead, kv, sevChip, evidence, scopeChip, chip, errorState, copyable } from '../ui/components.js';
 import { frameworkChips } from '../ui/story.js';
-import { sessionTrackView, trackKey } from '../ui/track.js';
+import { sessionTrackView, trackKey, trackGlyph } from '../ui/track.js';
+import { classificationMeta } from '../lib/taxonomy.js';
 import { keyOfEntry, readingLine, observationList, stepList, stageLabel, surfaceChips } from '../ui/visit.js';
 import { downloadActions } from '../ui/downloads.js';
-import { openInvestigationFrom } from '../ui/open-investigation.js';
+import { visitCaseActions, visitCaseLine } from '../ui/open-investigation.js';
+import { scopeMeta } from '../lib/address.js';
 import { ruleChips, notFoundInTenant } from './shared.js';
 import { createDrawer } from '../ui/event-drawer.js';
 import { renderEventDetail } from './event.js';
 import { tenantInfo } from '../lib/tenant.js';
 import { actorProfileView, signalNotes } from '../ui/insight.js';
 import { isCampaignId, plural } from '../lib/insight.js';
-import { storyAnswer, surfacesText } from '../lib/visit.js';
+import { storyAnswer, surfacesText, visitBrief, readingOf } from '../lib/visit.js';
 
 const side = (title, ...body) => h('section', { class: 'side' }, h('h2', null, title), body);
 
@@ -40,9 +45,30 @@ function campaignLine(ctx, d) {
   return h('p', { class: 'joined' }, label, h('a', { href: href('campaigns', d.campaign_id) }, 'Compare them'));
 }
 
+// The same source's other visits: how many, how severe, and the newest ones.
+const OTHERS = 3;
+function otherVisits(d) {
+  const o = d.other_visits;
+  const list = (Array.isArray(o?.visits) ? o.visits : []).filter((v) => isSessionId(v?.id));
+  const n = Number(o?.count) || list.length;
+  if (!n) return null;
+  return h('section', { class: 'others', 'aria-labelledby': 'others-title' },
+    h('div', { class: 'area__head' }, h('h2', { id: 'others-title' }, n === 1 ? 'It made one other visit' : `It made ${formatCount(n)} other visits`), h('a', { href: href('sources', d.source) }, 'Everything it did')),
+    h('ul', { class: 'others__list' }, list.slice(0, OTHERS).map((v) => h('li', { 'data-visit-row': '' }, h('a', { class: 'dgroup__visit', href: href('sessions', v.id) },
+      trackGlyph(v), h('span', null, h('strong', { title: formatDateTime(v.last_seen) }, whenBeside(v, d)), h('span', { class: 'note' }, `${readingOf(v).short}, ${visitBrief(v)}`)), sevChip(v.max_severity))))),
+    n > OTHERS ? h('p', { class: 'note' }, `The newest ${OTHERS} are listed.`) : null);
+}
+// "6.4 h earlier" or "2 h later": beside this visit, not beside now.
+function whenBeside(v, d) {
+  const before = Date.parse(d.first_seen) - Date.parse(v.last_seen);
+  const after = Date.parse(v.first_seen) - Date.parse(d.last_seen);
+  return before >= 0 ? `${formatDurationMs(before)} earlier` : after >= 0 ? `${formatDurationMs(after)} later` : formatRelative(v.last_seen);
+}
+
 function paceView(d) {
   const c = d.cadence || {};
-  const bins = gapBins((d.timeline || []).map((e) => e.time));
+  // Signals carry the time AegisMesh wrote them, not a pace of the visitor's.
+  const bins = gapBins((d.timeline || []).filter((e) => e.classification !== 'correlation_signal').map((e) => e.time));
   const max = Math.max(1, ...bins.bins.map((b) => b.count));
   return [
     h('dl', { class: 'facts' },
@@ -56,11 +82,11 @@ function paceView(d) {
         h('span', { class: 'cadence__count' }, formatCount(b.count)),
         h('span', { class: 'cadence__label' }, b.label));
     })) : null,
-    d.timeline_truncated && bins.gaps ? h('p', { class: 'note' }, `Bars: first ${formatCount(bins.events)} events.`) : null];
+    h('p', { class: 'note' }, `Measured between ${Number.isInteger(c.interactions) ? plural(c.interactions, 'thing', 'things') : 'the things'} it did, without what AegisMesh wrote about them.${d.timeline_truncated && bins.gaps ? ` The bars cover the first ${formatCount(bins.events)}.` : ''}`)];
 }
 
 export default {
-  title: 'Session',
+  title: 'Visit',
   async render(root, ctx) {
     const id = ctx.route.params.id;
     if (!isSessionId(id)) throw new Error('invalid session id');
@@ -169,59 +195,52 @@ export default {
 
     // ---- Actions ---------------------------------------------------------------
     const total = Number(d.event_count) || timeline.length;
-    const localIds = [...new Set(timeline.filter((e) => e.node_id === 'local' && isEventId(e.event_id)).map((e) => e.event_id))].slice(0, 200);
-    let investigate = null;
-    if (ctx.can('investigations.write') && localIds.length) {
-      investigate = h('button', { class: ['btn', 'btn--primary'], type: 'button' }, 'Open an investigation');
-      // Round 8 attaches the session's events on the server (newest first,
-      // at most 200); an older server gets the story's local ids.
-      investigate.addEventListener('click', () => openInvestigationFrom(ctx, {
-        kind: 'session', id: d.id, source: String(d.source ?? ''), eventCount: Number(d.event_count) || localIds.length, maxSeverity: d.max_severity, fallbackIds: localIds,
-      }));
-    }
-
     const answer = storyAnswer(d);
     const observations = observationList(d);
     const profile = actorProfileView(d.actor, { lead: false });
     ctx.setTitle?.(String(d.source ?? ''));
     mount(root,
       pageHead({
-        crumbs: [['Sessions', href('sessions')], [evidence(d.source, { max: 28 }), href('sources', d.source)], ['Session', null]],
-        title: timeline.length ? answer.map((s) => (s.t === 'ev' ? evidence(s.v, { max: 80 }) : s.v)) : 'This session has no indexed events',
-        lead: [sevChip(d.max_severity), h('span', null, `${plural(total, 'event')} on ${surfacesText(d.sensor_kinds)}. Last seen ${formatRelative(d.last_seen)}.`)],
+        crumbs: [['Visits', href('sessions')], [evidence(d.source, { max: 28 }), href('sources', d.source)], ['Visit', null]],
+        title: timeline.length ? answer.map((s) => (s.t === 'ev' ? evidence(s.v, { max: 80 }) : s.v)) : 'This visit can no longer be read here',
+        lead: [sevChip(d.max_severity), scopeChip(scopeMeta(d.source)), h('span', null, `${plural(total, 'event')} on ${surfacesText(d.sensor_kinds)}. Last seen ${formatRelative(d.last_seen)}.`)],
         about: [
           ['Who this is', 'The source is an address as the decoys recorded it, not a verified identity. NAT and proxies can combine several people in one.'],
+          scopeMeta(d.source) ? [scopeMeta(d.source).label, scopeMeta(d.source).title] : null,
           ['How to read the reading', 'It is drawn from pace and from the rules that fired. Rules’ own signals are left out of the pace, because their timestamps are generated. It does not say who or what is behind the visit, or that anything succeeded.'],
           ...signalNotes(d.actor),
           ...(d.actor ? [] : (d.automation?.evidence || []).map((o) => { const m = evidenceMeta(o?.code); return m.text ? [m.title, m.text] : null; })),
           ['Steady gaps', 'The share of gaps within a quarter of the typical one. The typical gap is the upper median. Zero gaps can be clock precision, not speed.'],
-          ['Downloads', 'Files are generated on request and every download is audited. Indicators are IP sources only, at confidence 15 of 100: contact with a decoy is not attribution. A blocklist is a proposal; AegisMesh never applies it and sends nothing anywhere. Event files are for you to import; the severity in them is the rule catalog’s, not an incident rating.'],
+          ['Files', 'Made on request, and every download is recorded. AegisMesh applies nothing and sends nothing anywhere. The severity in an event file is the rule’s, not an incident rating.'],
           ['What it is built from', boundsNote(d.bounds)],
-          ['Its address', 'The session id comes from the first event still held. It can change when that event ages out or the process restarts.'],
+          ['Its address', 'The id comes from the first event still held. It can change when that event ages out or the process restarts.'],
         ],
-        actions: [investigate, h('a', { class: 'btn', href: href('events', { source: d.source }) }, 'All its events')],
+        actions: [visitCaseActions(ctx, d), h('a', { class: 'btn', href: href('events', { source: d.source }) }, 'All its events')],
       }),
       h('section', { class: 'story-draw', 'aria-label': 'The visit, drawn' },
         track.el,
         h('div', { class: 'field__bar' },
           h('p', { class: 'field__note' }, d.timeline_truncated ? `First ${formatCount(timeline.length)} of ${formatCount(total)} events drawn. ` : null, 'Ringed steps matched a rule. Short gaps are stretched and long ones cut.'),
           h('div', { class: 'field__tools' }, trackKey()))),
+      h('section', { class: 'reads', 'aria-labelledby': 'reads-title' }, h('h2', { id: 'reads-title', class: 'visually-hidden' }, 'How it reads'), readingLine(d)),
+      visitCaseLine(d),
       campaignLine(ctx, d),
+      otherVisits(d),
       h('div', { class: 'story-layout' },
         h('section', { class: 'area', 'aria-labelledby': 'steps-title' },
           h('div', { class: 'area__head' }, h('h2', { id: 'steps-title' }, 'Step by step')),
           storySlot),
         h('div', { class: 'story-side' },
-          side('How it reads', readingLine(d), profile, profile ? null : observations),
+          profile || observations ? side('Behind the reading', profile, profile ? null : observations) : null,
           side('Pace', paceView(d)),
           side('Related techniques', h('p', { class: 'note' }, 'Related by rules, not proven used.'), frameworkChips(d.frameworks), h('p', { class: 'side__rules' }, ruleChips(d.rule_ids, undefined, { max: 12 }))),
-          side('Downloads', downloadActions(ctx, { scope: { session: d.id }, report: () => ctx.api.sessionReport(d.id), what: 'this session', notes: false })),
+          side('Take it with you', downloadActions(ctx, { scope: { session: d.id }, report: () => ctx.api.sessionReport(d.id), covers: 'this visit', source: d.source })),
           side('Details', kv([
             ['First seen', formatDateTime(d.first_seen)],
             ['Last seen', formatDateTime(d.last_seen)],
             ['Decoys', h('span', { class: 'chip-row' }, surfaceChips(d), d.sensors_truncated ? chip('more not listed') : null)],
-            ['Events', h('span', { class: 'chip-row' }, Object.entries(d.classification_counts || {}).map(([k, v]) => chip(`${v} ${k.replace(/_/g, ' ')}`)))],
-            ['Session id', copyable(d.id, { label: 'session id', display: `${String(d.id).slice(0, 12)}…` })],
+            ['Events', h('span', { class: 'chip-row' }, Object.entries(d.classification_counts || {}).map(([k, v]) => chip(`${v} ${classificationMeta(k).label.toLowerCase()}`)))],
+            ['Visit id', copyable(d.id, { label: 'visit id', display: `${String(d.id).slice(0, 12)}…` })],
           ])))));
 
     return {

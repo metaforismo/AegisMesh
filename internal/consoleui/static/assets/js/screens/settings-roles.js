@@ -35,6 +35,7 @@ export const HIGH_RISK_WHY = Object.freeze({
   'roles.manage': 'Can change what every custom role allows, including its own.',
   'sessions.manage': 'Can sign out anyone, every admin included.',
   'settings.manage': 'Can change session and key lifetimes and the sign-in banner for everyone, and accept posture risk.',
+  'investigations.delete': 'Can destroy archived cases with the evidence and notes kept in them. Nobody can bring them back.',
   'fleet.manage': 'Can enroll nodes whose evidence is then trusted here, and revoke nodes.',
 });
 
@@ -327,11 +328,22 @@ export async function roleEditor(v) {
   const submit = h('button', { class: ['btn', 'btn--primary'], type: 'submit' }, creating ? 'Create role' : 'Review and save');
   const del = !creating ? h('button', { class: ['btn', 'btn--danger'], type: 'button' }, 'Delete role') : null;
   const cancel = h('a', { class: 'btn', href: creating ? '#/settings/roles' : href('settings', 'roles', role.id) }, creating ? 'Cancel' : 'Discard changes');
+  // The same address, so a plain link would not start over.
+  if (!creating) cancel.addEventListener('click', (e) => { e.preventDefault(); ctx.rerender(); });
   const form = h('form', { class: ['form', 'role-form'], novalidate: true },
     errors.el,
     h('div', { class: 'form__row' }, name.el, desc.el),
     h('div', { class: 'stack' }, mat.el),
     h('div', { class: 'savebar' }, coupledBox, h('div', { class: 'savebar__row' }, barLine, cancel, submit)));
+
+  // The role as the server has it now. Saving sends the whole permission list,
+  // so a change someone else made since this page opened would be undone
+  // without a word, and the differences shown before saving would be wrong.
+  const roleNow = async () => {
+    const r = await attempt(() => ctx.api.role(role.id, { signal: ctx.signal }));
+    return r.value && Array.isArray(r.value.permissions) ? { value: r.value } : { error: r.error || new Error('unreadable') };
+  };
+  const sameRole = (now) => now.name === role.name && (now.description || '') === (role.description || '') && [...now.permissions].sort().join() === [...saved].sort().join();
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -367,6 +379,10 @@ export async function roleEditor(v) {
     const diff = permissionDiff(saved, perms, catalogue);
     if (diff.added.length || diff.removed.length) patch.permissions = perms;
     if (!Object.keys(patch).length) { toast('ok', 'Nothing changed.'); return; }
+    const now = await roleNow();
+    if (now.error) { errors.serverError(`The role could not be read as it is now, so nothing was saved. ${refusalMessage(now.error, { what: 'reading this role' })}`); return; }
+    if (!sameRole(now.value)) { errors.serverError('Someone changed this role while you were editing it, so nothing was saved: your version would have undone theirs. Choose “Discard changes” to start from the role as it is now.'); return; }
+    const affected = assignedTotal(now.value.assigned) || accounts.filter((a) => a.role === role.id).length;
     const ok = await confirmAction({
       title: `Save ${role.name}?`,
       consequence: patch.permissions ? diffSentence(diff, affected) : `Only the ${[patch.name !== undefined ? 'name' : '', patch.description !== undefined ? 'description' : ''].filter(Boolean).join(' and ')} change${patch.name !== undefined && patch.description !== undefined ? '' : 's'}; what the role allows stays the same.`,
@@ -384,6 +400,9 @@ export async function roleEditor(v) {
   });
 
   del?.addEventListener('click', async () => {
+    const now = await roleNow();
+    if (now.error) { toast('error', `The role could not be read as it is now, so nothing was deleted. ${refusalMessage(now.error, { what: 'reading this role' })}`); return; }
+    const affected = assignedTotal(now.value.assigned);
     const done = await confirmAction({
       title: `Delete ${role.name}?`,
       consequence: affected

@@ -97,7 +97,7 @@ export default {
       ['What is really there', 'Nothing behind them. No model runs, no shell or file system is reached, no query touches a database: every answer is fixed configuration, and tool calls never execute. The only real thing is the record of what was asked, when, and from where.'],
       ['What is counted', catalogBoundsNote(res?.bounds, when)],
       Array.isArray(ov?.by_node) ? ['What is drawn in the lanes', 'Everything recorded under the decoy’s id, including copies forwarded by nodes whose decoy has the same id.'] : null,
-      ['Planted tokens', 'Found in the replies written in the configuration itself. A token kept in a separate body file is not detected here.'],
+      ['Planted bait', 'Found in the replies written in the configuration itself. Bait kept in a separate body file is not detected here.'],
       ['Changing decoys', 'They come from the configuration file. The console cannot add, change or stop one.'],
     ].filter(Boolean);
 
@@ -127,7 +127,7 @@ export default {
             : `${touched} of ${n} decoys were touched in ${when}`,
         lead: [
           down ? [h('a', { class: 'lead-link', href: href('sensors') }, h('strong', null, String(down)), down === 1 ? ' decoy is not running' : ' decoys are not running'), '. '] : null,
-          planted.size ? [h('a', { class: 'lead-link', href: href('honeytokens', { window }) }, h('strong', null, String(planted.size)), ` ${planted.size === 1 ? 'token is' : 'tokens are'} planted in them`), tokens ? (back === 0 ? ', and none came back.' : back === planted.size && back > 1 ? ', and all came back.' : `, and ${back} came back.`) : '.'] : 'No token is planted in them.',
+          planted.size ? [h('a', { class: 'lead-link', href: href('honeytokens', { window }) }, h('strong', null, String(planted.size)), ` ${planted.size === 1 ? 'piece of bait is' : 'pieces of bait are'} planted in them`), tokens ? (back === 0 ? ', and none came back.' : back === planted.size && back > 1 ? ', and all came back.' : `, and ${back} came back.`) : '.'] : 'No bait is planted in them.',
           res?.bounds?.scan_truncated ? h('span', { class: 'page-head__qual' }, ' Newest events only.') : null,
         ],
         about,
@@ -136,6 +136,6 @@ export default {
         h('ul', { class: 'dlanes__list', 'aria-label': `Decoys, with ${plural(list.reduce((m, d) => m + d.events, 0), 'event')} in ${when}` },
           ordered.map((d) => lane(d, { series: series.get(d.id), max, state: states.get(d.id), tokens, since }))),
         h('p', { class: 'dlanes__axis', 'aria-hidden': 'true' }, AXIS[window].map((t) => h('span', null, t)))),
-      ov ? h('p', { class: ['dlanes__key', 'note'] }, h('span', { class: 'dlanes__bar', 'aria-hidden': 'true' }), 'Events, all lanes on one scale', glyph('canary_invocation'), 'A canary was touched') : null);
+      ov ? h('p', { class: ['dlanes__key', 'note'] }, h('span', { class: 'dlanes__bar', 'aria-hidden': 'true' }), 'Events, all lanes on one scale', glyph('canary_invocation'), 'A decoy tool was called') : null);
   },
 };

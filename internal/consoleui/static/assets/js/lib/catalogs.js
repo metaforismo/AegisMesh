@@ -12,6 +12,8 @@
 import { isSeverity, severityLabel } from './taxonomy.js';
 import { formatCount } from './format.js';
 import { DIGEST_WINDOWS, normalizeDigestWindow } from './route.js';
+import { readCoverage, coverageNote, coveredWhen, isPartial, mayCompare } from './coverage.js';
+import { readGroups, visitorEvents, previousVisitorEvents } from './visit.js';
 
 const isCount = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 const count = (v) => (isCount(v) ? formatCount(v) : '—');
@@ -37,7 +39,7 @@ export const SURFACE_FAMILIES = Object.freeze({
 });
 
 export function familyMeta(id) {
-  return Object.hasOwn(SURFACE_FAMILIES, id) ? { id, ...SURFACE_FAMILIES[id] } : { id: str(id), label: 'Other surface', shape: 'proto', ai: false };
+  return Object.hasOwn(SURFACE_FAMILIES, id) ? { id, ...SURFACE_FAMILIES[id] } : { id: str(id), label: 'Other service', shape: 'proto', ai: false };
 }
 
 export const SENSOR_KIND_LABELS = Object.freeze({ http: 'HTTP', tcp: 'TCP', ssh: 'SSH', mcp: 'MCP' });
@@ -101,10 +103,10 @@ export function catalogBoundsNote(bounds, windowText = 'this window') {
   const b = bounds || {};
   const parts = [];
   if (isCount(b.scanned_events) && isCount(b.scan_limit)) {
-    parts.push(`Activity in ${windowText} is counted within the newest ${count(b.scanned_events)} indexed events${b.scan_truncated ? ` (the ${count(b.scan_limit)}-event scan limit was reached, so older activity is not counted)` : ''}.`);
+    parts.push(`Activity in ${windowText} is counted within the newest ${count(b.scanned_events)} events in memory${b.scan_truncated ? ` (the ${count(b.scan_limit)}-event scan limit was reached, so older activity is not counted)` : ''}.`);
   }
-  if (b.index?.history === 'truncated') parts.push('The index has evicted older evidence; it remains on disk.');
-  if (b.index?.history === 'unavailable') parts.push('The index starts at process start, so earlier activity is not counted.');
+  if (b.index?.history === 'truncated') parts.push('Older evidence stays on disk.');
+  if (b.index?.history === 'unavailable') parts.push('What happened before this process started is not counted.');
   parts.push('Forwarded copies from other nodes do not count: the catalog describes this node’s own configuration.');
   return parts.join(' ');
 }
@@ -113,13 +115,13 @@ export function catalogBoundsNote(bounds, windowText = 'this window') {
 
 export const TOKEN_KINDS = Object.freeze({
   credential: {
-    label: 'Decoy credential', shape: 'key', rule: 'HT-001',
-    means: 'A fake credential that exists only in decoy material was presented to a sensor. Whoever sent it read decoy material, or received it from someone who did.',
+    label: 'Planted credential', shape: 'key', rule: 'HT-001',
+    means: 'A fake credential that exists only in a decoy was sent to one. Whoever sent it read that decoy, or received it from someone who did.',
     not: 'It does not show the credential worked anywhere (it cannot: it is fake), who the sender is, or which response disclosed it.',
   },
   agent_canary: {
-    label: 'Agent canary', shape: 'flag', rule: 'AGT-001',
-    means: 'A marker planted as an instruction in decoy text came back, consistent with a client that acted on what it read, such as an LLM-driven agent.',
+    label: 'Planted instruction', shape: 'flag', rule: 'AGT-001',
+    means: 'An instruction written into decoy text was carried out, consistent with a client that acted on what it read, such as an LLM-driven agent.',
     not: 'A person or a script can copy the marker too, so a hit is consistent with an LLM client, not proof of one.',
   },
 });
@@ -221,10 +223,10 @@ const PREV_TEXT = { '24h': 'the 24 hours before', '7d': 'the 7 days before' };
 const FIGURES = [
   ['events', 'Events'],
   ['interaction', 'Interactions'],
-  ['canary_invocation', 'Canary invocations'],
+  ['canary_invocation', 'Decoy tool calls'],
   ['correlation_signal', 'Correlation signals'],
-  ['sources', 'Distinct sources'],
-  ['sensors_active', 'Sensors with events'],
+  ['sources', 'Visitors'],
+  ['sensors_active', 'Decoys with events'],
 ];
 
 // Whether the digest read both windows whole. A digest reads the newest
@@ -238,20 +240,25 @@ export function digestCoverage(d) {
   const { history, oldest } = d?.bounds?.index || {};
   const forgot = history === 'truncated' || history === 'unavailable' || d?.limits?.history === 'truncated' || d?.limits?.history === 'unavailable';
   const reaches = Date.parse(oldest) <= Date.parse(d?.as_of) - 2 * span;
-  const comparable = !cut && (!forgot || reaches);
-  // Nothing older was read: this window may itself be cut.
-  const partial = cut && isCount(d?.totals?.events) && d?.previous_totals?.events === 0;
+  // Round 11 says it outright; before that it is worked out from the limits.
+  const c = readCoverage(d?.window_coverage);
+  const comparable = !isPartial(c) && mayCompare(d?.previous_window_coverage, !cut && (!forgot || reaches));
+  const partial = c ? isPartial(c) : cut && isCount(d?.totals?.events) && d?.previous_totals?.events === 0;
   const before = normalizeDigestWindow(d?.window) === '7d' ? 'week' : 'day';
-  return { comparable, partial, why: comparable ? '' : `Not compared: the ${before} before is no longer held in full.` };
+  return { comparable, partial, coverage: c, why: comparable ? '' : `Not compared: the ${before} before can no longer be read in full.` };
 }
 
 // Rows for the volume table: this window, the one before, and the neutral
 // difference (a sign and a number; never "better" or "worse").
 export function digestFigures(d) {
   const { comparable } = digestCoverage(d);
+  // The correlation engine is listed among the sensors; nobody can visit it.
+  const engine = isCount(d?.totals?.correlation_signal) && d.totals.correlation_signal > 0 ? 1 : 0;
+  const engineBefore = isCount(d?.previous_totals?.correlation_signal) && d.previous_totals.correlation_signal > 0 ? 1 : 0;
+  const read = (totals, key, visitors, minus) => (key === 'events' ? visitors : key === 'sensors_active' && isCount(totals?.[key]) ? Math.max(0, totals[key] - minus) : totals?.[key]);
   return FIGURES.map(([key, label]) => {
-    const cur = d?.totals?.[key];
-    const prev = comparable ? d?.previous_totals?.[key] : null;
+    const cur = read(d?.totals, key, visitorEvents(d), engine);
+    const prev = comparable ? read(d?.previous_totals, key, previousVisitorEvents(d), engineBefore) : null;
     const known = isCount(cur) && isCount(prev);
     const diff = known ? cur - prev : null;
     return { key, label, current: isCount(cur) ? cur : null, previous: isCount(prev) ? prev : null, change: diff === null ? '—' : diff === 0 ? 'same' : `${diff > 0 ? '+' : '−'}${formatCount(Math.abs(diff))}` };
@@ -268,12 +275,14 @@ export function digestLead(d) {
   const w = normalizeDigestWindow(d?.window);
   const out = [];
   const { comparable } = digestCoverage(d);
-  const cur = d?.totals?.events;
-  const prev = comparable ? d?.previous_totals?.events : null;
+  const cur = visitorEvents(d);
+  const prev = comparable ? previousVisitorEvents(d) : null;
+  const cover = readCoverage(d?.window_coverage);
+  const inWindow = isPartial(cover) ? coveredWhen(cover, '').replace(/^./, (x) => x.toUpperCase()) : `In ${WINDOW_TEXT[w]}`;
   if (!isCount(cur)) out.push([t('The server did not report an event count for this window.')]);
   else if (cur === 0) out.push([t(`The decoys recorded no events in ${WINDOW_TEXT[w]}`), t(isCount(prev) ? (prev === 0 ? ', and none in the window before.' : `; ${PREV_TEXT[w]} held `) : '.'), ...(isCount(prev) && prev > 0 ? [num(prev), t('.')] : [])]);
   else {
-    const s = [t(`In ${WINDOW_TEXT[w]} the decoys recorded `), num(cur), t(` ${plural(cur, 'event', 'events')}`)];
+    const s = [t(`${inWindow} the decoys recorded `), num(cur), t(` ${plural(cur, 'event', 'events')}`)];
     if (isCount(prev)) {
       const diff = cur - prev;
       if (diff === 0) s.push(t(`, the same as ${PREV_TEXT[w]}.`));
@@ -284,19 +293,21 @@ export function digestLead(d) {
   }
   const src = d?.totals?.sources;
   if (isCount(src) && src > 0) {
-    const s = [num(src), t(` distinct ${plural(src, 'source', 'sources')}`)];
+    const s = [num(src), t(` ${plural(src, 'visitor', 'visitors')}`)];
     if (comparable && isCount(d?.new_sources) && isCount(d?.returning_sources)) s.push(t(': '), num(d.new_sources), t(' not seen in the window before and '), num(d.returning_sources), t(' returning.'));
     else s.push(t('.'));
     out.push(s);
   }
+  const groups = (readGroups(d?.visit_groups)?.groups || []).filter((g) => g.adds).slice(0, 3);
+  if (groups.length) out.push(groups.flatMap((g, i) => [t(i ? (i === groups.length - 1 ? ' and ' : ', ') : 'Of them, '), num(g.visitors), t(` ${g.code.startsWith('rule:') ? `matched ${g.code.slice(5)}` : g.clause}`)]).concat(t('.')));
   const auto = d?.sessions_consistent_with_automation;
-  if (isCount(auto) && auto > 0) out.push([num(auto), t(` ${plural(auto, 'session reads', 'sessions read')} as automated (a reading, not a verdict).`)]);
+  if (isCount(auto) && auto > 0) out.push([num(auto), t(` ${plural(auto, 'visit reads', 'visits read')} as automated (a reading, not a verdict).`)]);
   const ht = d?.honeytoken_hits;
   const ac = d?.agent_canary_hits;
   if ((isCount(ht) && ht > 0) || (isCount(ac) && ac > 0)) {
     const s = [];
-    if (isCount(ht) && ht > 0) s.push(t('A planted decoy credential came back on '), num(ht), t(` ${plural(ht, 'event', 'events')}`));
-    if (isCount(ac) && ac > 0) s.push(t(s.length ? ', and an agent canary on ' : 'An agent canary came back on '), num(ac), t(` ${plural(ac, 'event', 'events')}`));
+    if (isCount(ht) && ht > 0) s.push(t('A planted credential came back on '), num(ht), t(` ${plural(ht, 'event', 'events')}`));
+    if (isCount(ac) && ac > 0) s.push(t(s.length ? ', and a planted instruction was followed on ' : 'A planted instruction was followed on '), num(ac), t(` ${plural(ac, 'event', 'events')}`));
     s.push(t('.'));
     out.push(s);
   }
@@ -339,10 +350,12 @@ export function digestLimits(d) {
   const out = [];
   if (str(l.interpretation)) out.push({ key: 'interpretation', label: 'Interpretation', text: l.interpretation, verbatim: true });
   if (str(l.source_comparison)) out.push({ key: 'source_comparison', label: 'Source comparison', text: l.source_comparison, verbatim: true });
-  const hist = { complete: 'Complete: the index holds every event since the console started recording.', truncated: 'Truncated: the index evicted older evidence (it remains on disk), so the comparison window may be incomplete.', unavailable: 'Unavailable: the index starts at process start, so the window before may be partly unknown.' }[l.history];
-  if (hist) out.push({ key: 'history', label: 'Index history', text: hist });
+  const hist = { complete: 'Complete: every stored event can be read here.', truncated: 'Newest events only. Older ones stay on disk, so the window before may be incomplete.', unavailable: 'Since process start only, so the window before may be partly unknown.' }[l.history];
+  if (hist) out.push({ key: 'history', label: 'History', text: hist });
+  const covers = coverageNote(readCoverage(d?.window_coverage));
+  if (covers) out.push({ key: 'coverage', label: 'What is covered', text: covers });
   out.push({ key: 'scan', label: 'Scan', text: l.scan_truncated ? `The ${count(d?.bounds?.scan_limit)}-event scan limit was reached: only the newest ${count(d?.bounds?.scanned_events)} indexed events were read.` : `Read ${count(d?.bounds?.scanned_events)} indexed events; the scan limit was not reached.` });
-  if (l.investigations_available === false) out.push({ key: 'investigations', label: 'Investigations', text: 'The investigation store did not answer, so open investigations are not counted.' });
+  if (l.investigations_available === false) out.push({ key: 'investigations', label: 'Cases', text: 'The case store did not answer, so open cases are not counted.' });
   if (isCount(l.recommendation_cap)) {
     const bits = [`At most ${count(l.recommendation_cap)} dry-run recommendations are proposed per digest.`];
     if (isCount(l.recommendation_excluded) && l.recommendation_excluded > 0) bits.push(`${count(l.recommendation_excluded)} forwarded or over-cap ${plural(l.recommendation_excluded, 'event was', 'events were')} left out.`);
@@ -379,12 +392,12 @@ export function digestMarkdown(d, { asOfText = '', organization = '' } = {}) {
   for (const f of digestFigures(d)) lines.push(`| ${f.label} | ${count(f.current)} | ${count(f.previous)} | ${f.change} |`);
   const cover = digestCoverage(d);
   if (!cover.comparable) lines.push('', cover.why);
-  lines.push('', '## Sources and sessions', '');
+  lines.push('', '## Visitors and visits', '');
   if (cover.comparable) {
-    lines.push(`- New sources (absent from the window before): ${count(d?.new_sources)}`);
-    lines.push(`- Returning sources: ${count(d?.returning_sources)}`);
-  } else lines.push(`- Sources: ${count(d?.totals?.sources)}`);
-  lines.push(`- Sessions that read as automated: ${count(d?.sessions_consistent_with_automation)}`);
+    lines.push(`- New visitors (absent from the window before): ${count(d?.new_sources)}`);
+    lines.push(`- Returning visitors: ${count(d?.returning_sources)}`);
+  } else lines.push(`- Visitors: ${count(d?.totals?.sources)}`);
+  lines.push(`- Visits that read as automated: ${count(d?.sessions_consistent_with_automation)}`);
   lines.push('', '## Most cited rules', '');
   const rules = arr(d?.top_rules).filter((r) => typeof r?.rule_id === 'string');
   if (rules.length) {
@@ -397,10 +410,10 @@ export function digestMarkdown(d, { asOfText = '', organization = '' } = {}) {
     for (const g of groups) lines.push(`- ${g.label}: ${g.items.map((x) => `${mdFence(x.id)} ${mdFence(x.name)}`).join(', ')}`);
     lines.push('', 'Editorial "relates to" references: a related rule fired, not proof the technique was used.');
   } else lines.push('No related technique was cited that the window before did not cite.');
-  lines.push('', '## Planted markers and open work', '');
-  lines.push(`- Decoy credential (HT-001) hits: ${count(d?.honeytoken_hits)}`);
-  lines.push(`- Agent canary (AGT-001) hits: ${count(d?.agent_canary_hits)}`);
-  lines.push(`- Open investigations: ${d?.open_investigations === null ? 'not available' : count(d?.open_investigations)}`);
+  lines.push('', '## Planted things that came back, and open work', '');
+  lines.push(`- Events that sent a planted credential back (HT-001): ${count(d?.honeytoken_hits)}`);
+  lines.push(`- Events that followed a planted instruction (AGT-001): ${count(d?.agent_canary_hits)}`);
+  lines.push(`- Open cases: ${d?.open_investigations === null ? 'not available' : count(d?.open_investigations)}`);
   lines.push(`- Dry-run recommendations (proposed, not executed): ${count(d?.dry_run_recommendations)}`);
   lines.push('', '## Limits', '');
   for (const l of digestLimits(d)) lines.push(`- ${l.label}: ${l.verbatim ? mdFence(l.text) : l.text}`);

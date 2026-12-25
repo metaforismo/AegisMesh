@@ -11,8 +11,9 @@ import { href, isEventId } from '../lib/route.js';
 import { classificationMeta, isSeverity } from '../lib/taxonomy.js';
 import { dayKey, dayLabel, formatClock, formatDateTime, zoneLabel } from '../lib/format.js';
 import { describeOrigin, eventKey, originQuery, originVisible } from '../lib/origin.js';
-import { evidence, eventSummary, glyph, sevChip } from './components.js';
+import { evidence, sourceName, eventSummary, glyph, sevChip } from './components.js';
 import { icon } from './icons.js';
+import { tellingClause } from '../lib/visit.js';
 import { ruleChips, syntheticChip } from '../screens/shared.js';
 
 export const eventPage = (ev) => (originQuery(ev).node ? href('events', ev.id, originQuery(ev)) : href('events', ev.id));
@@ -36,7 +37,11 @@ export function eventLog(events, { hrefOf = eventPage, label = 'Events, newest f
     const key = eventKey(ev);
     const cls = classificationMeta(ev.classification);
     const o = withOrigin ? describeOrigin(ev.node) : null;
-    const text = eventSummary(ev, { max: 180 });
+    const summary = eventSummary(ev, { max: 180 });
+    // A severe event says why in words: its request line often looks like
+    // any other. The rule chips beside it carry the ids.
+    const why = ev.severity === 'critical' || ev.severity === 'high' ? tellingClause(ev.rule_ids) : '';
+    const text = why ? [h('strong', { class: 'lrow__why' }, why), ' ', summary] : summary;
     const linked = isEventId(ev.id);
     if (ev.synthetic === true) seeded++;
     const li = h('li', { class: ['lrow', isNew ? 'is-new' : ''], 'data-id': linked ? key : null },
@@ -48,7 +53,7 @@ export function eventLog(events, { hrefOf = eventPage, label = 'Events, newest f
       h('span', { class: 'lrow__sensor' }, h('code', null, ev.sensor?.id || '—'),
         o && !o.local ? h('span', { class: 'lrow__node', title: `Forwarded by ${o.name}` }, icon('fleet', { size: 'xs' }), h('span', { class: 'lrow__node-name' }, `on ${o.name}`)) : null,
         funnel(filterHref?.('sensor', ev.sensor?.id), 'decoy')),
-      source ? h('span', { class: 'lrow__src' }, ev.source ? evidence(ev.source, { max: 40 }) : h('span', { class: 'muted' }, 'no source'), ev.source ? funnel(filterHref?.('source', ev.source), 'source') : null) : null,
+      source ? h('span', { class: 'lrow__src' }, ev.source ? sourceName(ev.source, { max: 40, brief: true }) : h('span', { class: 'muted' }, 'no source'), ev.source ? funnel(filterHref?.('source', ev.source), 'source') : null) : null,
       h('span', { class: 'lrow__rules' }, (ev.rule_ids || []).length ? ruleChips(ev.rule_ids, undefined, { max: 2 }) : null),
       // Most events carry no finding: the column stays empty for them, so the
       // ones that do stand out.

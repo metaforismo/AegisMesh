@@ -29,7 +29,7 @@ export function visitStrip(visits, { start, end, first, last } = {}) {
         rail.style.strokeWidth = String(v.weight);
         const dash = trackDash(v.texture, v.weight);
         if (dash) rail.style.strokeDasharray = dash;
-        return [v.x2 - v.x1 > 0.004 ? rail : null, svg('svg', { class: 'vstrip__mark', x: pc(v.x2), y: H / 2 }, svg('path', { class: ['tmark', `tmark--${v.mark}`], d: markPath(v.mark, 0, 0, 3.2) }))];
+        return [v.x2 - v.x1 > 0.004 ? rail : null, svg('svg', { class: 'vstrip__mark', x: pc(v.x2), y: H / 2 }, svg('path', { class: ['tmark', `tmark--${v.mark || 'interaction'}`], d: markPath(v.mark || 'interaction', 0, 0, 3.2) }))];
       })));
 }
 

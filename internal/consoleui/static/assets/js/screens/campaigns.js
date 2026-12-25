@@ -41,7 +41,7 @@ export default {
       res = await ctx.api.campaigns({ signal: ctx.signal });
     } catch (err) {
       if (!isMissingEndpoint(err)) throw err;
-      mount(root, pageHead({ title: 'Campaigns' }), olderServer('campaigns', 'Sessions and their stories work as before.', h('a', { class: ['btn', 'btn--primary'], href: href('sessions') }, 'Read the sessions')));
+      mount(root, pageHead({ title: 'Campaigns' }), olderServer('campaigns', 'Visits work as before.', h('a', { class: ['btn', 'btn--primary'], href: href('sessions') }, 'Read the visits')));
       return undefined;
     }
     const items = Array.isArray(res?.items) ? res.items : [];
@@ -82,13 +82,13 @@ export default {
         lead: items.length ? ['Similar steps from different sources, not proof of one operator.', quals ? h('span', { class: 'page-head__qual' }, ` ${quals}`) : null] : null,
         about: [
           ['What a campaign is', 'Visits from at least two sources that took the same steps in the same order. Public tools and copied playbooks produce identical steps, and NAT or relays can make one actor look like many sources. Use a campaign to decide what to watch or harden, not to name who is behind it.'],
-          ['How to read a route', 'Each lane is a surface and each dot a shared step, left to right. A ring is a step only some of the visits took.'],
-          ['What was compared', `${Number.isFinite(Number(res?.scanned_sessions)) ? `${plural(Number(res.scanned_sessions), 'visit')} from the newest indexed events` : 'Visits from the newest indexed events'}${res?.generated_at ? `, ${formatRelative(res.generated_at)}` : ''}.${res?.truncated ? ' The limit on compared visits or listed campaigns was reached.' : ''} ${boundsNote(res?.bounds)}`],
+          ['How to read a route', 'Each lane is a protocol and each dot a shared step, left to right. A ring is a step only some of the visits took.'],
+          ['What was compared', `${Number.isFinite(Number(res?.scanned_sessions)) ? `${plural(Number(res.scanned_sessions), 'visit')} from the newest events` : 'Visits from the newest events'}${res?.generated_at ? `, ${formatRelative(res.generated_at)}` : ''}.${res?.truncated ? ' The limit on compared visits or listed campaigns was reached.' : ''} ${boundsNote(res?.bounds)}`],
         ],
       }),
       items.length
         ? [items.length > 2 ? h('div', { class: 'filterline' }, sorter) : null, h('div', { class: 'area area--rows' }, list)]
-        : h('div', { class: 'area' }, empty('No two sources took the same steps', 'Most contact with decoys is one-off scanning, so this is normal.', h('a', { class: ['btn', 'btn--primary'], href: href('sessions', { window: '7d' }) }, 'Show 7 days of sessions'), { art: true })));
+        : h('div', { class: 'area' }, empty('No two sources took the same steps', 'Most contact with decoys is one-off scanning, so this is normal.', h('a', { class: ['btn', 'btn--primary'], href: href('sessions', { window: '7d' }) }, 'Show 7 days of visits'), { art: true })));
     return { cleanup: () => seen?.disconnect() };
   },
 };

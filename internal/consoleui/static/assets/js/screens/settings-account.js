@@ -220,6 +220,17 @@ async function sessions(v) {
     const others = items.filter((s) => !s.current && isSessionHandle(s.handle));
     const revokeOthers = others.length ? h('button', { class: ['btn', 'btn--danger'], type: 'button' }, 'Sign out all other sessions') : null;
     revokeOthers?.addEventListener('click', async () => {
+      // Who is signed in now, not when the page was drawn: "every other
+      // session" has to include one that began since.
+      let others;
+      try {
+        const now = await ctx.api.mySessions({ signal: ctx.signal });
+        others = (Array.isArray(now?.items) ? now.items : []).filter((s) => !s.current && isSessionHandle(s.handle));
+      } catch (err) {
+        if (err?.name !== 'AbortError') toast('error', 'The list of sessions could not be read as it is now, so none was signed out. Try again.');
+        return;
+      }
+      if (!others.length) { toast('ok', 'There is no other session now.'); await load(); return; }
       const ok = await confirmAction({
         title: 'Sign out every other session?',
         consequence: `${others.length} other ${others.length === 1 ? 'session is' : 'sessions are'} signed out at their next request. This browser stays signed in.`,

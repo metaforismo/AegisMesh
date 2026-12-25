@@ -20,8 +20,8 @@ export const ACTION_GROUPS = [
   ['Sign-in and sessions', { 'session.login': 'Signed in', 'session.login_failed': 'Sign-in failed', 'session.logout': 'Signed out', 'session.oidc_login': 'Signed in with single sign-on', 'session.oidc_denied': 'Single sign-on refused', 'session.tenant_switch': 'Switched tenant', 'session.revoke': 'Revoked a session' }],
   ['Access', { 'account.create': 'Created an account', 'account.update': 'Changed an account', 'key.create': 'Created an API key', 'key.revoke': 'Revoked an API key', 'role.create': 'Created a role', 'role.update': 'Changed a role', 'role.delete': 'Deleted a role', 'authz.denied': 'Refused: not permitted' }],
   ['Settings and posture', { 'settings.update': 'Changed a setting', 'settings.revert': 'Reverted a setting', 'posture.accept': 'Accepted a posture risk', 'posture.unaccept': 'Revoked a risk acceptance', 'preferences.update': 'Changed own preferences' }],
-  ['Investigations', { 'investigation.create': 'Opened an investigation', 'investigation.update': 'Changed an investigation', 'investigation.note': 'Added a note', 'investigation.attach': 'Attached evidence', 'investigation.detach': 'Detached evidence' }],
-  ['Evidence out', { 'event.read': 'Read an event', 'export.indicators': 'Exported indicators', 'export.events': 'Exported events', 'session.report': 'Downloaded a session report', 'investigation.report': 'Downloaded an investigation report' }],
+  ['Cases', { 'investigation.create': 'Opened a case', 'investigation.update': 'Changed a case', 'investigation.note': 'Added a note', 'investigation.attach': 'Attached evidence', 'investigation.detach': 'Detached evidence', 'investigation.archive': 'Archived a case', 'investigation.restore': 'Restored a case', 'investigation.delete': 'Deleted a case' }],
+  ['Evidence out', { 'event.read': 'Read an event', 'export.indicators': 'Downloaded addresses', 'export.events': 'Downloaded event files', 'session.report': 'Downloaded a visit report', 'investigation.report': 'Downloaded a case report' }],
   ['Audit', { 'audit.read': 'Read the audit trail', 'audit.verify': 'Verified the chain', 'audit.export': 'Exported the audit trail' }],
   ['Fleet', { 'fleet.token.create': 'Created an enrollment token', 'fleet.token.delete': 'Deleted an enrollment token', 'fleet.node.enroll': 'Enrolled a node', 'fleet.node.revoke': 'Revoked a node', 'fleet.node.rejected': 'Refused a node' }],
 ];
@@ -213,7 +213,7 @@ export default {
         lead: tenants.show ? `The trail of tenant ${tenants.active}.` : null,
         actions: rows.length ? [verifyBtn, ctx.can('audit.export') ? h('a', { class: 'btn', href: '#/settings/audit-export' }, icon('download', { size: 'sm' }), 'Export') : null] : null,
         about: [
-          ['What is recorded', 'Sign-ins, tenant switches, changes to accounts, roles, settings and investigations, evidence taken out, and fleet administration. Reading this page is recorded too.'],
+          ['What is recorded', 'Sign-ins, tenant switches, changes to accounts, roles, settings and cases, evidence taken out, and fleet administration. Reading this page is recorded too.'],
           ['The chain', 'Records are only ever appended, and each carries the hash of the one before it. Verifying recomputes the whole file. It shows the file is consistent with itself, not who wrote it: someone who can write to it can rewrite the whole chain.'],
           tenants.show ? ['Tenants', 'Each keeps its own chain.'] : null,
         ].filter(Boolean),
