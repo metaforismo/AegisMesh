@@ -93,7 +93,10 @@ test('keys: created once with a token, listed without it, sign in, revoke; viewe
   assert.equal((await login(on.base, made.json.token)).status, 200, 'a key signs in');
   assert.equal((await call(on.base, a, 'POST', '/me/keys', { label: 'x', expires_in_days: 400 })).status, 400);
   assert.equal((await call(on.base, a, 'POST', '/me/keys', { label: '' })).status, 400);
-  assert.equal((await call(on.base, a, 'DELETE', `/me/keys/${made.json.key.id}`)).status, 204);
+  const { active_keys: working } = (await call(on.base, a, 'GET', '/me/keys')).json;
+  const gone = await call(on.base, a, 'DELETE', `/me/keys/${made.json.key.id}`);
+  assert.equal(gone.status, 200);
+  assert.deepEqual([gone.json.key_id, gone.json.active_keys_left], [made.json.key.id, working - 1], 'the answer says how many still work');
   assert.equal((await call(on.base, a, 'GET', '/me/keys')).json.items.find((k) => k.id === made.json.key.id).status, 'revoked');
   assert.equal((await login(on.base, made.json.token)).status, 401, 'a revoked key no longer signs in');
   const v = await login(on.base, 'dev-viewer');

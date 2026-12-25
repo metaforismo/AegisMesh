@@ -45,7 +45,7 @@ export function clientFamily(ua) {
 // The longest a key made for the own account may last (contract r12).
 const OWN_KEY_RULE = 'A key you make for yourself cannot last longer than the key you signed in with. For a later date, ask another administrator, or use an operator token from the configuration file.';
 
-export function createAccounts({ tenants, localTenant, configured, tokenLogin = true, startedAt = Date.now(), round6 = true, settingsEditing = true }) {
+export function createAccounts({ tenants, localTenant, configured, tokenLogin = true, startedAt = Date.now(), round6 = true, round13 = true, settingsEditing = true }) {
   const R = createRoles({ startedAt, round6 });
   const overlay = createSettingsOverlay({ editing: settingsEditing, round6, startedAt });
   const limits = () => (round6 ? { ...LIMITS, ...overlay.keyLimits() } : LIMITS);
@@ -124,6 +124,8 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
   const withAccount = (x, current) => ({ ...x.view, current: x.view.handle === current, account_id: x.account_id, account_name: accounts.get(x.account_id)?.name || 'unknown' });
   const activeSessionsOf = (sessionsMap, id) => liveSessions(sessionsMap).filter((x) => x.account_id === id).length;
 
+  const activeKeys = (id) => keysOf(id).filter((k) => keyStatus(k) === 'active').length;
+
   // Like the server: a configured operator reads "disabled" while token
   // sign-in is off; only managed accounts are editable.
   const publicAccount = (a, sessionsMap) => ({
@@ -131,7 +133,7 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
     status: a.source === 'config' && !tokenLogin ? 'disabled' : a.status,
     created_at: a.created_at, created_by: a.created_by, updated_at: a.updated_at ?? null, last_seen_at: a.last_seen_at,
     editable: a.source === 'managed',
-    active_keys: keysOf(a.id).filter((k) => keyStatus(k) === 'active').length,
+    active_keys: activeKeys(a.id),
     active_sessions: activeSessionsOf(sessionsMap, a.id),
   });
 
@@ -156,6 +158,17 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
     k.last_used_at = iso(Date.now());
     a.last_seen_at = k.last_used_at;
     return { name: a.name, role: a.role, tenants: a.tenants.filter((t) => tenants.includes(t)), account_id: a.id, key_expires_at: k.expires_at };
+  }
+
+  // Why a token was refused, for the audit log: a word from a fixed list and
+  // the id of a key that exists, never the token.
+  function whyRefused(token) {
+    if (!KEY_TOKEN.test(String(token))) return { target: '', detail: 'reason=unknown_token' };
+    const d = digest(token);
+    const k = [...keys.values()].find((x) => x.digest === d);
+    if (!k) return { target: '', detail: 'reason=unknown_token' };
+    const status = keyStatus(k);
+    return { target: k.id, detail: `reason=${status === 'active' ? 'account_disabled' : `key_${status}`} account=${k.account_id}` };
   }
 
   // OIDC sign-in upserts an `oidc` account.
@@ -327,7 +340,7 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
         fail(res, 'forbidden', 'this account cannot manage its own API keys');
         return true;
       }
-      if (m === 'GET') { send(res, 200, { items: keysOf(me.id).map(publicKey), ...(s.key_expires_at === undefined ? {} : { latest_expiry: s.key_expires_at || null, rule: s.key_expires_at ? OWN_KEY_RULE : '' }) }); return true; }
+      if (m === 'GET') { send(res, 200, { items: keysOf(me.id).map(publicKey), ...(round13 ? { active_keys: activeKeys(me.id) } : {}), ...(s.key_expires_at === undefined ? {} : { latest_expiry: s.key_expires_at || null, rule: s.key_expires_at ? OWN_KEY_RULE : '' }) }); return true; }
       if (m === 'POST') { createKey(c, me, me.name); return true; }
     }
     const meKey = p.match(/^\/me\/keys\/(key_[0-9a-f]{12})$/);
@@ -503,7 +516,7 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
     if (!k || k.account_id !== owner.id) return c.fail(c.res, 'not_found', 'key not found');
     if (!k.revoked_at) k.revoked_at = iso(Date.now());
     c.audit(c.who.name, c.who.role, 'key.revoke', keyId, 'ok', c.remote);
-    return c.send(c.res, 204, null);
+    return round13 ? c.send(c.res, 200, { account_id: owner.id, active_keys_left: activeKeys(owner.id), key_id: keyId }) : c.send(c.res, 204, null);
   }
 
   function dropSession(c, hit) {
@@ -672,5 +685,5 @@ export function createAccounts({ tenants, localTenant, configured, tokenLogin = 
     return BUILTIN[s.role] ? [...BUILTIN[s.role]] : [];
   };
 
-  return { handle, principalForKey, touchOidc, configuredId: (name) => `cfg:${name}`, handleOf, accounts, keys, roles: R, overlay, permissionsOf, permissions: { version: 2, items: PERMISSIONS.map((x) => ({ ...x })) } };
+  return { handle, principalForKey, whyRefused, touchOidc, configuredId: (name) => `cfg:${name}`, handleOf, accounts, keys, roles: R, overlay, permissionsOf, permissions: { version: 2, items: PERMISSIONS.map((x) => ({ ...x })) } };
 }

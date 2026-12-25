@@ -16,7 +16,7 @@ async function login(token) {
 const get = (cookie, path) => fetch(`${BASE}/api/v1${path}`, { headers: { cookie } });
 
 // Round 4 adds campaign_id and actor (contract r4); see mockinsight.test.mjs.
-const SESSION_KEYS = ['campaign_id', 'actor', 'id', 'source', 'first_seen', 'last_seen', 'duration_ms', 'event_count', 'sensors', 'sensor_kinds', 'sensors_truncated', 'classification_counts', 'rule_ids', 'locality', 'max_severity', 'frameworks', 'cadence', 'automation', 'visitor'].sort();
+const SESSION_KEYS = ['campaign_id', 'actor', 'id', 'source', 'first_seen', 'last_seen', 'duration_ms', 'event_count', 'sensors', 'sensor_kinds', 'sensors_truncated', 'classification_counts', 'rule_ids', 'locality', 'max_severity', 'frameworks', 'cadence', 'automation', 'visitor', 'client_changes', 'contained_campaigns'].sort();
 
 test('sessions: documented shape, bounds and the scripted stories', async () => {
   const c = await login('dev-viewer');
@@ -110,7 +110,7 @@ test('downloads: analyst only, fixed filenames, bounds headers, proposed blockli
 
   const csv = await get(analyst, `/export/indicators?session=${id}&format=csv`);
   assert.equal(csv.status, 200);
-  assert.match(csv.headers.get('content-disposition'), /attachment; filename="aegismesh-indicators\.csv"/);
+  assert.match(csv.headers.get('content-disposition'), /attachment; filename="aegismesh-addresses-one-visit\.csv"/);
   assert.equal(csv.headers.get('x-aegismesh-scan-limit'), '8192');
   assert.equal(csv.headers.get('x-aegismesh-skipped-non-ip-sources'), '0');
   const text = await csv.text();

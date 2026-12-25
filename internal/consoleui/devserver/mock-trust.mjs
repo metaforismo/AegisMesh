@@ -189,11 +189,11 @@ export function auditLabel(action, outcome) {
 }
 const minute = (t) => (Number.isFinite(ms(t)) ? new Date(ms(t)).toISOString().replace(/:\d\d\.\d+Z$/, 'Z') : '');
 // Origin, dates, status, priority and severity: never the title or an address.
-export function deletedDetail(inv, events) {
+export function deletedDetail(inv, events, apart = false) {
   const at = events.map((e) => ms(e.time));
   const top = events.reduce((m, e) => worse(m, e.severity || ''), '');
   const kept = Object.keys(inv.kept).length;
-  return [`events=${inv.event_ids.length}`, `kept_events=${kept}`, `kept_bytes=${kept * 640}`, `notes=${inv.notes.length}`, inv.origin ? `origin=${inv.origin.kind}:${inv.origin.id}` : '', `created=${minute(inv.created_at)}`, `status=${inv.status}`, `priority=${inv.priority}`,
+  return [`events=${inv.event_ids.length}`, apart ? `signals=${events.filter((e) => e.classification === 'correlation_signal').length}` : '', `kept_events=${kept}`, `kept_bytes=${kept * 640}`, `notes=${inv.notes.length}`, inv.origin ? `origin=${inv.origin.kind}:${inv.origin.id}` : '', `created=${minute(inv.created_at)}`, `status=${inv.status}`, `priority=${inv.priority}`,
     top ? `severity=${top}` : '', at.length ? `first_event=${minute(Math.min(...at))}` : '', at.length ? `last_event=${minute(Math.max(...at))}` : ''].filter(Boolean).join(' ');
 }
 
