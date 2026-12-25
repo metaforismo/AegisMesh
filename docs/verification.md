@@ -16,6 +16,17 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-12-25 — console race tests split over CI jobs
+
+| Check | Result |
+|---|---|
+| Hosted CI for #126 and #127, `go test -race ./...` | **FAIL**: `internal/console` reached Go's limit of 10 minutes per package; no test had failed |
+| The package without the race detector | **PASS**, 149 tests, 72 s in total |
+| `scripts/test-shard.sh ./internal/console N 3`, names of the three parts together | equal to the package's 149 tests, each once |
+
+CI runs the three parts as separate jobs. `make test` runs the package whole, with a
+limit of 30 minutes. No test is skipped and none lost the race detector.
+
 ## 2026-12-25 — answers a second operator can act on (local branch `feat/operator-second-pass`)
 
 ADR-0032. macOS (Apple M3, 8 cores, Go 1.27.5) on a host shared with other agents;

@@ -24,7 +24,7 @@ build: ## build ./bin/aegismesh
 
 .PHONY: test
 test: ## run all tests with race detector, then the long comparisons it skips
-	go test -race ./...
+	go test -race -timeout 30m ./...
 	go test ./internal/console/visitormemory
 
 .PHONY: lint
