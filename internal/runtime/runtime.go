@@ -18,6 +18,7 @@ import (
 	"github.com/metaforismo/aegismesh/internal/admin"
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/console"
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/ext"
@@ -42,6 +43,7 @@ const (
 	busPriorityCapacity = 1024
 	retentionEvery      = 10 * time.Minute
 	flushEvery          = 5 * time.Second
+	memoryEvery         = 15 * time.Second
 	shutdownGrace       = 8 * time.Second
 	// fleetDrainGrace bounds the final evidence forward at shutdown.
 	fleetDrainGrace = 3 * time.Second
@@ -60,6 +62,7 @@ type System struct {
 	consoleSrv    *console.Server
 	index         *evidenceindex.Index
 	tenantIndexes map[string]*evidenceindex.Index
+	memories      map[string]*visitormemory.Memory // by tenant; written by buildConsole only
 	builtAt       time.Time
 	cfg           *config.Config
 	store         *storage.Store
@@ -151,7 +154,7 @@ func Build(cfg *config.Config, log *slog.Logger) (*System, error) {
 			sys.closeAll()
 			return nil, fmt.Errorf("%w: %v", errRuntime, err)
 		}
-		primary = &indexedSink{primary: store, index: sys.index}
+		primary = &indexedSink{primary: store, index: sys.index, memory: sys.memories[sys.localTenant()]}
 	}
 	if cfg.Fleet.Agent.Enabled {
 		primary = &fleetSink{

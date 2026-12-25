@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/fleet/agent"
 	"github.com/metaforismo/aegismesh/internal/fleet/hub"
@@ -43,7 +44,9 @@ func (s *System) buildFleet() error {
 			Tenants:  cfg.Console.Tenants,
 			TenantAppend: func(name, id string, envelope event.Envelope) {
 				if index := s.tenantIndexes[name]; index != nil {
-					index.AddForwarded(envelope, id)
+					if summary, added := index.Insert(envelope, id); added {
+						s.memories[name].Record(summary, visitormemory.Position{})
+					}
 				}
 			},
 			TenantAudit: func(name, action, target, outcome string) error {

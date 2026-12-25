@@ -1717,3 +1717,111 @@ carry no content. The threat model records what that role can infer.
 ECS mapping version is `aegismesh.ecs/v2`, and blocklists can be shorter; the
 changelog lists each. All API changes are additive. The seeded comparison shows
 consistency with what was generated, not accuracy on real traffic.
+
+## ADR-0031 — a memory of visitors that outlives the sample
+
+**Status:** implemented on branch `feat/visitor-memory`.
+
+**Context.** Visits, readings and campaigns are computed from the newest 8,192
+events. On the large demo seed that is about one of seven days: 712 of 1,075
+addresses and 12 of 40 campaigns are missing, and 309 of the 363 addresses shown
+have a first sighting that is too late (docs/performance/2026-12-25). An operator
+asks two things about any address: have we seen it before, and is it new? The slow
+visitor is the one the sample loses.
+
+**Alternatives.** (A) *A larger sample or index*: moves the edge, costs memory
+with every event, and still ends. (B) *Scan stored segments per question*: seconds
+per request, nothing once retention deleted them, nothing with encryption. (C) *A
+summary updated when a visit closes, joined with the sample when read* (the
+proposal in the performance notes). Rejected: a visit can be in both, session ids
+change when the sample cuts a visit, and a late event reopens a closed one, so
+every reader would have to subtract. (D) *A summary that counts every stored event
+once, the sample's included.* **Chosen: D.** Nothing is ever added up from two
+places: a figure is the sample's or the memory's, and the response says which.
+
+**Decision — counting.** Per address: first and last sighting, events, signals,
+decoy tool calls, highest severity, sensor ids, kinds, catalog rules, the newest 16
+visits one by one, and older ones added up per step digest. An event joins every
+visit it is within 30 minutes of. That rule depends on the set of times and not on
+their order, so late events extend, join or open visits exactly as a full
+computation would. When one falls among visits that are only sums, the number of
+visits is marked approximate.
+
+**Decision — once, across restarts.** The memory is saved together with the stored
+position it was counted up to: how many records of each segment. At start-up the
+segments are read anyway, to fill the index; records the memory already has are
+passed over and the rest are counted. Segments are append-only and never reopened,
+so the position is exact after an orderly stop, after a crash and in the middle of
+a visit. The store's buffer is written out before a position is saved, so a crash
+cannot lose an event the memory counted. Without a saved memory the same path
+rebuilds it from everything stored.
+
+**Decision — what "new" may mean.** `complete_since` is one time with one meaning:
+every address with a stored event after it is remembered. It is the latest of: when
+counting began (after a rebuild, the first stored event), the end of a period whose
+events may not have been counted, the last sighting of the most recently seen
+address dropped for a limit, and the age limit. `first_time` is said only about a
+moment after it, `before` only when an earlier visit is known, and everything else
+is `unknown`.
+
+**Decision — readings are stored, not recomputed.** Recomputing needs the events,
+and those are what is gone. A visit is read by the existing code when it has ended
+and all its events are still indexed; the reading is kept with
+`evidenceview.AnalysisVersion`, and so is the step digest. After a change of rules
+an old reading keeps its version, and is made again only while the events are at
+hand. A test pins the results of a fixed history to the version, so the rules cannot
+change without it. A visit whose events were not all available has no reading.
+
+**Decision — campaigns are computed from the visits.** There is no second table to
+keep consistent. The digest is the campaign id of ADR-0024, tenant included.
+`shared_since` is when the second address appeared, which decides whether a
+campaign is older than the sample.
+
+**Decision — bounds.** Per tenant 10,000 addresses, 16 visits each and 16 MiB; a
+write at most once a minute and 32 KiB/s on average. Addresses that matched a rule
+have up to 8,000 places and those that matched none have the rest, so a flood of
+one-event visitors can only displace its own kind. Among the matched, the least
+severe go first, then the least recently seen. One IPv6 /64, which a single host can
+own, gets 512 places; what it overflows limits only what is said about that network.
+
+**Decision — privacy.** An address would outlive its evidence, so the memory has its
+own age limit, `console.visitor_memory_days`. By default it follows
+`storage.retention.max_age_days`: an upgrade keeps no address longer than the
+operator already declared, and a longer memory is a choice. While an address keeps
+coming back its first sighting and totals are kept; single visits past the limit are
+not. `-1` turns the memory off and deletes its files. With `storage.encryption`
+nothing is written and an existing file is deleted; the memory then lasts as long as
+the process. No observed text is stored: an address must parse as one, sensor ids
+must match their grammar, rules come from the catalog, and steps exist only as the
+digest.
+
+**Decision — files.** `<tenant state>/visitors/` holds 32 parts and a manifest with
+the positions and a SHA-256 of each part. A save writes the changed parts under new
+names, then replaces the manifest, then removes the old parts, so any interruption
+leaves one complete state. A damaged or newer file never stops the start: it is left
+alone, the memory is rebuilt in the process from stored evidence, nothing is saved,
+and the API, the system page and POS-017 say so. Nothing is written or deleted before
+the runtime really starts, so a dry run beside a running node is harmless.
+
+**Decision — POS-017.** A full sample is normal on a busy node, and a check that is
+always in attention is not read. It is now `ok` when older visits are remembered,
+`info` when they are not by configuration or because the memory is full, and
+`attention` only when the memory cannot be kept or deleted.
+
+**Who may read it.** The permissions of what it summarises: anything naming an
+address or a campaign needs `evidence.read`, counts go with the figures beside them.
+Each tenant has its own memory, held by its view.
+
+**Consequences.** 1 µs or less per event; on the large seed a rebuild adds about a
+quarter of a second to a start that took 1.1 s, and a restart 0.06 s. The state
+directory now holds addresses for up to the age limit: treat its backups like
+evidence. Events dropped before storage are unknown to the memory as to everything
+else.
+
+**Not done.** Reading forwarded evidence back at start-up. A hub counts forwarded
+events as they arrive; if any were stored after the last save (a crash, or an older
+version running meanwhile) or before there was a memory, `complete_since` moves to
+the start of the process. An orderly restart does not move it. Deleting one
+address (the evidence would still hold it). Steps of a campaign that left the
+sample. A memory under encryption (needs an identity in the runtime, against
+ADR-0016).

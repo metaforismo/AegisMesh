@@ -8,6 +8,15 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Added
 
+- **Visitor memory** (ADR-0031): the console remembers a bounded summary of every
+  address, so it can say whether one was here before when its events have left the
+  analysis sample, the index or the stored evidence. `/sources?scope=remembered`
+  lists all of them and `/sources/{source}` opens one without indexed events;
+  sources, sessions, visit groups, the overview, the digest and the inbox say
+  `first_time`, `before` or `unknown`, and `seen=` filters sources and sessions;
+  `/campaigns` lists campaigns only the memory shows. Every response states since when the memory is
+  complete. New setting `console.visitor_memory_days` (default: as
+  `storage.retention.max_age_days`; `-1` turns it off and deletes it).
 - Console: filter visits by severity, reading or what they did, sort sources by
   severity, events, last seen or decoy tool calls, and reach all of them. Every
   group under "Worth a look" opens its full list.
@@ -336,6 +345,23 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Compatibility
 
+- **The console state directory now holds visitor addresses** (ADR-0031) for up to
+  `storage.retention.max_age_days` after their last event, also when their evidence was
+  deleted earlier by count or size. Treat its backups like evidence, or set
+  `console.visitor_memory_days: -1`. The first start builds the memory from the stored
+  evidence; what retention already deleted stays unknown, and the API says since when
+  it is complete. A hub does not read forwarded evidence back, so there it is
+  complete from the first start with this version. With `storage.encryption` nothing is written, and turning
+  encryption on deletes an existing memory at the next start.
+- **Posture:** POS-017 has a new title and is no longer in attention because the
+  sample is full; an acceptance of it has no effect any more. It is in attention when
+  the visitor memory cannot be read, saved or deleted.
+- **Inbox:** `new_campaign` is not raised for a campaign older than the sample, and
+  is raised for one whose first address left the sample.
+- `GET /sources/{source}` and `/campaigns/{id}` answer 200 with `figures_from: "memory"`
+  where they answered 404 for what the memory still knows; source cursors from before the
+  upgrade are refused. An older binary ignores the `visitors` directories and refuses
+  a configuration with `visitor_memory_days`.
 - **Actor readings change for existing evidence** (ADR-0030). `likely_human`
   needs a second human-like signal; COR-005 and COR-007 count as automation;
   `regular_cadence` is present only when the whole visit is steady; a rejected

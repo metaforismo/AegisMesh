@@ -39,6 +39,7 @@ const (
 	docDetection   = "docs/ai-threat-detection.md#detection-rules"
 	docCorrelation = "docs/ai-threat-detection.md#correlation-rules"
 	docMCP         = "docs/mcp-environments.md"
+	docMemory      = "docs/architecture/console-api.md#visitor-memory-adr-0031"
 	docEncryption  = "docs/evidence-encryption.md"
 	docConsole     = "docs/architecture/console-api.md#transport-and-exposure"
 	docAccounts    = "docs/architecture/console-api.md#accounts-access-and-settings-adr-0025"
@@ -174,6 +175,22 @@ type Evidence struct {
 	Truncated    bool
 	SensorEvents map[string]int
 	TokenHits    map[string]int
+	// Memory describes the console's visitor memory; nil means not looked at.
+	Memory *Memory
+}
+
+// Memory is what the console's visitor memory says about itself.
+type Memory struct {
+	// Counting is false when it is turned off.
+	Counting bool
+	// Saved reports that it is kept across restarts.
+	Saved bool
+	// Problem is a fixed reason code of something an operator must look at, or "".
+	Problem string
+	// Full reports that a limit, and nothing older, decides how far it reaches.
+	Full          bool
+	Sources       int
+	CompleteSince string
 }
 
 // Evaluate runs every applicable check in ID order. facts==nil means the
@@ -630,19 +647,79 @@ func checkSilentSensors(f *Facts, e Evidence) Check {
 	return c
 }
 
+// checkSampleSaturation reports what the bounded sample leaves out and whether
+// the visitor memory makes up for it. A full sample is normal on a busy node and
+// needs nobody's attention by itself; a memory that cannot be kept does.
 func checkSampleSaturation(_ *Facts, e Evidence) Check {
-	c := Check{ID: "POS-017", Area: AreaEvidence, Title: "Analysis sample saturation", Doc: docPosture}
-	switch {
-	case !e.Available:
+	c := Check{ID: "POS-017", Area: AreaEvidence, Title: "Reach of visits, campaigns and first sightings", Doc: docMemory}
+	if !e.Available {
 		c.Status, c.Detail = StatusInfo, "Not evaluated: "+e.Reason
-	case e.Truncated:
+		return c
+	}
+	sample := fmt.Sprintf("%d retained event(s) fit within the %d-event analysis sample.", e.Scanned, e.Limit)
+	if e.Truncated {
+		sample = fmt.Sprintf("Visits, campaigns and readings are computed from the newest %d events.", e.Limit)
+	}
+	m := e.Memory
+	switch {
+	case m == nil && !e.Truncated:
+		c.Status, c.Detail = StatusOK, sample
+	case m == nil:
+		c.Status = StatusInfo
+		c.Detail = sample + " Whether older visits are remembered was not evaluated here; the running console reports it."
+		c.Recommendation = keepEvidence
+	case m.Problem != "":
 		c.Status = StatusAttention
-		c.Detail = fmt.Sprintf("Retained evidence exceeds the %d-event analysis sample; visits, campaigns, readings and this review describe only the newest events.", e.Limit)
-		c.Recommendation = "Keep the evidence: nothing is lost, and older events are still in the event list, the source pages and the stored files ('aegismesh inspect'). Read counts of visits and campaigns together with the period they cover."
+		c.Detail = sample + " The visitor memory, which remembers older visits, " + memoryProblem(m.Problem) + "."
+		c.Recommendation = memoryAdvice(m.Problem)
+	case !m.Counting && !e.Truncated:
+		c.Status, c.Detail = StatusOK, sample+" The visitor memory is turned off."
+	case !m.Counting:
+		c.Status = StatusInfo
+		c.Detail = sample + " The visitor memory is turned off, so older visits are missing from first sightings and visit counts."
+		c.Recommendation = keepEvidence + " To know whether an address was seen before, remove console.visitor_memory_days: -1 from the configuration."
+	case !m.Saved:
+		c.Status = StatusInfo
+		c.Detail = fmt.Sprintf("%s The visitor memory covers events since %s and ends with the process: with encrypted evidence no plaintext summary is written.", sample, m.CompleteSince)
+	case m.Full:
+		c.Status = StatusInfo
+		c.Detail = fmt.Sprintf("%s The visitor memory is full (%d addresses) and has dropped some; it is complete only since %s. Addresses that matched a rule are dropped last.", sample, m.Sources, m.CompleteSince)
 	default:
-		c.Status, c.Detail = StatusOK, fmt.Sprintf("%d retained event(s) fit within the %d-event analysis sample.", e.Scanned, e.Limit)
+		c.Status = StatusOK
+		c.Detail = fmt.Sprintf("%s Older visits are remembered as a summary per address: %d addresses, complete since %s.", sample, m.Sources, m.CompleteSince)
 	}
 	return c
+}
+
+const keepEvidence = "Keep the evidence: older events are still in the stored files ('aegismesh inspect') and, as far as the index reaches, in the event list. Read counts of visits and campaigns together with the period they cover."
+
+func memoryProblem(reason string) string {
+	switch reason {
+	case "file_newer":
+		return "was written by a newer version and is not used; it is counted from the stored evidence at every start and not saved"
+	case "file_damaged":
+		return "could not be read; it is counted from the stored evidence at every start and not saved"
+	case "disk_low":
+		return "is not being saved because free disk space is below storage.min_free_bytes"
+	case "files_not_deleted":
+		return "should not be on disk with the current settings, but its files could not be deleted"
+	}
+	return "could not be saved"
+}
+
+func memoryAdvice(reason string) string {
+	const files = "the visitors directory in the tenant's console state directory"
+	switch reason {
+	case "file_newer":
+		return "Run the newer version again, or move away " + files + " and restart: the memory is then rebuilt from the evidence still stored."
+	case "file_damaged":
+		return "Move away " + files + " and restart: the memory is then rebuilt from the evidence still stored. What it knew of deleted evidence is lost unless a backup is restored."
+	case "disk_low":
+		return "Free disk space. Nothing is lost while the process runs, and stored events are counted again after a restart."
+	case "files_not_deleted":
+		return "Check the service log and delete " + files + " by hand."
+	}
+	return "Check the service log and the permissions of " + files + "."
 }
 
 func checkBreakGlass(f *Facts, _ Evidence) Check {

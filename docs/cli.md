@@ -635,7 +635,8 @@ replaced.
 `posture` requires `--config`; evidence defaults to the config's
 `runtime.data_dir`. It evaluates POS-001..POS-022 over a secret-free snapshot
 of the validated config and the newest 8192 verified envelopes (larger
-directories are sampled, and POS-017 reports the saturation). Missing,
+directories are sampled, and POS-017 says so; the console's visitor memory is not
+read offline). Missing,
 undecryptable or unverifiable evidence turns POS-010/016/017 into "Not
 evaluated" and prints the read error on stderr. When
 `console.settings_editing` is `console`, risks accepted in the console are read

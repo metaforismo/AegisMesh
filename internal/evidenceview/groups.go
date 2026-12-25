@@ -30,12 +30,38 @@ type VisitGroup struct {
 	// Visitors counts distinct source keys and Visits their visits.
 	Visitors int `json:"visitors"`
 	Visits   int `json:"visits"`
-	// NewVisitors counts the visitors no earlier group in the list has.
-	NewVisitors int    `json:"new_visitors"`
-	LastSeen    string `json:"last_seen"`
+	// NewVisitors counts the visitors no earlier group in the list has. It says
+	// nothing about earlier visits; Seen does.
+	NewVisitors int `json:"new_visitors"`
+	// Seen splits Visitors by whether they came before the window, or is null
+	// where no visitor memory was asked.
+	Seen     *SeenCounts `json:"seen"`
+	LastSeen string      `json:"last_seen"`
 	// Examples are at most GroupVisits visits of different visitors to start
 	// from, preferring visitors and shapes no earlier group showed.
 	Examples []VisitSummary `json:"examples"`
+}
+
+// SeenCounts splits visitors by whether they were seen before the window
+// began. The three add up to the visitors counted.
+type SeenCounts struct {
+	FirstTime int `json:"first_time"`
+	Before    int `json:"before"`
+	// Unknown: no earlier visit is remembered, but the memory does not reach
+	// far enough back to rule one out.
+	Unknown int `json:"unknown"`
+}
+
+// Add counts one visitor by its code: first_time, before, or anything else.
+func (c *SeenCounts) Add(seen string) {
+	switch seen {
+	case "first_time":
+		c.FirstTime++
+	case "before":
+		c.Before++
+	default:
+		c.Unknown++
+	}
 }
 
 // VisitSummary is a session without its cadence and signal list, under the
@@ -54,6 +80,9 @@ type VisitSummary struct {
 	MaxSeverity          string         `json:"max_severity"`
 	CampaignID           *string        `json:"campaign_id"`
 	Actor                Reading        `json:"actor"`
+	// Seen says, in visit groups, whether the visitor came before the window:
+	// first_time, before or unknown. Empty elsewhere.
+	Seen string `json:"seen,omitempty"`
 }
 
 // Reading is an actor assessment without the signal list.
@@ -82,9 +111,11 @@ type Unmatched struct {
 // VisitGroups is the grouping of one window. Every number is computed over
 // all sampled visits of the window, never over a page of them.
 type VisitGroups struct {
-	Visitors int          `json:"visitors"`
-	Visits   int          `json:"visits"`
-	Groups   []VisitGroup `json:"groups"`
+	Visitors int `json:"visitors"`
+	Visits   int `json:"visits"`
+	// Seen splits Visitors by whether they came before the window, or is null.
+	Seen   *SeenCounts  `json:"seen"`
+	Groups []VisitGroup `json:"groups"`
 	// Ungrouped counts visits in no group; its visitors may be in one
 	// through another visit.
 	Ungrouped Unmatched `json:"ungrouped"`
@@ -163,6 +194,12 @@ func InGroup(code string) (func(*Session) bool, bool) {
 
 // GroupVisitsBy groups the visits that have any part in [since, until].
 func GroupVisitsBy(sessions []Session, since, until time.Time) VisitGroups {
+	return GroupVisitsSeen(sessions, since, until, nil)
+}
+
+// GroupVisitsSeen is GroupVisitsBy that also says how many visitors came before
+// the window. seen returns a code for each address; see SeenCounts.Add.
+func GroupVisitsSeen(sessions []Session, since, until time.Time, seen func(sources []string) []string) VisitGroups {
 	visits := make([]*Session, 0, len(sessions)) // sessions are large; never copied here
 	for i := range sessions {
 		if sessions[i].InWindow(since, until) {
@@ -185,6 +222,24 @@ func GroupVisitsBy(sessions []Session, since, until time.Time) VisitGroups {
 		}
 	}
 	out.Visitors = len(everyone)
+	codes := map[string]string{}
+	count := func(sources map[string]bool) *SeenCounts {
+		if seen == nil {
+			return nil
+		}
+		counts := &SeenCounts{}
+		for source := range sources {
+			counts.Add(codes[source])
+		}
+		return counts
+	}
+	if seen != nil {
+		all := keys(everyone)
+		for i, code := range seen(all) {
+			codes[all[i]] = code
+		}
+	}
+	out.Seen = count(everyone)
 	extra := make([]groupRule, 0, len(severe))
 	for _, group := range severe {
 		extra = append(extra, group)
@@ -214,13 +269,16 @@ func GroupVisitsBy(sessions []Session, since, until time.Time) VisitGroups {
 		if len(members) == 0 {
 			continue
 		}
-		g.Visitors, g.Visits = len(sources), len(members)
+		g.Visitors, g.Visits, g.Seen = len(sources), len(members), count(sources)
 		for source := range sources {
 			if !counted[source] {
 				g.NewVisitors++
 			}
 		}
 		g.Examples = examples(members, counted, shown)
+		for i := range g.Examples {
+			g.Examples[i].Seen = codes[g.Examples[i].Source]
+		}
 		for source := range sources {
 			counted[source] = true
 		}

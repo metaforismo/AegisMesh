@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/observe"
@@ -117,6 +118,17 @@ func (index *Index) Add(envelope event.Envelope) {
 	index.add(envelope, "")
 }
 
+// Insert is Add for an authenticated origin ("" for local events). It returns
+// the projection and whether the event was new to the index, so that a caller
+// counting events counts each of them once.
+func (index *Index) Insert(envelope event.Envelope, node string) (Summary, bool) {
+	if node != "" && !ValidID(node) {
+		return Summary{}, false
+	}
+	summary, added := index.add(envelope, node)
+	return copySummary(summary), added
+}
+
 // SetNodeNames installs the trusted read-time registry name resolver before serving.
 func (index *Index) SetNodeNames(resolve func(string) string) {
 	index.mu.Lock()
@@ -169,10 +181,10 @@ func (index *Index) resolved(summary Summary) Summary {
 	return summary
 }
 
-func (index *Index) add(envelope event.Envelope, node string) {
+func (index *Index) add(envelope event.Envelope, node string) (Summary, bool) {
 	body, err := json.Marshal(envelope)
 	if err != nil || len(body) > event.MaxStoredEnvelopeBytes || !ValidID(envelope.ID) {
-		return
+		return Summary{}, false
 	}
 
 	summary, findings, related := Project(envelope)
@@ -193,7 +205,7 @@ func (index *Index) add(envelope event.Envelope, node string) {
 	defer index.mu.Unlock()
 
 	if index.ids[key] != nil {
-		return
+		return Summary{}, false
 	}
 
 	index.next++
@@ -243,7 +255,37 @@ func (index *Index) add(envelope event.Envelope, node string) {
 			}
 		}
 	}
+	return summary, true
+}
 
+// SourceEvents returns copies of the n events a source made in [from, to],
+// newest first, or false when the index does not hold exactly n of them: some
+// were evicted, or more have arrived.
+func (index *Index) SourceEvents(source string, from, to time.Time, n int) ([]Summary, bool) {
+	if n < 1 || n > AnalysisLimit {
+		return nil, false
+	}
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	items := index.selectors[bySource][source]
+	if items == nil || items.Len() < n {
+		return nil, false
+	}
+	out := make([]Summary, 0, n)
+	for element := items.Back(); element != nil; element = element.Prev() {
+		item := entryOf(element)
+		if item.envelope.Time.After(to) {
+			continue
+		}
+		if item.envelope.Time.Before(from) {
+			break
+		}
+		if len(out) == n {
+			return nil, false
+		}
+		out = append(out, copySummary(item.summary))
+	}
+	return out, len(out) == n
 }
 
 // SetHistory records whether authoritative backfill is complete, truncated, or unavailable.

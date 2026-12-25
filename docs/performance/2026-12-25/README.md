@@ -1,4 +1,4 @@
-# Case saves, late events and the analysis sample — 2026-12-25 (round 11, ADR-0029)
+# Case saves, late events, the analysis sample and the visitor memory — 2026-12-25 (ADR-0029, ADR-0031)
 
 Apple M3, 8 cores, macOS, Go 1.27.5, branch `feat/lasting-evidence`. The host
 was shared with other agents (1-minute load 7 to 20), so absolute latencies are
@@ -66,7 +66,9 @@ assessment, a step-sequence digest):
 | Building sessions from all stored events | 150 to 174 ms (18 to 29 ms for the sample), without reading them from disk |
 | Most sessions of one source | 11 |
 
-**Proposal (not built).** One bounded file per tenant beside the console state,
+**Proposal.** Built differently: see [visitor memory](#visitor-memory) below and
+ADR-0031. The memory counts events as they are stored rather than closed visits, so
+it never has to be joined with the sample. The proposal as it was: one bounded file per tenant beside the console state,
 at most 10,000 sources with 16 sessions each. That is about 10 MiB at this average
 size, so write it as 16 or more hashed parts and only the changed ones, at most
 once a minute. Update it when a session closes (30 minutes idle), not per event,
@@ -84,3 +86,46 @@ unless they are still stored or kept with a case. Open questions: whether the ac
 reading of an old session should be stored or recomputed when rules change
 (storing it needs the rule version beside it), and a flood of one-event sources,
 which would turn the 10,000 entries over; keep sources with a rule match longest.
+
+## Visitor memory
+
+Same host and Go version, branch `feat/visitor-memory`, 1-minute load 5 to 6.
+
+**What it recovers.** `TestSeedsMatchFullComputation` compares every figure of every
+address, visit and campaign with a computation over all stored events, counted live
+with a restart and a crash on the way, and again after a rebuild. All are equal.
+
+| Large seed, 57,464 stored events | Sample | Memory |
+|---|---|---|
+| Addresses | 363 | 1,075 of 1,075 |
+| First sighting too late | 309 | 0 |
+| Campaigns | 28 | 40 of 40 |
+
+**Start-up**, `make perf`, large seed:
+
+| | Time |
+|---|---|
+| Read, verify and index 57,464 events, as before | 1.10 s |
+| The same and build the memory | 1.37 s |
+| The same with a saved memory | 1.17 s, of which 20 ms loading it |
+| First save, 0.65 MiB in 33 files | 124 ms |
+
+**At the limits**, 10,000 addresses (`TestCostAtTheLimits -v`):
+
+| Visits per address | Heap | Disk | Save all | Save one change | Load | Group campaigns |
+|---|---|---|---|---|---|---|
+| 1 | 5.4 MiB | 2.3 MiB | 141 ms | 8 ms | 49 ms | 1.3 ms |
+| 3 | 8.5 MiB | 4.5 MiB | 140 ms | 13 ms | 90 ms | 3.4 ms |
+| 16, until the 16 MiB limit evicts | 14.0 MiB | 9.4 MiB | 175 ms | 10 ms | 178 ms | 9.6 ms |
+
+Saves run in the background; appends wait only while references to the addresses
+are collected. The write rate is at most 32 KiB/s on average, so rewriting 9.4 MiB is
+followed by a pause of five minutes; 2.8 GB a day is the most a tenant can write.
+
+**Per event** (`-bench Record`): 0.31 µs and 116 B for a returning address, 1.0 µs
+and 721 B when every event is a new address and evicts another. An index insert takes
+14 to 40 µs (SSE table of `make perf`).
+
+**Requests**, p50 / p95 on the large seed: remembered sources 2.6 / 5.5 ms; sources 24h
+1.1 / 1.9 ms; sessions 24h 0.8 / 1.0 ms; visit groups 24h 1.5 / 1.9 ms; campaigns
+0.16 / 0.18 ms, or 6.1 / 12.2 ms with an append before each.

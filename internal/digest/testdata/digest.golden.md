@@ -18,7 +18,7 @@
 
 
 ```text
-"{\"groups\":[{\"code\":\"planted_credential_returned\",\"label\":\"Planted credential sent back\",\"visitors\":1,\"visits\":1},{\"code\":\"planted_instruction_followed\",\"label\":\"Planted instruction followed\",\"visitors\":1,\"visits\":1}],\"note\":\"Counts are distinct source keys and visits in the retained analysis sample; a visitor can be in several groups. Observations, not incidents or identities.\",\"ungrouped\":{\"visitors\":0,\"visits\":0},\"visitors\":2,\"visits\":2}"
+"{\"groups\":[{\"code\":\"planted_credential_returned\",\"label\":\"Planted credential sent back\",\"visitors\":1,\"visits\":1,\"seen\":null},{\"code\":\"planted_instruction_followed\",\"label\":\"Planted instruction followed\",\"visitors\":1,\"visits\":1,\"seen\":null}],\"note\":\"Counts are distinct source keys and visits in the retained analysis sample; a visitor can be in several groups. Observations, not incidents or identities.\",\"seen_before_the_window\":null,\"ungrouped\":{\"visitors\":0,\"visits\":0},\"visitors\":2,\"visits\":2}"
 ```
 
 ## Automation observations
@@ -67,7 +67,7 @@
 
 
 ```text
-"{\"interpretation\":\"Retained observations, not incidents, client attribution or technique execution; no scheduler or delivery.\",\"history\":\"truncated\",\"scan_truncated\":false,\"source_comparison\":\"New means absent from the preceding sampled window, not first-ever seen.\",\"investigations_available\":true,\"recommendation_excluded\":0,\"recommendation_missing\":0,\"recommendation_cap\":20}"
+"{\"interpretation\":\"Retained observations, not incidents, client attribution or technique execution; no scheduler or delivery.\",\"history\":\"truncated\",\"scan_truncated\":false,\"source_comparison\":\"new_sources and returning_sources compare with the preceding sampled window only. visit_groups.seen, when it is not null, says who was never seen before, as far as the visitor memory reaches.\",\"investigations_available\":true,\"recommendation_excluded\":0,\"recommendation_missing\":0,\"recommendation_cap\":20}"
 ```
 
 ## Snapshot bounds

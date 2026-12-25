@@ -7,6 +7,7 @@ import (
 
 	"github.com/metaforismo/aegismesh/internal/console/permission"
 	"github.com/metaforismo/aegismesh/internal/console/settings"
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/digest"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
 	"github.com/metaforismo/aegismesh/internal/recommend"
@@ -63,6 +64,7 @@ func (s *Server) digest(w http.ResponseWriter, r *http.Request, credentials call
 		RecommendationExcluded: excluded,
 		RecommendationMissing:  missing,
 		Sessions:               analysis.Sessions(),
+		Seen:                   s.seenBefore,
 	})
 	if err != nil {
 		invalid(w)
@@ -74,5 +76,8 @@ func (s *Server) digest(w http.ResponseWriter, r *http.Request, credentials call
 	if !s.grants(credentials.session.Principal).has(permission.EvidenceRead) {
 		report.VisitGroups = report.VisitGroups.CountsOnly()
 	}
-	boundedJSON(w, report)
+	boundedJSON(w, struct {
+		digest.Report
+		VisitorMemory visitormemory.Status `json:"visitor_memory"`
+	}{report, s.memory.Status(now)})
 }

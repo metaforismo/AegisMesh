@@ -40,6 +40,10 @@ type Console struct {
 	// per tenant (ADR-0029): 0 selects 256 MiB, -1 never stores copies.
 	// Copies outlive storage.retention for as long as their case exists.
 	CaseEvidenceMaxBytes int64 `yaml:"case_evidence_max_bytes" json:"case_evidence_max_bytes"`
+	// VisitorMemoryDays is how long the summary of an address is kept after its
+	// last event (ADR-0031): 0 follows storage.retention.max_age_days, -1 keeps
+	// no summary and deletes an existing one, otherwise 1..3650.
+	VisitorMemoryDays int `yaml:"visitor_memory_days" json:"visitor_memory_days"`
 	// TLSCertFile is the trusted PEM certificate path.
 	TLSCertFile string `yaml:"tls_cert_file" json:"tls_cert_file"`
 	// TLSKeyFile is the trusted PEM private key path.
@@ -73,6 +77,24 @@ const (
 	MinCaseEvidenceBytes     int64 = 1 << 20
 	MaxCaseEvidenceBytes     int64 = 1 << 40
 )
+
+// MaxVisitorMemoryDays is the longest age limit of the visitor memory.
+const MaxVisitorMemoryDays = 3650
+
+// VisitorMemoryDays resolves the age limit of the visitor memory; zero means
+// that there is none. Unless a longer one is asked for, an address is not kept
+// longer than the evidence it comes from may be.
+func (c *Config) VisitorMemoryDays() int {
+	switch days := c.Console.VisitorMemoryDays; {
+	case days < 0:
+		return 0
+	case days > 0:
+		return days
+	case c.Storage.Retention.MaxAgeDays > 0:
+		return c.Storage.Retention.MaxAgeDays
+	}
+	return defaultMaxAgeDays
+}
 
 // Settings editing modes.
 const (
@@ -218,6 +240,10 @@ func (c *Config) ValidateConsole() error {
 		(limit < MinCaseEvidenceBytes || limit > MaxCaseEvidenceBytes) {
 		return fail(fmt.Sprintf("case_evidence_max_bytes must be -1 (keep no copies) or within %d..%d",
 			MinCaseEvidenceBytes, MaxCaseEvidenceBytes))
+	}
+
+	if days := consoleConfig.VisitorMemoryDays; days < -1 || days > MaxVisitorMemoryDays {
+		return fail(fmt.Sprintf("visitor_memory_days must be -1 (keep none), 0 (as storage.retention.max_age_days) or within 1..%d", MaxVisitorMemoryDays))
 	}
 
 	if consoleConfig.SettingsEditing != "" && consoleConfig.SettingsEditing != SettingsEditingOff &&

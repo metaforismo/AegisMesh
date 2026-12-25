@@ -122,7 +122,23 @@ func TestChecks(t *testing.T) {
 		}, StatusInfo, "medium=isolate, high=refuse"},
 		{"POS-016", "silent", func(_ *Facts, e *Evidence) { delete(e.SensorEvents, "ai-workspace") }, StatusInfo, "ai-workspace"},
 		{"POS-016", "all active", func(*Facts, *Evidence) {}, StatusOK, "Every configured sensor"},
-		{"POS-017", "saturated", func(_ *Facts, e *Evidence) { e.Truncated, e.Scanned = true, 8192 }, StatusAttention, "8192-event analysis sample"},
+		{"POS-017", "saturated", func(_ *Facts, e *Evidence) { e.Truncated, e.Scanned = true, 8192 }, StatusInfo, "newest 8192 events. Whether older visits are remembered was not evaluated"},
+		{"POS-017", "saturated and remembered", func(_ *Facts, e *Evidence) {
+			e.Truncated, e.Limit, e.Memory = true, 8192, &Memory{Counting: true, Saved: true, Sources: 1075, CompleteSince: "2026-12-18"}
+		}, StatusOK, "1075 addresses, complete since 2026-12-18"},
+		{"POS-017", "memory full", func(_ *Facts, e *Evidence) {
+			e.Truncated, e.Memory = true, &Memory{Counting: true, Saved: true, Full: true, Sources: 10000, CompleteSince: "2026-12-18"}
+		}, StatusInfo, "is full (10000 addresses)"},
+		{"POS-017", "memory off", func(_ *Facts, e *Evidence) { e.Truncated, e.Memory = true, &Memory{} }, StatusInfo, "turned off"},
+		{"POS-017", "memory off, sample fits", func(_ *Facts, e *Evidence) { e.Memory = &Memory{} }, StatusOK, "turned off"},
+		{"POS-017", "encrypted evidence", func(_ *Facts, e *Evidence) { e.Truncated, e.Memory = true, &Memory{Counting: true} }, StatusInfo, "ends with the process"},
+		{"POS-017", "damaged", func(_ *Facts, e *Evidence) { e.Memory = &Memory{Counting: true, Problem: "file_damaged"} }, StatusAttention, "could not be read"},
+		{"POS-017", "newer", func(_ *Facts, e *Evidence) { e.Memory = &Memory{Counting: true, Problem: "file_newer"} }, StatusAttention, "newer version"},
+		{"POS-017", "disk", func(_ *Facts, e *Evidence) { e.Memory = &Memory{Counting: true, Saved: true, Problem: "disk_low"} }, StatusAttention, "min_free_bytes"},
+		{"POS-017", "write", func(_ *Facts, e *Evidence) {
+			e.Memory = &Memory{Counting: true, Saved: true, Problem: "write_failed"}
+		}, StatusAttention, "could not be saved"},
+		{"POS-017", "left on disk", func(_ *Facts, e *Evidence) { e.Memory = &Memory{Problem: "files_not_deleted"} }, StatusAttention, "could not be deleted"},
 		{"POS-017", "fits", func(*Facts, *Evidence) {}, StatusOK, "40 retained"},
 		{"POS-018", "plaintext", func(f *Facts, _ *Evidence) { f.EncryptionAtRest = false }, StatusInfo, "unencrypted"},
 		{"POS-018", "post-quantum", func(*Facts, *Evidence) {}, StatusOK, "post-quantum key"},
@@ -235,8 +251,10 @@ func TestAcceptMarksAttentionChecks(t *testing.T) {
 // TestSaturationNeverAdvisesKeepingLess: the sample limit is ours, not a
 // reason for an operator to hold less evidence.
 func TestSaturationNeverAdvisesKeepingLess(t *testing.T) {
-	check := checkSampleSaturation(nil, Evidence{Available: true, Scanned: 8192, Limit: 8192, Truncated: true})
-	if check.Status != StatusAttention || strings.Contains(check.Recommendation, "lower retention") || !strings.Contains(check.Recommendation, "Keep the evidence") {
-		t.Fatalf("%+v", check)
+	for _, memory := range []*Memory{nil, {}} {
+		check := checkSampleSaturation(nil, Evidence{Available: true, Scanned: 8192, Limit: 8192, Truncated: true, Memory: memory})
+		if check.Status != StatusInfo || strings.Contains(check.Recommendation, "lower retention") || !strings.Contains(check.Recommendation, "Keep the evidence") {
+			t.Fatalf("%+v", check)
+		}
 	}
 }

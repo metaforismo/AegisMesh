@@ -280,6 +280,9 @@ flowchart LR
     Tap --> Store[Authoritative store append]
     Store -->|success only| Index[Bounded in-memory index]
     Reader[Plaintext startup reader] --> Index
+    Index -->|each new event once, with its stored position| Memory[Bounded visitor memory per tenant]
+    Memory <-->|at most once a minute; never with encrypted evidence| MFiles[(visitors/ in the tenant state)]
+    Memory --> API
     Index --> API[Dedicated console API and SSE]
     Operator[Authenticated operator] --> API
     API --> Notes[Atomic investigations with evidence copies]
@@ -295,7 +298,11 @@ The embedded UI is served only when the console is enabled and renders evidence 
 before serving; encrypted mode never backfills or loads identities. Failed
 appends produce neither index entries nor SSE. The tap precedes the existing
 raw-envelope observer/webhook/correlation offers; signal appends use only the tap.
-Shutdown closes SSE/HTTP, then sensors, bus and storage. The opt-in demo retains
+The visitor memory (ADR-0031) counts an event only after the index accepted it as
+new. At start-up the reader passes every stored record with its position, and the
+memory skips those it counted before. It holds no observed text and writes nothing
+to evidence. Its last save comes after the bus has drained and before storage closes.
+Shutdown closes SSE/HTTP, then sensors, bus, visitor memory and storage. The opt-in demo retains
 its synthetic runtime until interruption, then performs its original cleanup.
 ``aegismesh demo`` without the flag retains its original finite behavior.
 

@@ -30,7 +30,7 @@ func (s *Server) scopedServer(name string, opts Options, dir string) (*Server, e
 		tokenCatalog:    s.tokenCatalog,
 		postureFacts:    s.postureFacts,
 		unassignedAudit: s.unassignedAudit, cfg: s.cfg, tenantID: name, instanceID: s.instanceID, views: s.views, auth: s.auth, oidc: s.oidc,
-		index: index, runtime: s.runtime, rules: s.rules, fleetStatus: s.fleetStatus,
+		index: index, memory: opts.Memories[name], runtime: s.runtime, rules: s.rules, fleetStatus: s.fleetStatus,
 		fleetHub: s.fleetHub.ForTenant(name), listener: s.listener,
 		done: s.done, slots: s.slots, streams: s.streams, inboxStreams: s.inboxStreams, clients: s.clients,
 		requests: s.requests, failures: s.failures, key: s.key,

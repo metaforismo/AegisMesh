@@ -402,7 +402,7 @@ func TestSettingsSystemAndCSVNeutralisation(t *testing.T) {
 		componentIDs = append(componentIDs, component.ID+"="+component.Status)
 	}
 	if parsedSystem.ConfigSchema != config.APIVersionV1Alpha1 ||
-		strings.Join(componentIDs, ",") != "console=ok,storage=ok,index=ok,sensors=ok,fleet=off,oidc=off,settings=off" {
+		strings.Join(componentIDs, ",") != "console=ok,storage=ok,index=ok,visitor_memory=off,sensors=ok,fleet=off,oidc=off,settings=off" {
 		t.Fatalf("system = %s", system.body)
 	}
 

@@ -103,6 +103,16 @@ func TestRuntimeForwardedEvidenceEncryptionAndConsole(t *testing.T) {
 			if json.Unmarshal(overview.body, &aggregate) != nil || len(aggregate.ByNode) != 2 {
 				t.Fatalf("overview: %s", overview.body)
 			}
+			// Forwarded events are remembered too, and with an encrypting hub only
+			// in memory: the summary would be plaintext.
+			remembered := hubSystem.memories["default"].Status(time.Now())
+			state, reason := "on", ""
+			if encryptedHub {
+				state, reason = "unsaved", "encryption"
+			}
+			if about, _, ok := hubSystem.memories["default"].Source("127.0.0.1"); !ok || about.Events < 2 || remembered.State != state || remembered.Reason != reason {
+				t.Fatalf("hub memory: %+v %+v", about, remembered)
+			}
 			for _, system := range agents {
 				id := system.FleetStatus().Agent.NodeID
 				page := callAPI(t, base, "GET", "/api/v1/events?node="+id, "synthetic-viewer", "", nil, "")
@@ -182,6 +192,19 @@ func TestRuntimeForwardedEvidenceEncryptionAndConsole(t *testing.T) {
 			}
 			if !got {
 				t.Fatal("SSE origin not emitted", scanner.Err())
+			}
+			if encryptedHub {
+				return
+			}
+			// Every forwarded event was counted before an orderly stop, so the
+			// next start may go on saying who is new.
+			about, _, _ := hubSystem.memories["default"].Source("127.0.0.1")
+			hubSystem.Stop(context.Background())
+			hubSystem, _ = consoleSystem(t, hubConfig)
+			again, _, _ := hubSystem.memories["default"].Source("127.0.0.1")
+			status := hubSystem.memories["default"].Status(time.Now())
+			if again.Events != about.Events || again.Events < 3 || status.Gap != nil || status.CompleteSince != remembered.CompleteSince {
+				t.Fatalf("after a restart: %+v, before %+v; %+v", again, about, status)
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/metaforismo/aegismesh/internal/console/permission"
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
 	"github.com/metaforismo/aegismesh/internal/rulecatalog"
@@ -36,9 +37,11 @@ func (s *Server) visitGroups(w http.ResponseWriter, r *http.Request, _ caller) {
 		evidenceview.VisitGroups
 		WindowCoverage evidenceview.WindowCoverage `json:"window_coverage"`
 		Bounds         evidenceindex.Snapshot      `json:"bounds"`
+		VisitorMemory  visitormemory.Status        `json:"visitor_memory"`
 	}{
-		window, now.Format(time.RFC3339Nano), evidenceview.GroupVisitsBy(analysis.Sessions(), from, now),
-		evidenceview.SampleCoverage(analysis.snapshot, from, now), analysis.snapshot,
+		window, now.Format(time.RFC3339Nano),
+		evidenceview.GroupVisitsSeen(analysis.Sessions(), from, now, func(sources []string) []string { return s.seenBefore(sources, from) }),
+		evidenceview.SampleCoverage(analysis.snapshot, from, now), analysis.snapshot, s.memory.Status(time.Now()),
 	})
 }
 

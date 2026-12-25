@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/metaforismo/aegismesh/internal/console/visitormemory"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
 	"github.com/metaforismo/aegismesh/internal/indicatorexport"
@@ -32,7 +33,7 @@ func analysisDigest(snapshot evidenceindex.Snapshot, source, window string) stri
 }
 
 func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ caller) {
-	values, ok := query(w, r, "window", "source", "severity", "reading", "rule", "group", "limit", "cursor")
+	values, ok := query(w, r, "window", "source", "severity", "reading", "rule", "group", "seen", "limit", "cursor")
 	if !ok {
 		return
 	}
@@ -40,7 +41,8 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 	count, limitErr := limit(values, 50, 200)
 	source := values.Get("source")
 	keep, filters, filterErr := visitFilter(values)
-	if err != nil || limitErr != nil || filterErr != nil || len(source) > 255 || !utf8.ValidString(source) {
+	wanted := values.Get("seen")
+	if err != nil || limitErr != nil || filterErr != nil || !validSeen(wanted) || len(source) > 255 || !utf8.ValidString(source) {
 		invalid(w)
 		return
 	}
@@ -51,6 +53,9 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 	}
 	analysis := s.analysis()
 	snapshot := analysis.snapshot
+	if wanted != "" {
+		filters += "|seen=" + wanted
+	}
 	digest := analysis.digest(source, strconv.FormatInt(int64(duration), 10)+filters)
 	cursor := sessionCursor{Scope: "attacker_sessions", Digest: digest, AsOf: time.Now().UTC().Format(time.RFC3339Nano)}
 	if value := values.Get("cursor"); value != "" {
@@ -66,12 +71,15 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 		return
 	}
 
-	matched := []*evidenceview.Session{}
+	matched := []SessionItem{}
+	now := time.Now()
 	sessions := analysis.Sessions()
 	for i := range sessions {
 		session := &sessions[i]
 		if session.InWindow(asOf.Add(-duration), asOf) && (source == "" || session.Source == source) && keep(session) {
-			matched = append(matched, session)
+			if item := (SessionItem{session, s.placeOf(session, now)}); wanted == "" || item.Visitor.Seen == wanted {
+				matched = append(matched, item)
+			}
 		}
 	}
 	if cursor.Offset > len(matched) {
@@ -90,7 +98,15 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 		"sessions": matched[cursor.Offset:end], "total_matched": len(matched),
 		"next_cursor": next, "as_of": cursor.AsOf, "window": window,
 		"bounds": snapshot, "window_coverage": evidenceview.SampleCoverage(snapshot, asOf.Add(-duration), asOf),
+		"visitor_memory": s.memory.Status(now),
 	})
+}
+
+// SessionItem is a visit of the sample and where it stands among the visits
+// remembered of its address.
+type SessionItem struct {
+	*evidenceview.Session
+	Visitor visitormemory.Place `json:"visitor"`
 }
 
 func (s *Server) findAttackerSession(w http.ResponseWriter, id string) (evidenceview.Session, evidenceindex.Snapshot, bool) {
@@ -116,12 +132,18 @@ func (s *Server) attackerSession(w http.ResponseWriter, r *http.Request, credent
 	if !ok {
 		return
 	}
+	now := time.Now()
 	boundedJSON(w, struct {
 		evidenceview.Detail
-		OtherVisits evidenceview.Others    `json:"other_visits"`
-		Cases       *[]VisitCase           `json:"cases"`
-		Bounds      evidenceindex.Snapshot `json:"bounds"`
-	}{evidenceview.SessionDetail(session), evidenceview.OtherVisits(s.analysis().Sessions(), &session), s.visitCases(&session, credentials), snapshot})
+		// OtherVisits are those in the sample; Memory has every remembered one.
+		OtherVisits   evidenceview.Others    `json:"other_visits"`
+		Cases         *[]VisitCase           `json:"cases"`
+		Bounds        evidenceindex.Snapshot `json:"bounds"`
+		Visitor       visitormemory.Place    `json:"visitor"`
+		Memory        *SourceMemory          `json:"memory"`
+		VisitorMemory visitormemory.Status   `json:"visitor_memory"`
+	}{evidenceview.SessionDetail(session), evidenceview.OtherVisits(s.analysis().Sessions(), &session), s.visitCases(&session, credentials), snapshot,
+		s.placeOf(&session, now), s.sourceMemory(session.Source), s.memory.Status(now)})
 }
 
 func (s *Server) coverage(w http.ResponseWriter, r *http.Request, _ caller) {

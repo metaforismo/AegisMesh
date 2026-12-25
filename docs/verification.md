@@ -16,6 +16,27 @@ moment and are not rewritten; headings carry "(merged as #NN)" where a PR has
 since merged. Historical merge status is in the 2026-11-16 audit entry; the
 new local uncommitted slice is recorded first.
 
+## 2026-12-25 — visitor memory (local branch `feat/visitor-memory`)
+
+ADR-0031. macOS (Apple M3, 8 cores, Go 1.27.5) on a host shared with other agents
+(1-minute load about 7 to 9 during the final run); golangci-lint is not installed.
+
+| Check | Result |
+|---|---|
+| Toolchain `gofmt -l .`, `make lint`, `git diff --check` | **PASS**; golangci-lint **BLOCKED**, vet+fmt fallback ran |
+| `GOFLAGS='-timeout=45m -p=3' make test` on the final code: `go test -race ./...`, then `internal/console/visitormemory` without the race detector | **PASS**: 59 packages, unchanged ones from the cache; `internal/console` 381 s, `internal/runtime` 71 s, `visitormemory` 43 s with and 34 s without the detector |
+| `TestSeedsMatchFullComputation`, both seeds: memory against a full computation over every stored event, live with a restart and a crash, and after a rebuild | **PASS**. It is skipped under the race detector, which made it take minutes; `make test` and CI run it separately without |
+| `TestMemoryMatchesFullComputation`: random histories with late events, restarts and crashes, 12 without the race detector and 4 with it | **PASS** |
+| Mutations by hand: without the ledger, the flush before a save, visit merging, copy-on-write, the `through` stamp, the gap, the forwarded-evidence check, the eviction order or the /64 cap | Each made at least one test **FAIL**, as intended. The first version of the random test did not catch the missing flush and was extended until it did |
+| `FuzzDecode`, 40 s, then 15 s on the final code | **PASS** |
+| `make perf` (large seed), `TestCostAtTheLimits`, `BenchmarkRecord` | Recorded in [performance/2026-12-25](performance/2026-12-25/README.md) |
+| `aegismesh demo --console --seed large`, built and queried with `curl` | **FAIL** at first: a node that declares no tenants had no memory at all. **PASS** after the fix, with `TestVisitorMemoryWithoutDeclaredTenants` added |
+| `go vet -tags stress ./internal/runtime`, `go vet -tags perf ./internal/console` | **PASS** |
+| `make ui-test` | **PASS**, 498; no console file changed |
+| `make secrets-scan` | **PASS** |
+| The console on this API, in a browser | **NOT RUN**: the console is a separate change |
+| A hub with real nodes forwarding across a crash; an installation with months of real evidence | **NOT RUN**: loopback tests and synthetic seeds only |
+
 ## 2026-12-25 — console round 11: one set of numbers, and work that can be finished (local branch `feat/console-r11`, UI only)
 
 An operator's session on the seeded demo (2026-12-25, notes kept outside the

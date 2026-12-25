@@ -69,6 +69,9 @@ type analysisResult struct {
 	campaignsOnce sync.Once
 	campaigns     evidenceview.CampaignSet
 
+	// rememberOnce guards handing the sessions to the visitor memory.
+	rememberOnce sync.Once
+
 	digestOnce  sync.Once
 	digestState []byte
 
