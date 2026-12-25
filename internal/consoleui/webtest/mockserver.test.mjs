@@ -1,23 +1,12 @@
 // Starts the dev mock on loopback and checks that it enforces the contract
 // rules the UI relies on (headers, cookie session, CSRF, strict bodies), so
 // UI work against the mock does not drift from production behavior.
-import { test, before, after } from 'node:test';
+import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { startMock } from './mockproc.mjs';
 
-const PORT = 19000 + Math.floor(Math.random() * 1000);
-const BASE = `http://127.0.0.1:${PORT}`;
-let proc;
-
-before(async () => {
-  proc = spawn(process.execPath, [fileURLToPath(new URL('../devserver/mock-server.mjs', import.meta.url)), '--port', String(PORT)], { stdio: ['ignore', 'pipe', 'inherit'] });
-  await new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('mock did not start')), 30000);
-    proc.stdout.on('data', (d) => { if (String(d).includes('console mock on')) { clearTimeout(t); resolve(); } });
-  });
-});
-after(() => proc?.kill());
+let BASE;
+before(async () => { BASE = await startMock(); });
 
 async function login(token = 'dev-analyst') {
   const res = await fetch(`${BASE}/api/v1/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });

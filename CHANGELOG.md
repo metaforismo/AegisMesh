@@ -269,6 +269,9 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 - COR-008 (decoy credential presented after contact with another sensor) was
   missed when the earlier contact reached the correlation engine after the
   replay. Event time decides now, not the order of arrival.
+- Console UI tests: the dev mock listens on a port the system picks
+  (`--port 0`). Test files drew ports at random, and a collision left CI waiting
+  until its time limit.
 - Console: the Field, the digest and the planted-bait page gave different numbers
   for the same visits, and the Field changed after navigating. The grouping is
   now the server's.

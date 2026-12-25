@@ -2,23 +2,16 @@
 // notifications (list, read, preferences, stream, grouping, the ring),
 // the assignee list and PATCH, campaign and session → investigation, the
 // workspace fields, and `--round8 off` answering like a round-7 server.
-import { test, before, after } from 'node:test';
+import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { startMock } from './mockproc.mjs';
 import { createNotifications, mergePrefs, defaultPrefs, GROUP_WINDOW_MS } from '../devserver/mock-notify.mjs';
 import { memberEvents } from '../devserver/mock-workspace.mjs';
 
-const start = (args) => new Promise((resolve, reject) => {
-  const port = 25000 + Math.floor(Math.random() * 1000);
-  const proc = spawn(process.execPath, [fileURLToPath(new URL('../devserver/mock-server.mjs', import.meta.url)), '--port', String(port), ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const t = setTimeout(() => reject(new Error('mock did not start')), 30000);
-  proc.stdout.on('data', (d) => { if (String(d).includes('console mock on')) { clearTimeout(t); resolve({ proc, base: `http://127.0.0.1:${port}` }); } });
-});
+const start = async (args) => ({ base: await startMock(...args) });
 let on;
 let old;
 before(async () => { [on, old] = await Promise.all([start([]), start(['--round8', 'off'])]); });
-after(() => { on?.proc.kill(); old?.proc.kill(); });
 
 async function login(base, token) {
   const res = await fetch(`${base}/api/v1/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
