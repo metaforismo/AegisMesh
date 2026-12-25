@@ -218,6 +218,9 @@ func TestPerfSeededConsole(t *testing.T) {
 		{"event detail", "/api/v1/events/" + page.Events[0].ID},
 		{"sessions 24h", "/api/v1/sessions?window=24h&limit=50"},
 		{"sessions 7d", "/api/v1/sessions?window=7d&limit=50"},
+		{"sessions 24h severity=critical", "/api/v1/sessions?window=24h&limit=50&severity=critical"},
+		{"visit groups 24h", "/api/v1/visit-groups?window=24h"},
+		{"visit groups 7d", "/api/v1/visit-groups?window=7d"},
 		{"session detail", "/api/v1/sessions/" + sessions.Sessions[0].ID},
 		{"campaigns", "/api/v1/campaigns"},
 		{"campaign detail", "/api/v1/campaigns/" + campaigns.Items[0].ID},
@@ -226,6 +229,7 @@ func TestPerfSeededConsole(t *testing.T) {
 		{"digest 24h", "/api/v1/digest?window=24h"},
 		{"digest 7d", "/api/v1/digest?window=7d"},
 		{"sources 24h", "/api/v1/sources?window=24h"},
+		{"sources 24h sort=severity", "/api/v1/sources?window=24h&sort=severity"},
 		{"decoys 24h", "/api/v1/decoys?window=24h"},
 		{"honeytokens 24h", "/api/v1/honeytokens?window=24h"},
 		{"recommendations", "/api/v1/recommendations"},
@@ -252,6 +256,7 @@ func TestPerfSeededConsole(t *testing.T) {
 	}
 	for _, endpoint := range []struct{ name, path string }{
 		{"sessions 24h, append before each", "/api/v1/sessions?window=24h&limit=50"},
+		{"visit groups 24h, append before each", "/api/v1/visit-groups?window=24h"},
 		{"campaigns, append before each", "/api/v1/campaigns"},
 		{"overview 24h, append before each", "/api/v1/overview?window=24h"},
 		{"posture, append before each", "/api/v1/posture"},

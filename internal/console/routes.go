@@ -33,6 +33,7 @@ func (s *Server) routeTable() []routeSpec {
 		{pattern: "GET /api/v1/decoys", perm: permission.EvidenceRead, group: "decoys", handle: (*Server).decoys},
 		{pattern: "GET /api/v1/honeytokens", perm: permission.EvidenceRead, group: "honeytokens", handle: (*Server).honeytokens},
 		{pattern: "GET /api/v1/sessions", perm: permission.EvidenceRead, group: "attacker-sessions", handle: (*Server).attackerSessions},
+		{pattern: "GET /api/v1/visit-groups", perm: permission.EvidenceRead, group: "attacker-sessions", handle: (*Server).visitGroups},
 		{pattern: "GET /api/v1/sessions/{id}", perm: permission.EvidenceRead, group: "attacker-sessions", handle: (*Server).attackerSession},
 		{pattern: "GET /api/v1/campaigns", perm: permission.EvidenceRead, group: "campaigns", handle: (*Server).campaigns},
 		{pattern: "GET /api/v1/campaigns/{id}", perm: permission.EvidenceRead, group: "campaigns", handle: (*Server).campaign},

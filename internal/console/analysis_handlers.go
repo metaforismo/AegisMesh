@@ -32,14 +32,15 @@ func analysisDigest(snapshot evidenceindex.Snapshot, source, window string) stri
 }
 
 func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ caller) {
-	values, ok := query(w, r, "window", "source", "limit", "cursor")
+	values, ok := query(w, r, "window", "source", "severity", "reading", "rule", "group", "limit", "cursor")
 	if !ok {
 		return
 	}
 	duration, _, err := evidenceindex.Window(values.Get("window"))
 	count, limitErr := limit(values, 50, 200)
 	source := values.Get("source")
-	if err != nil || limitErr != nil || len(source) > 255 || !utf8.ValidString(source) {
+	keep, filters, filterErr := visitFilter(values)
+	if err != nil || limitErr != nil || filterErr != nil || len(source) > 255 || !utf8.ValidString(source) {
 		invalid(w)
 		return
 	}
@@ -50,7 +51,7 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 	}
 	analysis := s.analysis()
 	snapshot := analysis.snapshot
-	digest := analysis.digest(source, strconv.FormatInt(int64(duration), 10))
+	digest := analysis.digest(source, strconv.FormatInt(int64(duration), 10)+filters)
 	cursor := sessionCursor{Scope: "attacker_sessions", Digest: digest, AsOf: time.Now().UTC().Format(time.RFC3339Nano)}
 	if value := values.Get("cursor"); value != "" {
 		raw, valid := s.unsign(value)
@@ -65,11 +66,11 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 		return
 	}
 
-	matched := []evidenceview.Session{}
-	for _, session := range analysis.Sessions() {
-		last, _ := time.Parse(time.RFC3339Nano, session.LastSeen)
-		first, _ := time.Parse(time.RFC3339Nano, session.FirstSeen)
-		if !last.Before(asOf.Add(-duration)) && !first.After(asOf) && (source == "" || session.Source == source) {
+	matched := []*evidenceview.Session{}
+	sessions := analysis.Sessions()
+	for i := range sessions {
+		session := &sessions[i]
+		if session.InWindow(asOf.Add(-duration), asOf) && (source == "" || session.Source == source) && keep(session) {
 			matched = append(matched, session)
 		}
 	}
@@ -88,7 +89,7 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 	boundedJSON(w, map[string]any{
 		"sessions": matched[cursor.Offset:end], "total_matched": len(matched),
 		"next_cursor": next, "as_of": cursor.AsOf, "window": window,
-		"bounds": snapshot,
+		"bounds": snapshot, "window_coverage": evidenceview.SampleCoverage(snapshot, asOf.Add(-duration), asOf),
 	})
 }
 
@@ -107,7 +108,7 @@ func (s *Server) findAttackerSession(w http.ResponseWriter, id string) (evidence
 	return evidenceview.Session{}, analysis.snapshot, false
 }
 
-func (s *Server) attackerSession(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) attackerSession(w http.ResponseWriter, r *http.Request, credentials caller) {
 	if _, ok := query(w, r); !ok {
 		return
 	}
@@ -117,8 +118,10 @@ func (s *Server) attackerSession(w http.ResponseWriter, r *http.Request, _ calle
 	}
 	boundedJSON(w, struct {
 		evidenceview.Detail
-		Bounds evidenceindex.Snapshot `json:"bounds"`
-	}{evidenceview.SessionDetail(session), snapshot})
+		OtherVisits evidenceview.Others    `json:"other_visits"`
+		Cases       *[]VisitCase           `json:"cases"`
+		Bounds      evidenceindex.Snapshot `json:"bounds"`
+	}{evidenceview.SessionDetail(session), evidenceview.OtherVisits(s.analysis().Sessions(), &session), s.visitCases(&session, credentials), snapshot})
 }
 
 func (s *Server) coverage(w http.ResponseWriter, r *http.Request, _ caller) {

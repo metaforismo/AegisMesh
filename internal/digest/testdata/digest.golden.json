@@ -60,6 +60,111 @@
   "agent_canary_hits": 1,
   "open_investigations": 2,
   "dry_run_recommendations": 3,
+  "visitor_events": 9,
+  "previous_visitor_events": 2,
+  "visit_groups": {
+    "visitors": 2,
+    "visits": 2,
+    "groups": [
+      {
+        "code": "planted_credential_returned",
+        "label": "Planted credential sent back",
+        "rule_id": "HT-001",
+        "visitors": 1,
+        "visits": 1,
+        "new_visitors": 1,
+        "last_seen": "2026-11-22T11:00:07Z",
+        "examples": [
+          {
+            "id": "c40537039a9b98582ebaebf699a345bb",
+            "source": "returning",
+            "first_seen": "2026-11-22T11:00:00Z",
+            "last_seen": "2026-11-22T11:00:07Z",
+            "duration_ms": 7000,
+            "event_count": 8,
+            "sensors": [
+              "web"
+            ],
+            "sensor_kinds": [
+              "http"
+            ],
+            "classification_counts": {
+              "interaction": 8
+            },
+            "rule_ids": [
+              "HT-001"
+            ],
+            "max_severity": "",
+            "campaign_id": null,
+            "actor": {
+              "assessment": "likely_automated",
+              "summary": "Timing, credential or client signals suggest scripted or automated traffic (regular_cadence); this does not establish whether an AI model was involved.",
+              "basis": [
+                "regular_cadence"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "code": "planted_instruction_followed",
+        "label": "Planted instruction followed",
+        "rule_id": "AGT-001",
+        "visitors": 1,
+        "visits": 1,
+        "new_visitors": 1,
+        "last_seen": "2026-11-21T12:00:00Z",
+        "examples": [
+          {
+            "id": "841d695be3c59fa0aff45901366be110",
+            "source": "new",
+            "first_seen": "2026-11-21T12:00:00Z",
+            "last_seen": "2026-11-21T12:00:00Z",
+            "duration_ms": 0,
+            "event_count": 1,
+            "sensors": [
+              "web"
+            ],
+            "sensor_kinds": [
+              "http"
+            ],
+            "classification_counts": {
+              "interaction": 1
+            },
+            "rule_ids": [
+              "AGT-001"
+            ],
+            "max_severity": "",
+            "campaign_id": null,
+            "actor": {
+              "assessment": "inconclusive",
+              "summary": "Only 1 interaction(s) retained; at least 8 are needed before timing is assessed.",
+              "basis": []
+            }
+          }
+        ]
+      }
+    ],
+    "ungrouped": {
+      "visitors": 0,
+      "visits": 0
+    },
+    "note": "Counts are distinct source keys and visits in the retained analysis sample; a visitor can be in several groups. Observations, not incidents or identities."
+  },
+  "window_coverage": {
+    "since": "2026-11-21T12:00:00Z",
+    "until": "2026-11-22T12:00:00Z",
+    "oldest_readable": "",
+    "status": "partial",
+    "limited_by": "index_byte_budget"
+  },
+  "previous_window_coverage": {
+    "since": "2026-11-20T12:00:00Z",
+    "until": "2026-11-21T12:00:00Z",
+    "oldest_readable": "",
+    "status": "partial",
+    "limited_by": "index_byte_budget"
+  },
   "bounds": {
     "index": {
       "events": 13,
