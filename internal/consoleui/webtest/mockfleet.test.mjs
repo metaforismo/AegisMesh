@@ -1,27 +1,14 @@
 // Fleet routes of the dev mock, started on loopback twice: as a hub and with
 // the hub disabled. They mirror the ADR-0018 console contract the UI uses.
-import { test, before, after } from 'node:test';
+import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { startMock } from './mockproc.mjs';
 
-const MOCK = fileURLToPath(new URL('../devserver/mock-server.mjs', import.meta.url));
-const procs = [];
-
-function start(fleet) {
-  const port = 20000 + Math.floor(Math.random() * 2000);
-  const proc = spawn(process.execPath, [MOCK, '--port', String(port), '--fleet', fleet], { stdio: ['ignore', 'pipe', 'inherit'] });
-  procs.push(proc);
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('mock did not start')), 30000);
-    proc.stdout.on('data', (d) => { if (String(d).includes('console mock on')) { clearTimeout(t); resolve(`http://127.0.0.1:${port}`); } });
-  });
-}
+const start = (fleet) => startMock('--fleet', fleet);
 
 let HUB;
 let OFF;
 before(async () => { [HUB, OFF] = await Promise.all([start('hub'), start('none')]); });
-after(() => { for (const p of procs) p.kill(); });
 
 async function session(base, token) {
   const res = await fetch(`${base}/api/v1/session`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });

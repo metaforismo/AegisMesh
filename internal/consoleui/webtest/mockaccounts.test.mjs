@@ -1,25 +1,18 @@
 // Mock contract for round 5 (contract r5): your account, preferences,
 // sessions and API keys; administration; and `--round5 off` behaving like an
 // older server (404 on the new routes, API keys do not sign in).
-import { test, before, after } from 'node:test';
+import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { startMock } from './mockproc.mjs';
 import { clientFamily } from '../devserver/mock-accounts.mjs';
 
-const start = (args) => new Promise((resolve, reject) => {
-  const port = 23000 + Math.floor(Math.random() * 1000);
-  const proc = spawn(process.execPath, [fileURLToPath(new URL('../devserver/mock-server.mjs', import.meta.url)), '--port', String(port), ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const t = setTimeout(() => reject(new Error('mock did not start')), 30000);
-  proc.stdout.on('data', (d) => { if (String(d).includes('console mock on')) { clearTimeout(t); resolve({ proc, base: `http://127.0.0.1:${port}` }); } });
-});
+const start = async (args) => ({ base: await startMock(...args) });
 let on;
 let off;
 let failing;
 // Round 6 changes /me, the settings body and the built-in permissions;
 // webtest/mockroles.test.mjs covers it. These checks pin the round-5 shapes.
 before(async () => { [on, off, failing] = await Promise.all([start(['--round6', 'off']), start(['--round5', 'off']), start(['--fail-prefs', '--round6', 'off'])]); });
-after(() => { on?.proc.kill(); off?.proc.kill(); failing?.proc.kill(); });
 
 async function login(base, token) {
   const res = await fetch(`${base}/api/v1/session`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130.0 Safari/537.36' }, body: JSON.stringify({ token }) });

@@ -2,24 +2,12 @@
 // the dev mock, which mirrors the console contract (ADR-0019, ADR-0020) the
 // UI is built against. Started on loopback with two tenants and both
 // sign-in methods, and once with the defaults.
-import { test, before, after } from 'node:test';
+import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { startMock } from './mockproc.mjs';
 import { gunzipSync } from 'node:zlib';
 
-const MOCK = fileURLToPath(new URL('../devserver/mock-server.mjs', import.meta.url));
-const procs = [];
-
-function start(args) {
-  const port = 22000 + Math.floor(Math.random() * 2000);
-  const proc = spawn(process.execPath, [MOCK, '--port', String(port), ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
-  procs.push(proc);
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('mock did not start')), 30000);
-    proc.stdout.on('data', (d) => { if (String(d).includes('console mock on')) { clearTimeout(t); resolve(`http://127.0.0.1:${port}`); } });
-  });
-}
+const start = (args) => startMock(...args);
 
 let MULTI;
 let PLAIN;
@@ -31,7 +19,6 @@ before(async () => {
     start(['--auth', 'oidc']),
   ]);
 });
-after(() => { for (const p of procs) p.kill(); });
 
 const cookieFrom = (res, name) => {
   const all = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || ''];
