@@ -148,9 +148,15 @@ const STATE_TEXT = {
   live: 'Following. New events arrive at the top.',
   checking: 'Interrupted. Checking your session…',
   reconnecting: 'Interrupted. Reconnecting',
+  crowded: 'No live updates here.',
   expired: 'Your session ended, so live updates stopped.',
   stopped: 'Not following.',
 };
+
+// Refused because as many are open as may be: whose, and what helps.
+export const crowdedWords = ({ mine, limit, delay }) => ` ${mine
+  ? `You already have ${limit ? `${limit} pages` : 'as many pages'} open that follow events${limit ? ', the most one person can have' : ' as one person can have'}. Close one of them.`
+  : 'As many pages follow events as this console can serve.'} It tries again in ${Math.round(delay / 60e3)} min; until then, reload to see what is new.`;
 
 export default {
   title: 'Events',
@@ -337,15 +343,17 @@ export default {
           } else insert(fresh.reverse());
         },
       });
+      const streamUrl = `/api/v1/events/stream${filters.node ? `?node=${encodeURIComponent(filters.node)}` : ''}`;
       const stream = createLiveStream({
         // The server narrows the stream by origin; every other filter is
         // re-applied in the browser.
-        url: filters.node ? `/api/v1/events/stream?node=${encodeURIComponent(filters.node)}` : undefined,
+        url: streamUrl,
         checkSession: async () => Boolean(await ctx.api.session()),
+        probe: ctx.api.whyNoStream ? () => ctx.api.whyNoStream(streamUrl) : null,
         onEvent: (ev) => batcher.push(ev),
         onState: (state, d) => {
           streamState = state;
-          streamExtra = state === 'reconnecting' && d.delay ? ` in ${Math.ceil(d.delay / 1000)} s.` : '';
+          streamExtra = state === 'reconnecting' && d.delay ? ` in ${Math.ceil(d.delay / 1000)} s.` : state === 'crowded' ? crowdedWords(d) : '';
           paintBar();
           if (state === 'expired') ctx.rerender();
         },

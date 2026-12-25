@@ -214,6 +214,9 @@ const CLIENTS = Object.freeze({
   ollama_client: 'Ollama client', mcp_client: 'MCP client', scanner: 'a known scanner', browser: 'web browser', cli_http: 'curl, wget or HTTPie',
   http_library: 'a programming library for HTTP', other: 'something else',
 });
+// The same where there is room for a word or two only.
+const CLIENTS_SHORT = Object.freeze({ scanner: 'a scanner', browser: 'a browser', cli_http: 'curl or wget', http_library: 'an HTTP library', other: 'something else' });
+export const clientShort = (f) => (Object.hasOwn(CLIENTS_SHORT, f) ? CLIENTS_SHORT[f] : clientName(f));
 export const clientName = (f) => (Object.hasOwn(CLIENTS, f) ? CLIENTS[f] : humanize(f));
 
 // The score: one lane per session, one column per shared step. A cell is

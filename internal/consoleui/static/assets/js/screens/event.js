@@ -10,6 +10,7 @@ import { jsonTokens, tokensToText } from '../lib/json.js';
 import { addFilterHref } from '../lib/filters.js';
 import { classificationMeta } from '../lib/taxonomy.js';
 import { surfaceName, tellingClause } from '../lib/visit.js';
+import { sentParts } from '../lib/sent.js';
 import { plural } from '../lib/insight.js';
 import { pageHead, kv, sevChip, clsChip, evidence, sourceName, seal, chip, eventSummary, toast, labelFor, banner, copyable } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
@@ -105,6 +106,13 @@ function visitSection(ctx, s, sessionId, { compact, signal, heading }) {
 const section = (heading, title, aside, ...body) => h('section', { class: 'evsec' },
   h('div', { class: 'evsec__head' }, h(heading, null, title), aside), body);
 
+// How the client named itself, its prompt, its arguments: what a reader looks
+// for first, without unfolding the envelope.
+function sentList(envelope, shown) {
+  const parts = sentParts(envelope, shown);
+  return parts.length ? h('dl', { class: 'sent' }, parts.map((p) => h('div', { class: 'sent__part' }, h('dt', null, p.label), h('dd', null, evidence(p.text, { block: true }), p.note ? h('p', { class: 'note' }, p.note) : null)))) : null;
+}
+
 // What tripped: rule, its own words for why, severity.
 function findingList(findings) {
   return h('ul', { class: 'trips' }, findings.map((f) => h('li', { class: 'trip' },
@@ -152,7 +160,7 @@ export async function renderEventDetail(root, ctx, id, { node = '', inDrawer = f
     }
   });
 
-  const facts = h('span', null, `${classificationMeta(s.classification).label}${s.sensor?.kind ? ` over ${surfaceName(s.sensor.kind)}` : ''}, ${formatDateTime(s.time)}.`);
+  const facts = h('span', null, `${classificationMeta(s.classification).label}${s.sensor?.kind && !isSignal ? ` over ${surfaceName(s.sensor.kind)}` : ''}, ${formatDateTime(s.time)}.`);
   const flags = [forwarded ? h('span', { class: 'note' }, 'Forwarded copy, best effort.') : null, s.synthetic === true ? syntheticChip() : null];
 
   // Why it is severe, before the request itself: the line a visitor sent
@@ -162,6 +170,7 @@ export async function renderEventDetail(root, ctx, id, { node = '', inDrawer = f
     why ? h('p', { class: 'recorded__why' }, why) : null,
     // A signal's text is the rule's own, with what it quotes as evidence.
     isSignal ? h('p', { class: 'recorded__rule' }, eventSummary(s)) : evidence(s.summary || '(no summary)', { block: true }),
+    sentList(d.envelope, s.summary),
     integrity.verified ? null : banner('danger', forwarded ? 'Hash mismatch: do not trust this copy' : 'Hash mismatch: do not trust this record', integrity.error ? h('p', null, evidence(integrity.error)) : null));
 
   const tripped = section(heading, isSignal ? 'What fired' : 'What it tripped', null,
