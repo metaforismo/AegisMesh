@@ -141,7 +141,7 @@ export function downloadActions(ctx, { scope, filters = null, report = null, cov
     plans.get(key).then((plan) => {
       if (key !== include) return;
       if (filters && !plan.include) { single = true; paintChoice(); }
-      mount(named, plan.include && plan.scope ? `The server calls this “${plan.scope}”.` : '');
+      mount(named, plan.include && plan.scope ? `The files describe themselves as “${plan.scope}”.` : '');
       fill(addresses, addressPlan(plan), plan.addresses.files, plan);
       if (addresses) mount(addresses.held, addressNote(covers, true));
       fill(events, eventPlan(plan), plan.events.files, plan);
