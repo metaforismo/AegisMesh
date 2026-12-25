@@ -10,7 +10,7 @@
 
 import { h, mount } from '../lib/dom.js';
 import { href } from '../lib/route.js';
-import { formatCount, formatDateTime } from '../lib/format.js';
+import { formatCount, formatDateTime, formatMoment } from '../lib/format.js';
 import { normalizeDigestWindow, digestFigures, groupTechniques, digestLimits, digestMarkdown, digestCoverage } from '../lib/catalogs.js';
 import { capitalize } from '../lib/taxonomy.js';
 import { plural } from '../lib/insight.js';
@@ -119,6 +119,7 @@ export default {
   async render(root, ctx) {
     const w = normalizeDigestWindow(ctx.route.query.window);
     const d = await ctx.api.digest(w, { signal: ctx.signal });
+    // The year and the seconds belong in what leaves the console.
     const asOf = formatDateTime(d?.as_of);
     // Whose page this is: the server's digest field (newer servers), else
     // the name from /meta. Plain text, as in the top bar.
@@ -166,7 +167,7 @@ export default {
     mount(root,
       pageHead({
         title: digestTitle(d, w),
-        lead: [org ? `${org}, as of ${asOf}.` : `As of ${asOf}.`, h('span', { class: 'page-head__qual' }, [coverageNote(cover.coverage), cover.comparable || quiet ? '' : cover.why].filter(Boolean).map((t) => ` ${t}`).join(''))],
+        lead: [org ? `${org}, as of ${formatMoment(d?.as_of)}.` : `As of ${formatMoment(d?.as_of)}.`, h('span', { class: 'page-head__qual' }, [coverageNote(cover.coverage), cover.comparable || quiet ? '' : cover.why].filter(Boolean).map((t) => ` ${t}`).join(''))],
         actions: [sumBtn, reads ? downloadMenu(ctx, { label: 'Get the addresses', scope: { window: w }, covers: `everyone who came ${WHEN[w]}` }) : null, copyBtn, printBtn],
         about: [
           ['What this is', 'What the decoys recorded in the window. Events are observations, not incidents. More of them is not worse, and fewer is not better.'],
