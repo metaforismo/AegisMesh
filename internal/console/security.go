@@ -291,25 +291,43 @@ func (s *Server) route(spec routeSpec) {
 			fail(w, 400, "invalid_argument", "this endpoint does not accept a request body")
 			return
 		}
-		// Long-lived streams have their own 16-slot caps instead of request slots.
-		if group != "stream" && group != "notification-stream" {
-			slot, refused := s.slots.take(credentials.session.Principal.Tenant, credentials.session.Principal.ID)
-			if refused != nil {
-				refused.send(w)
+		serve := func(w http.ResponseWriter) {
+			// Routes beyond what a built-in viewer holds write audit records, so
+			// they need a ready audit trail before running.
+			audited := perm != permPublic && perm != permAuthenticated && !viewerHolds(perm)
+			if (audited || (group == "me" || group == "notifications") && r.Method != "GET") && !view.audit.Ready() ||
+				group == "admin" && !s.views[s.cfg.LocalTenant].audit.Ready() {
+				fail(w, 503, "unavailable", "audit trail requires inspection and restart")
 				return
 			}
-			defer slot.leave()
-			credentials.release = slot.leave
+			spec.handle(view, w, r, credentials)
 		}
-		// Routes beyond what a built-in viewer holds write audit records, so
-		// they need a ready audit trail before running.
-		audited := perm != permPublic && perm != permAuthenticated && !viewerHolds(perm)
-		if (audited || (group == "me" || group == "notifications") && r.Method != "GET") && !view.audit.Ready() ||
-			group == "admin" && !s.views[s.cfg.LocalTenant].audit.Ready() {
-			fail(w, 503, "unavailable", "audit trail requires inspection and restart")
+		// Long-lived streams have places of their own instead of request slots.
+		if group == "stream" || group == "notification-stream" {
+			serve(w)
 			return
 		}
-		handler := spec.handle
-		handler(view, w, r, credentials)
+		principal := credentials.session.Principal
+		open, refused := s.open.take(principal.Tenant, principal.ID)
+		if refused != nil {
+			refused.send(w)
+			return
+		}
+		defer open.leave()
+		if acceptsBody {
+			receiveBody(r)
+		}
+		slot, refused := s.slots.take(principal.Tenant, principal.ID)
+		if refused != nil {
+			refused.send(w)
+			return
+		}
+		credentials.release = slot.leave
+		held := &heldResponse{w: w}
+		func() {
+			defer slot.leave()
+			serve(held)
+		}()
+		held.flush(r, open)
 	})
 }

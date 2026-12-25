@@ -153,6 +153,7 @@ type Server struct {
 	failures        observe.Counter
 	clients         observe.Gauge
 	slots           *shares   // requests being answered
+	open            *shares   // requests from their body to the end of their answer
 	downloads       *shares   // files being sent
 	making          *workshop // files being made
 	planning        *workshop // export plans being computed
@@ -213,6 +214,7 @@ func New(opts Options) (_ *Server, err error) {
 		done:           make(chan struct{}),
 		mux:            http.NewServeMux(),
 		slots:          newRequestShares(opts.Config.Tenants),
+		open:           newOpenRequests(opts.Config.Tenants),
 		downloads:      newDownloads(),
 		making:         newWorkshop("downloads", downloadsMaking),
 		planning:       newWorkshop("export plans", plansMaking),

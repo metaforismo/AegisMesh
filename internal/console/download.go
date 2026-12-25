@@ -168,7 +168,8 @@ func (d *download) send(contentType, name string) {
 	d.w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	d.w.Header().Set("Content-Length", strconv.FormatInt(d.file.size, 10))
 	d.by.release()
-	out := &pacedWriter{w: d.w, control: http.NewResponseController(d.w), start: time.Now(), pace: d.s.pace}
+	w := straight(d.w)
+	out := &pacedWriter{w: w, control: http.NewResponseController(w), start: time.Now(), pace: d.s.pace}
 	sent, watched := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(watched)
@@ -184,7 +185,7 @@ func (d *download) send(contentType, name string) {
 		close(sent)
 		<-watched // it must not touch the connection after this request
 	}()
-	d.w.WriteHeader(200)
+	w.WriteHeader(200)
 	_, _ = io.CopyBuffer(struct{ io.Writer }{out}, struct{ io.Reader }{d.file.reader()}, make([]byte, downloadChunk))
 }
 

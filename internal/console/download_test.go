@@ -23,23 +23,29 @@ import (
 	"github.com/metaforismo/aegismesh/internal/observe"
 )
 
-// twoTenants serves the large history to two tenants over real connections.
-func twoTenants(t *testing.T) *Server {
+// severalTenants serves the large history to each tenant over real connections.
+func twoTenants(t *testing.T) *Server { return severalTenants(t, "alpha", "bravo") }
+
+func severalTenants(t *testing.T, tenants ...string) *Server {
 	t.Helper()
 	index, err := largeIndex()
 	if err != nil {
 		t.Fatal(err)
 	}
 	operators := []config.Operator{}
-	for _, tenant := range []string{"alpha", "bravo"} {
+	for _, tenant := range tenants {
 		for _, role := range []string{"viewer", "analyst", "admin"} {
 			name := tenant + "-" + role
 			operators = append(operators, config.Operator{Name: name, Role: role, TokenSHA256: auth.Digest("synthetic-" + name), Tenants: []string{tenant}})
 		}
 	}
+	indexes := map[string]*evidenceindex.Index{}
+	for _, tenant := range tenants[1:] {
+		indexes[tenant] = index
+	}
 	s, err := New(Options{
-		Config:   config.Console{Enabled: true, Listen: "127.0.0.1:0", SessionTTLSeconds: 3600, IndexMaxEvents: 50000, Operators: operators, Tenants: []string{"alpha", "bravo"}, LocalTenant: "alpha"},
-		StateDir: filepath.Join(t.TempDir(), "console"), Index: index, TenantIndexes: map[string]*evidenceindex.Index{"bravo": index}, Runtime: absentRuntime{}, Meter: observe.NewRegistry(),
+		Config:   config.Console{Enabled: true, Listen: "127.0.0.1:0", SessionTTLSeconds: 3600, IndexMaxEvents: 50000, Operators: operators, Tenants: tenants, LocalTenant: tenants[0]},
+		StateDir: filepath.Join(t.TempDir(), "console"), Index: index, TenantIndexes: indexes, Runtime: absentRuntime{}, Meter: observe.NewRegistry(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +97,7 @@ func get(t *testing.T, s *Server, token, path string) (*http.Response, []byte) {
 func settled(t *testing.T, s *Server) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		idle := s.downloads.empty() && s.slots.empty()
+		idle := s.downloads.empty() && s.slots.empty() && s.open.empty()
 		for _, w := range []*workshop{s.making, s.planning} {
 			idle = idle && w.queue.empty() && len(w.room) == 0
 			for _, bench := range w.benches {
