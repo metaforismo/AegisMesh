@@ -73,6 +73,8 @@ type evidenceReceiver struct {
 	// Events above largestEvent can never fit a segment once age overhead and
 	// the seal are counted; they are refused as invalid, not retried forever.
 	largestEvent int64
+	// modified is when evidence of an earlier run was last written.
+	modified time.Time
 }
 
 func newReceiver(options *EvidenceOptions) (*evidenceReceiver, error) {
@@ -108,6 +110,9 @@ func newReceiver(options *EvidenceOptions) (*evidenceReceiver, error) {
 				return nil, failure("corrupt_state")
 			}
 			n.bytes += info.Size()
+			if info.Size() > 0 && info.ModTime().After(r.modified) {
+				r.modified = info.ModTime()
+			}
 		}
 		if n.bytes > NodeEvidenceBytes {
 			return nil, failure("capacity")
@@ -339,6 +344,15 @@ func (r *evidenceReceiver) close() error {
 		}
 	}
 	return result
+}
+
+// EvidenceModified returns when forwarded evidence was last written before this
+// hub was opened, or zero when there is none.
+func (h *Hub) EvidenceModified() time.Time {
+	if h.evidenceReceiver == nil {
+		return time.Time{}
+	}
+	return h.evidenceReceiver.modified
 }
 
 // EvidenceEnabled reports the trusted reception opt-in without exposing storage paths.

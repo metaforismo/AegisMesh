@@ -116,6 +116,8 @@ type Overview struct {
 	TopSources []SourceSummary `json:"top_sources"`
 	// RecentSignals contains at most ten recent correlation signals.
 	RecentSignals []Summary `json:"recent_signals"`
+	// WindowSources lists every source counted in Totals.Sources.
+	WindowSources []string `json:"-"`
 	// OpenInvestigations counts annotations whose status is not closed.
 	OpenInvestigations int `json:"open_investigations"`
 }
@@ -367,6 +369,10 @@ func (index *Index) Overview(window string, now time.Time) (Overview, error) {
 		}
 		return overview.TopRules[i].RuleID < overview.TopRules[j].RuleID
 	})
+	overview.WindowSources = make([]string, len(overview.TopSources))
+	for i, source := range overview.TopSources {
+		overview.WindowSources[i] = source.Source
+	}
 	if len(overview.TopSources) > 10 {
 		overview.TopSources = overview.TopSources[:10]
 	}
@@ -407,6 +413,19 @@ func (index *Index) Sources(from, to time.Time) []SourceSummary {
 		counts.add(item.summary)
 	}
 	return counts.sorted()
+}
+
+// SourceCounts returns how many retained events each of the sources has.
+func (index *Index) SourceCounts(sources []string) []int {
+	index.mu.RLock()
+	defer index.mu.RUnlock()
+	out := make([]int, len(sources))
+	for i, source := range sources {
+		if items := index.selectors[bySource][source]; items != nil {
+			out[i] = items.Len()
+		}
+	}
+	return out
 }
 
 // Source aggregates one exact stored source value in the half-open window.
