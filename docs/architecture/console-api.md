@@ -258,7 +258,9 @@ and shared across its node-filter classes; heartbeat frames remain per stream.
 `authz.denied`, `event.read`, `export.events`, `account.create`, `account.update`, `key.create`,
 `key.revoke`, `session.revoke`, `preferences.update`, `audit.export`, `role.create`, `role.update`,
 `role.delete`, `settings.update`, `settings.revert`, `posture.accept`, `posture.unaccept`,
-`notification.read`, `notification.preferences`, `investigation.assign`. Records may carry `actor_id`
+`notification.read`, `notification.preferences`, `investigation.assign`, `export.indicators`, `session.report`,
+`investigation.report`, `fleet.token.create`, `fleet.token.delete`, `fleet.node.revoke`, `fleet.node.enroll`,
+`fleet.node.rejected`, `fleet.node.rejected.summary`. `GET /audit` adds a `label` in plain words (round 12). Records may carry `actor_id`
 (stable principal id). Token values, key digests, session identifiers and note bodies are never
 written to the audit trail.
 
@@ -557,16 +559,15 @@ field or dependency is introduced. UI and dev mock support are separate work.
 | `/api/v1/sessions/{id}/report` | analyst | No query; deterministic `text/markdown` attachment; when `console.organization_name` is set, the Scope section adds an `Organization: …` line after the tenant, quoted and fenced like all report text |
 | `/api/v1/investigations/{id}/report` | analyst | No query; deterministic `text/markdown` attachment, including attached notes; same optional `Organization: …` line |
 
-`bounds` is `{index:{events,capacity,oldest,history},scanned_events,scan_limit:8192,
-scan_truncated}`. One locked snapshot samples the newest 8192 entries before
+`bounds` is `{index:{events,capacity,oldest,history},scanned_events,scan_limit:16384,
+scan_truncated}`. One locked snapshot samples the newest 16,384 entries before
 selection; a sparse source/investigation/window can therefore have no sampled
 events even when older entries remain indexed. History is `complete`,
 `truncated` or `unavailable` under the existing index contract. Neither complete
 history nor an untruncated scan establishes completeness outside this process's
-retained index. Response bodies are at most 2 MiB; an oversized response returns
-503 `unavailable` with no partial download. STIX also caps object construction
-at approximately 2048 objects (a final bounded group can cross this guard before
-failure). Reduce list limit or export scope after a size error.
+retained index. JSON answers are at most 2 MiB; a larger one returns
+503 `unavailable`. Downloads have their own limits, see round 12.
+Reduce the list limit after a size error.
 
 ### Session contract
 
@@ -720,9 +721,7 @@ OWASP mappings remain in sessions/reports; they are not emitted as ATT&CK/ATLAS
 attack patterns. Indicator patterns are `[ipv4-addr:value = 'IP']` or
 `[ipv6-addr:value = 'IP']`, `pattern_type:stix`, `pattern_version:2.1`, with
 `valid_from`, created/modified timestamps and descriptions preserving uncertainty.
-The export summary note includes skipped and excluded counts. A window of a few
-hundred addresses can exceed the STIX object bound; the 503 then names CSV and
-TXT, which hold one line per address. Every contained SDO/SRO has
+The export summary note includes skipped and excluded counts. Every contained SDO/SRO has
 `spec_version:"2.1"`; the bundle itself has no spec_version, per the specification.
 IDs are deterministic RFC 4122 UUIDv5 (DNS namespace, JSON array name including
 type). Identity namespace derives from trusted console state directory plus
@@ -784,9 +783,9 @@ None adds an egress destination or sensor/configuration mutation.
 Export events accepts **exactly one** of `session`, `source`, `investigation`,
 `campaign`, `window`, matching indicator download scopes and validation. Session context
 can extend beyond the selected window; investigations resolve attached local
-IDs only. Selection is newest-8192 sampled; native lookups are origin-qualified,
-with a conservative 2 MiB input budget, and missing references fail closed.
-Output is capped at 2 MiB and audited as `export.events` before bytes. Fixed
+IDs only. Selection is over the newest 16,384 events; native lookups are origin-qualified,
+and missing references fail closed.
+Output is capped at 64 MiB and audited as `export.events` before bytes. Fixed
 attachment names are `aegismesh-events-cef.log`,
 `aegismesh-events-syslog-rfc5424.log`, `aegismesh-events-otlp-json.json`,
 `aegismesh-events-ecs.ndjson`. Content types are text/plain, application/json
@@ -851,7 +850,7 @@ for this catalog, so their planting is not inferred. A token with no detected
 planting has `sensor_ids:[]`. Other tenants get empty local catalogs, even
 administrators. Forwarded observations do not count as hits or activity for
 local-config catalogs, avoiding node/sensor-ID collisions. Activity/hits use the
-selected half-open window within the newest 8192-event snapshot; empty last
+selected half-open window within the newest 16,384-event snapshot; empty last
 activity/hit is `""`. Honeytoken counts use exact configured IDs from detection
 metadata; several tokens can each count on the same event. Bodies/values are
 never returned. These are observations, not proof of successful secret use.
@@ -879,7 +878,7 @@ same interaction. Top-rule severity now comes from the rule's own catalog
 entry, including empty severity for correlations, rather than another finding
 on the same event. `index.events==0` explicitly means the index is empty;
 nonzero occupancy with zero window totals is a quiet window. History still
-qualifies completeness. Event-session links use the newest 8192 retained
+qualifies completeness. Event-session links use the newest 16,384 retained
 summaries and authenticated origin, so colliding fleet IDs cannot link the
 wrong event; evicted anchors can change session IDs. Raw detail reads are now
 sensitive reads: `event.read` is audited with `local|node_id:event_id` before
@@ -887,7 +886,7 @@ response bytes, even for viewers. Audit unavailable/exhausted means 503 with
 no envelope. This also applies to HEAD's GET handler semantics.
 
 Inter-arrival uses all of the exact source's own retained interactions,
-independent of page limit, cursor or the 8192 analysis sample. Correlation
+independent of page limit, cursor or the analysis sample. Correlation
 signals are not interactions and are left out, so a source with one visit shows
 the same gaps here as on the visit. It sorts by index timestamp / append order
 and counts each nonnegative adjacent gap, including equal-time arrivals and the
@@ -935,7 +934,7 @@ All three are viewer GET routes with the existing authentication, tenant
 selection, Host/Origin checks, body rejection, eight-handler admission,
 no-store responses and 400 for any query parameter (none are accepted).
 Responses are capped at 2 MiB (503 otherwise). They read the same
-newest-8192 analysis snapshot as sessions; nothing is persisted, no egress,
+newest-16,384 analysis snapshot as sessions; nothing is persisted, no egress,
 model or enforcement is added. Rules and limits:
 [ai-threat-detection.md](../ai-threat-detection.md#campaigns).
 
@@ -1084,7 +1083,7 @@ role `viewer|analyst|admin` or a custom role id (ADR-0026); 1..32 declared tenan
 `name, role, tenants, status` (empty → 400). Role, tenant or status changes
 revoke the account's sessions; disabling also makes its keys fail at once.
 Key body `{"label","expires_in_days"}`: label 1..64 printable runes; days
-1..365, 0/omitted = 90. An account holds at most 10 keys; at the limit the
+1..365, 0/omitted = 90; a key for the own account has a further limit (round 12). An account holds at most 10 keys; at the limit the
 longest-inactive revoked or expired key is pruned, and 10 active keys → 409.
 Sessions opened with a key expire no later than the key and end when it is
 revoked. Event streams re-check their credential before every event and on
@@ -1486,7 +1485,7 @@ sample. When the only copies are altered: 409 `evidence_altered`, audited as
 `event.read` with outcome `error`.
 
 **Exports and reports.** `investigation=<id>` scopes and the investigation report
-cover every attached event that is kept or indexed, not only the newest 8,192.
+cover every attached event that is kept or indexed, not only the analysis sample.
 Exports add `X-AegisMesh-Case-Events`, `X-AegisMesh-Case-Kept-Events` and
 `X-AegisMesh-Case-Unavailable-Events`.
 
@@ -1517,7 +1516,7 @@ archived (delete one). `activity` gains the kinds `archive` and `restore`.
 {"deleted":true,"id":"inv_mTbcwYoL…","released":{"events":3,"kept_events":2,"kept_bytes":1048552,"notes":0}}
 // its audit record, written before anything is removed
 {"actor_id":"cfg:admin","seq":9,"action":"investigation.delete","target":"inv_mTbcwYoL…","outcome":"ok",
- "detail":"events=3 kept_events=2 kept_bytes=1048552 notes=0","…":"…"}
+ "detail":"events=3 kept_events=2 kept_bytes=1048552 notes=0 origin=session:4f1c… created=2026-12-20T09:10Z status=closed priority=high severity=critical first_event=2026-12-20T08:55Z last_event=2026-12-20T09:02Z","…":"…"}
 ```
 
 **Storage.** In the tenant's state directory: `investigations.json`
@@ -1642,7 +1641,7 @@ they compare with.
 | `since`, `until` | the requested window |
 | `oldest_readable` | time of the oldest event these figures could read, or `""` |
 | `status` | `full`: every stored event since the window began can be read. `partial`: older events of the window (possibly all) are out of reach. `unknown`: history is `unavailable`, so what is missing is not known |
-| `limited_by` | what keeps older events out of reach, even when the window is full: `index_event_limit` (`console.index_max_events`), `index_byte_budget` (64 MiB), `analysis_sample` (newest 8,192 events), `history_unavailable`, or `""` |
+| `limited_by` | what keeps older events out of reach, even when the window is full: `index_event_limit` (`console.index_max_events`), `index_byte_budget` (64 MiB), `analysis_sample` (newest 16,384 events), `history_unavailable`, or `""` |
 
 It speaks of evidence still stored. What on-disk retention already deleted is
 not known to the console. The overview also separates what visitors did from
@@ -1840,3 +1839,233 @@ Nothing new is needed: whatever names an address or campaign requires
 `evidence.read`; `/digest` and `/posture` show counts and dates to `analysis.read`.
 `/system` has a component `visitor_memory` and `/admin/settings` the setting
 `console.visitor_memory_days`. Files are described in ADR-0031.
+
+## Round 12: answers an operator can act on (ADR-0032)
+
+Responses are from the large demo history with the visitor memory on.
+
+### Visitors and events of a window
+
+`visitors` in `/overview`, `/digest` and `/sources`, and `window_visitors` in
+`/visit-groups`, are one figure from one function: who came in the window. Where the
+index does not reach the start of the window it is completed from the visitor memory.
+
+```json
+"visitors": {
+ "total": 1075,
+ "by_severity": {"critical": 391, "high": 416, "medium": 19, "low": 237, "info": 0, "none": 12},
+ "only_remembered": 545,
+ "local": {"this_machine": 0, "other": 0, "note": ""},
+ "period": {"since": "2026-12-18T07:10:55.19008Z", "until": "2026-12-25T07:10:55.19008Z",
+  "covers_since": "2026-12-18T07:10:55.19008Z", "complete": true, "limited_by": "", "note": ""}
+}
+```
+
+`only_remembered` counts visitors with no event left to open. `period` says what a
+figure covers; when `complete` is false, `limited_by` and `note` say why:
+
+```json
+"period": {"since": "2026-12-18T07:10:56.354432Z", "until": "2026-12-25T07:10:56.354432Z",
+ "covers_since": "2026-12-23T15:11:21.154943Z", "complete": false, "limited_by": "index_byte_budget",
+ "note": "Events before 2026-12-23T15:11:22Z may be missing: only the newest events that fit in 64 MiB are kept at hand; older ones are still in the stored files."}
+```
+
+`local` counts contacts from this machine (`this_machine`) and from addresses that are
+not on the Internet (`other`); they are part of the totals. Visits and sources carry
+`locality`. `sources?scope=remembered` has `visitors: null`. Figures of events
+(`totals`, `visitor_events`) still cover only events at hand.
+
+A visit group has `visitors` and `visits` at hand, and `whole_window`
+(`{visitors, visits, undecided}`) when those do not reach the whole window. It is
+`null` for `canary_touched`, which cannot be told from what is remembered.
+
+### Exports
+
+`GET /export/events` and `/export/indicators` take, with `window`, the filters
+`severity`, `reading`, `rule` and `group` of the visit list. Address files of a window
+include remembered addresses. A file has at most 16,384 events and 64 MiB; above that
+413 `export_too_large`. New headers: `X-AegisMesh-Scope`, `-Complete`, `-Covers-Since`,
+`-Limited-By`, `-Source-Keys`, `-Indicators-From-Memory` and `-Undecided-Addresses`
+(remembered addresses the filter cannot judge; they are not in the file).
+
+`GET /export/plan` (`evidence.export`, any export scope) says what each file would hold:
+
+```json
+{"scope": "visits of the last 24h with severity critical or above", "as_of": "2026-12-25T07:10:58.096887Z",
+ "events": {"total": 973, "visitor_events": 706, "tool_signals": 267, "period": {"complete": true, "...": ""},
+  "files": [{"format": "cef", "bytes": 408321, "fits": true, "reason": ""},
+   {"format": "syslog-rfc5424", "bytes": 252454, "fits": true, "reason": ""},
+   {"format": "otlp-json", "bytes": 522616, "fits": true, "reason": ""},
+   {"format": "ecs", "bytes": 1805773, "fits": true, "reason": ""}]},
+ "addresses": {"source_keys": 75, "included": 75, "merged": 0, "not_an_address": 0, "not_global": 0,
+  "not_global_reasons": {}, "from_memory": 0, "undecided": 0, "period": {"complete": true, "...": ""},
+  "files": [{"format": "txt", "bytes": 1527, "fits": true, "reason": ""},
+   {"format": "csv", "bytes": 17307, "fits": true, "reason": ""},
+   {"format": "stix", "bytes": 376238, "fits": true, "reason": ""}]},
+ "limits": {"events_per_file": 16384, "bytes_per_file": 67108864, "at_once": 3}}
+```
+
+It takes about 1 s for 24 hours and 1.5 s for 7 days on this history, and is
+remembered for a moment. `tool_signals` are conclusions of AegisMesh in the file.
+
+### Limits of requests and downloads
+
+A download is made first, kept compressed in memory, and then sent without holding a
+request slot. Two files are made at once; 16 are sent at once, 6 per tenant and 3 per
+principal, counted by its id over all its keys and sessions. A file may take 30 s plus
+its size at 64 KiB/s, and no part of it longer than 15 s. A request slot covers only the
+work: the body is read before it, and the answer, which has 15 s of its own, is written
+after it. Open requests are limited to 64 per tenant, 32 per principal and 32 without
+sign-in, and finished answers to 8 MiB per tenant. Any request can therefore answer 429
+`too_many_requests` or 503 `unavailable`, with `Retry-After`. The answer to a change is
+never dropped for its size.
+
+### Keys for the own account
+
+A key somebody makes for their own account, by any route, lasts at most as long as the
+credential in use. `GET /me/keys` has `latest_expiry` (null without a limit) and `rule`;
+asking for more is 409 `key_outlives_yours`. Without `expires_in_days` the key gets the
+time that is left, if that is less than the default. This is no boundary against a
+holder of `accounts.manage`, see ADR-0032.
+
+### Campaigns
+
+`shared.{rule_ids,client_families,sensor_kinds,stages}` count, for each value, the
+`sessions` and `sources` that have it. Only a value that all have is shared; the flat
+lists are unions. A step has `sessions`, `sessions_unknown` (visits that went on past the
+kept steps) and `rules`. A visit names `planted_credential_ids` and
+`planted_instruction_ids`, never values, and its `client_families`.
+
+```json
+"shared": {"rule_ids": [{"value": "COR-004", "sessions": 3, "sources": 3}, {"value": "COR-005", "sessions": 2, "sources": 2}],
+ "client_families": ["..."], "sensor_kinds": ["..."], "stages": ["..."]},
+"steps": [{"index": 0, "occurrence": 1, "shape": "GET /v1/models", "sensor_kind": "http", "stage": "discovery",
+  "sessions": 3, "sessions_unknown": 0, "rules": [{"value": "LLM-001", "sessions": 3, "sources": 3}]}]
+```
+
+### Folded notices
+
+A notice with `overflow: true` covers one rule in one period, and `events` counts the
+events in it. The event list with exactly this `rule`, `since` and `until` finds
+`count` events. `events` is null for new campaigns and for notices of an older version.
+
+```json
+{"id": "ntf_2fb0aeed6765cca0", "kind": "agent_canary", "severity": "high", "overflow": true, "rule_id": "AGT-001",
+ "title": "58 times an instruction planted for AI agents was followed",
+ "summary": "Between 23 December 2026 20:19 and 25 December 2026 06:49 UTC, 58 events match rule AGT-001, from 58 addresses. They came faster than the inbox lists them, so they are counted together; some may also have a notice of their own.",
+ "created_at": "2026-12-23T20:19:32.008943Z", "updated_at": "2026-12-25T06:49:45.510943Z", "group_count": 58,
+ "events": {"rule": "AGT-001", "since": "2026-12-23T20:19:32.008943Z", "until": "2026-12-25T06:49:45.510943Z",
+  "count": 58, "source_count": 58, "sources": [{"source": "192.0.2.141", "locality": "internet", "events": 1}],
+  "period": {"complete": true, "...": ""}}}
+```
+
+### Audit records
+
+`GET /audit` adds `label` to each record: the action in plain words, as an attempt when
+`outcome` is not `ok`, and `""` for an action this version does not know. It is not part
+of the record or its hash, and downloads do not have it. The detail of
+`investigation.delete` names origin, dates, status, priority and severity, but neither
+the title nor an address.
+
+```json
+{"actor_id": "cfg:admin", "seq": 4, "time": "2026-12-25T07:31:19.91129Z", "actor": "admin", "role": "admin", "action": "investigation.delete", "target": "inv_QMFJcdo3xlnINKwyUpvCjEyRc8cdTd39oRTrBtCQEBI", "outcome": "ok", "remote": "192.0.2.1", "detail": "events=16 kept_events=16 kept_bytes=15687 notes=1 origin=session:f8be46271d16bb13816334693c37635d created=2026-12-25T07:31Z status=open priority=medium severity=critical first_event=2026-12-25T07:09Z last_event=2026-12-25T07:09Z", "prev_hash": "4376d09a6dfdfeac2b055e5f1eaaabfacc7c9112c9de18c7abe134e79ac2a40e", "hash": "02dfb806c72d4d581021338b0375865a6e06734d2abb878d67badaa26f20afce", "label": "Deleted a case for good"}
+```
+
+### What a deletion destroys
+
+`GET /investigations/{id}/deletion` (`investigations.delete`) searches the other cases
+and all stored segments when it is asked, for at most 5 s. One search runs at a
+time; others wait briefly and then get 429 or 503 with `Retry-After`. It changes nothing.
+
+```json
+{
+ "id": "inv_Abh2hWFnEs8fTJM2m88pSAVYSJ2zKS7gjBDrYunVET0",
+ "as_of": "2026-12-25T07:35:09.408439Z",
+ "archived": false,
+ "notes": 0,
+ "events": 3,
+ "kept_events": 3,
+ "also_elsewhere": 1,
+ "only_here": 2,
+ "unconfirmed": 0,
+ "only_here_ids": [
+  "7c0ee9bb5de708fc6f007640916e4cf5",
+  "5f3f2e7c502bd2d2c886e07ad4ab4727"
+ ],
+ "unconfirmed_ids": [],
+ "note": "This case has the only copy left of 2 events. Deleting the case destroys it for good. An identical copy of 1 event was found in the stored evidence or in another case. Copies in the stored evidence last until retention removes them."
+}
+```
+
+`kept_events` = `also_elsewhere` + `only_here` + `unconfirmed`. `only_here` is said only
+after a complete search. `unconfirmed` means that a segment is encrypted or unreadable,
+the copy in the case is damaged, or time ran out: treat it like `only_here`. The answer
+holds for `as_of`; retention can remove the other copy later.
+
+### Cases and their visitors
+
+A case has `visit`, the visit it was opened from or the one its only address made, as it
+is now: null for a campaign, for events of several addresses, without `evidence.read`,
+and when nothing is known any more. `visit.id` is null and `reading.summary` empty when
+only the visitor memory knows it (`figures_from: "memory"`). `next_steps` are fixed
+texts; the first is always the reader's own logs.
+
+```json
+{
+ "visit": {
+  "id": "f8be46271d16bb13816334693c37635d",
+  "source": "192.0.2.157",
+  "first_seen": "2026-12-25T07:09:13.547687000Z",
+  "last_seen": "2026-12-25T07:09:51.012687000Z",
+  "event_count": 16,
+  "max_severity": "critical",
+  "reading": {
+   "assessment": "possibly_ai_agent",
+   "summary": "Behaviour is consistent with an AI agent or LLM-driven tool (agent_canary_followed); this is an observation, not attribution.",
+   "basis": [
+    "agent_canary_followed"
+   ]
+  },
+  "figures_from": "index",
+  "visitor": {
+   "seen": "before",
+   "first_seen": "2026-12-22T00:18:37.029687000Z",
+   "visits": 3,
+   "earlier_visits": 2,
+   "previous_visit": "2026-12-25T00:44:53.987687000Z",
+   "started_at": "2026-12-25T07:09:13.547687000Z"
+  }
+ },
+ "next_steps": [
+  {
+   "rule_id": null,
+   "text": "Search your own firewall, VPN, sign-in and cloud logs for the addresses in this case, from the day before the first event until now. AegisMesh only sees its decoys, so it cannot tell whether a real system was reached."
+  },
+  {
+   "rule_id": "HT-001",
+   "text": "Look up where this credential was planted: whoever used it had been there or got it from someone who had. It is fake and opens nothing real, but search your own sign-in logs for the same address."
+  },
+  {
+   "rule_id": "AGT-001",
+   "text": "Read the visit from its start to see where the instruction was picked up. People rarely follow such text, so an automated agent is likely, but this does not prove it."
+  },
+  {
+   "rule_id": "MCP-001",
+   "text": "Watch for the credential being used: that shows up as HT-001, or as COR-008 when it is used in several places."
+  },
+  {
+   "rule_id": null,
+   "text": "Write down in a note what you found, then close the case or keep watching."
+  }
+ ]
+}
+```
+
+`/sessions`, `/sources`, `/sources/{source}` and `/visit-groups` have `cases`: the
+investigations, neither closed nor archived, that hold events of an address in the
+answer, by address. It is null without `investigations.read`. `events` counts the events
+of that address in the case.
+
+```json
+{"cases": {"192.0.2.157": [{"id": "inv_QMFJcdo3xlnINKwyUpvCjEyRc8cdTd39oRTrBtCQEBI", "title": "Synthetic case", "status": "open", "events": 16}]}}
+```

@@ -31,7 +31,7 @@ func analysisDigest(snapshot evidenceindex.Snapshot, source, window string) stri
 	return hex.EncodeToString(digest[:16])
 }
 
-func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, credentials caller) {
 	values, ok := query(w, r, "window", "source", "severity", "reading", "rule", "group", "seen", "limit", "cursor")
 	if !ok {
 		return
@@ -93,7 +93,13 @@ func (s *Server) attackerSessions(w http.ResponseWriter, r *http.Request, _ call
 		body, _ := json.Marshal(nextCursor)
 		next = s.sign(string(body))
 	}
+	listed := []string{}
+	for _, item := range matched[cursor.Offset:end] {
+		listed = append(listed, item.Source)
+	}
 	boundedJSON(w, map[string]any{
+		// Open cases by address, or null without investigations.read.
+		"cases":    s.sourceCases(listed, credentials),
 		"sessions": matched[cursor.Offset:end], "total_matched": len(matched),
 		"next_cursor": next, "as_of": cursor.AsOf, "window": window,
 		"bounds": snapshot, "window_coverage": evidenceview.SampleCoverage(snapshot, asOf.Add(-duration), asOf),

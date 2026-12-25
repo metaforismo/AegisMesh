@@ -1401,9 +1401,9 @@ minutes of an item's first observation increase `group_count` (saturating at
 10⁶) instead of creating items. New evidence-derived items (the three
 observation kinds and `new_campaign`) are limited per tenant to 20 per
 observation-time minute and 60 per wall-clock minute; beyond that, candidates
-fold into one overflow item per kind per 10 wall-clock minutes (titled, since
-2026-12-25, for example "172 more planted-credential alerts in 10 minutes";
-count = folded candidates). Nothing is
+fold into one overflow item per rule per 10 wall-clock minutes. Since ADR-0032 it
+counts the events of that rule in the period of the folded events, not the ten
+minutes in which they were folded. Nothing is
 dropped silently: every folded candidate is counted and its observation stays
 in the event list. Per-tenant ring of 2,000 items (oldest dropped), at most 256
 principals with read state or preferences (least recently active dropped),
@@ -1825,3 +1825,93 @@ the start of the process. An orderly restart does not move it. Deleting one
 address (the evidence would still hold it). Steps of a campaign that left the
 sample. A memory under encryption (needs an identity in the runtime, against
 ADR-0016).
+
+## ADR-0032 — figures, files and limits an operator can act on
+
+Status: accepted (2026-12-25)
+
+**Context.** A second operator did eleven tasks on the large demo history and would not
+have fed a firewall or a SIEM from it. The week had 11,555 events in the overview and
+7,118 in the digest; the week's address file held 362 of 531 addresses without saying
+so, and the 24-hour SIEM and STIX files were refused after the click. A campaign said
+"not performed" of visits that had performed the step. A viewer could outlive the end
+date an administrator had set. A deleted case left only an id behind.
+
+**Decision — one figure for a window.** The figures disagreed because each view read its own
+part: the digest, visits and exports the newest 8,192 events, the overview the whole
+index. The analysis sample is now everything the index can hold (16,384 events, from
+its 64 MiB and at least 4 KiB for each). Who came in a window is computed by one
+function for every view. Where the index does not reach the start of the window, the
+visitor memory (ADR-0031) completes it. Every figure carries its period and says when it
+is incomplete, by what, and since when it is complete. Events cannot be completed from
+the memory, so an event figure for 7 days can stay incomplete, and says so. A test
+compares all views for 1 h, 24 h and 7 d.
+
+**Decision — files say what they lack.** An address file takes remembered addresses
+too. Limits are 16,384 events and 64 MiB, measured before the first byte. A plan says
+beforehand what each file holds and whether it fits. An incomplete file says so in its
+headers and inside. What the filter cannot judge is counted and left out of the
+file. Text a visitor controls stays data in every format.
+
+**Decision — a download holds no shared place.** With files this large, two slow
+clients could keep every other tenant from exporting. A file is made first, under one
+of two places, kept compressed in memory, and sent under neither that place nor a
+request slot. Seats and kept bytes are divided between tenants and between principals,
+by principal id over all its keys. The file is not put on disk, where evidence
+encrypted at rest would lie in the clear. Measured on 13,321 events as ECS: 23.3 MB are
+kept as 2.4 MB, and making the file takes 0.48 s instead of 0.44 s; a temporary file took 0.50 s.
+
+**Decision — a request slot stands for work.** The same pattern existed for any answer:
+eight slow readers, or slow bodies without a sign-in, could hold all eight slots. The
+body is now read before the slot is taken and the answer written after it is returned.
+What a request holds meanwhile is a place among many, divided the same way. The time to
+write an answer starts when it is ready; it had started with the arrival of the request.
+An answer to a change is never refused for its size, because a key is shown only once.
+
+**Decision — a key does not outlive the key that made it.** A key somebody makes for
+their own account ends no later than the credential in use. The store applies this by
+whose account the key is for, not by route. It ends a silent self-extension. **It is no
+boundary against a holder of `accounts.manage`**, who can create a second account or ask
+a colleague; the audit trail records that. Revoking a key does not revoke the keys made
+with it; they end by the same date. Operator tokens in the configuration file have no
+end and cannot make keys for themselves. A sole administrator whose key is ending
+continues with such a token.
+
+**Decision — a folded notice is about its events.** It named ten minutes of the clock while its events
+spanned 20 hours, and left out events that had a notice of their own, so its count
+was not what its link showed. It now covers one rule in one period and is counted from
+the index when it is read.
+
+**Decision — what remains of a deleted case.** The audit trail can never be edited, so
+what goes in stays. A title is operator text and may hold a name or a password; an
+address is personal data. Neither is written. The record keeps what the console wrote
+itself: origin, dates, status, priority, severity and counts. The visit or campaign id
+leads to the addresses while they are known. The alternative, a keyed hash of the title,
+would confirm guesses and help nobody read the trail. Labels of actions are added when
+the trail is read, so records and their hashes do not change.
+
+**Decision — "the only copy" needs a complete search.** The delete dialog asks at the
+moment it opens. The search covers all segments in one pass and reports whether it could
+read them all. Without that, a missing copy is "unconfirmed" and has to be treated as
+the last one. 200 events in 46 MiB take 50 to 160 ms.
+
+**Decision — words.** Rule guidance and recommendations are written for someone who does
+not know the rules. They always send the reader to their own logs, because AegisMesh
+sees only its decoys. They stay fixed text. A case shows its visit as it is now, and
+does not store it: the note it opens with has the reading of that moment.
+
+**Found to be right.** Severity and priority of a case differ by design: one is what the events
+were (up to critical), the other what the team chose (up to high). The count of events
+of a visit includes conclusions of AegisMesh and is split by
+`classification_counts`.
+
+**Consequences.** More memory for the sample, and an export plan of about 1 s (24 h) to
+1.5 s (7 d). Any request can answer 429. The first list after a start reads the
+copies of every open case once: 2.3 s for 1,000 cases of 200 events, 6 ms afterwards.
+
+**Not done.** Completing `canary_touched` over 7 days (the memory does not keep which visits
+called a decoy tool). Events older than the index in an event file; the CLI
+reads the stored files directly, but not more than the same 16,384 events. The reading
+of the visit in the list of cases. Detaching still uses the narrower
+search of ADR-0029, which can ask for `investigations.delete` where a copy exists but was
+stored long after its event, as in the seeded demo.

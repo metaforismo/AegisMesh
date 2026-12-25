@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 // A request slot stands for work: reading evidence and computing an answer. It
@@ -27,6 +28,8 @@ const (
 	answerBytesTenant = 8 << 20
 	// maxBody bounds the JSON body of a request.
 	maxBody = 64 << 10
+	// answerTime is how long a client may take to read an answer.
+	answerTime = 15 * time.Second
 )
 
 func newOpenRequests(tenants []string) *shares {
@@ -89,6 +92,9 @@ func (h *heldResponse) flush(r *http.Request, open *place) {
 	if h.body.Len() > 0 {
 		h.w.Header().Set("Content-Length", strconv.Itoa(h.body.Len()))
 	}
+	// The server counts from the arrival of the request. An answer that took
+	// long to compute would be lost, however fast its client reads.
+	_ = http.NewResponseController(h.w).SetWriteDeadline(time.Now().Add(answerTime))
 	h.w.WriteHeader(h.status)
 	_, _ = h.w.Write(h.body.Bytes())
 }

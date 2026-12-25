@@ -258,6 +258,16 @@ export/delivery or new runtime network destination exists.
   tenants, incremental cursor digest and snapshot copy (the remaining cost of
   the sessions list after an append), configurable inbox bounds.
 
+## Round 12 backend — trust of a second operator (ADR-0032)
+
+- [x] One figure of visitors per window in every view, exports that say what they
+  lack and a plan before the click, downloads and answers that hold no shared place,
+  keys that end with the key that made them, folded notices about their events, plain
+  guidance, cases marked on their visitors, a deletion check.
+- Not done: which remembered visits called a decoy tool, event files older than the
+  index from the console, the wider search for a detach, recognising the
+  operator's own public addresses.
+
 ## Round 11 backend — numbers that agree (ADR-0030)
 
 - [x] Readings that do not contradict correlation rules, one definition of
@@ -265,8 +275,7 @@ export/delivery or new runtime network destination exists.
   campaign exports, server-side visit groups, session filters, ordered and paged
   sources, stated coverage, POS-006 with managed accounts, related visits.
 - Not done: the peer's source port (sensors do not record it, so exports have
-  none), recognising the operator's own public addresses in a blocklist, visit groups
-  beyond the newest 8,192 events (single visits: ADR-0031), how much on-disk retention already
+  none), recognising the operator's own public addresses in a blocklist, how much on-disk retention already
   deleted, and any evaluation of readings on field data.
 
 ## Round 6 backend — permissions, custom roles, editable settings (ADR-0026)

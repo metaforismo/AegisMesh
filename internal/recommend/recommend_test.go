@@ -125,7 +125,7 @@ func TestGenerateCanaryWithoutDetectionStillRecommendsReview(t *testing.T) {
 		t.Fatalf("canary invocation without detection should be reviewable: %+v", report)
 	}
 	rec := report.Recommendations[0]
-	if rec.Classification != event.ClassificationCanaryHit || len(rec.RuleIDs) != 0 || !strings.Contains(rec.Summary, "canary invocation") {
+	if rec.Classification != event.ClassificationCanaryHit || len(rec.RuleIDs) != 0 || !strings.Contains(rec.Summary, "A trap was triggered") {
 		t.Fatalf("unexpected canary recommendation: %+v", rec)
 	}
 }

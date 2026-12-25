@@ -42,7 +42,7 @@ func sourceHash(source string) string {
 // sources lists addresses from the index (scope=indexed, the default) or from
 // the visitor memory (scope=remembered), which reaches further back. The two are
 // never mixed in one list: figures_from names where its figures come from.
-func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) sources(w http.ResponseWriter, r *http.Request, credentials caller) {
 	values, ok := query(w, r, "window", "scope", "seen", "sort", "limit", "cursor")
 	if !ok {
 		return
@@ -164,16 +164,16 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
 		})
 		next = s.sign(string(body))
 	}
+	listed := make([]string, len(sources))
+	for i := range sources {
+		listed[i] = sources[i].Source
+	}
 	figures, coverage, visitors := figuresMemory, (*evidenceview.WindowCoverage)(nil), (*evidenceview.WindowVisitors)(nil)
 	if !remembered {
 		indexed := evidenceview.IndexCoverage(s.index.Stats(), from, now)
 		everyone := s.windowVisitors(from, now)
 		figures, coverage, visitors = figuresIndex, &indexed, &everyone
-		names := make([]string, len(sources))
-		for i := range sources {
-			names[i] = sources[i].Source
-		}
-		for i, about := range s.memory.About(names) {
+		for i, about := range s.memory.About(listed) {
 			sources[i].Memory = about
 		}
 	}
@@ -186,12 +186,14 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request, _ caller) {
 		"window_coverage": coverage,
 		// Everyone who came in the window, also those with no event left to open.
 		// Null for the remembered list, which has them all.
-		"visitors":       visitors,
+		"visitors": visitors,
+		// Open cases by address, or null without investigations.read.
+		"cases":          s.sourceCases(listed, credentials),
 		"visitor_memory": s.memory.Status(time.Now()),
 	})
 }
 
-func (s *Server) source(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) source(w http.ResponseWriter, r *http.Request, credentials caller) {
 	source := r.PathValue("source")
 	if len(source) == 0 || len(source) > 255 {
 		invalid(w)
@@ -243,6 +245,7 @@ func (s *Server) source(w http.ResponseWriter, r *http.Request, _ caller) {
 		// Whether the address was seen before its latest visit.
 		"latest_visit":   place,
 		"memory":         memory,
+		"cases":          s.sourceCases([]string{source}, credentials),
 		"visitor_memory": s.memory.Status(time.Now()),
 	})
 }

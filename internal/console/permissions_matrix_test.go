@@ -103,6 +103,7 @@ var builtinRouteAccess = map[string]string{
 	"POST /api/v1/investigations/{id}/archive": "analyst",
 	"POST /api/v1/investigations/{id}/restore": "analyst",
 	"DELETE /api/v1/investigations/{id}":       "admin",
+	"GET /api/v1/investigations/{id}/deletion": "admin",
 	// Round 11 routes (visit groups).
 	"GET /api/v1/visit-groups": "viewer",
 	// Round 12 routes (what a download would hold).

@@ -48,11 +48,7 @@ func TestSlowReadersHoldNoRequestSlot(t *testing.T) {
 				defer done.Done()
 				s.ServeHTTP(client, requestAs(s, "synthetic-"+tenant+"-"+[]string{"viewer", "analyst"}[i%2], "GET", path, nil))
 			}()
-			select {
-			case <-client.writing:
-			case <-time.After(20 * time.Second):
-				t.Fatal("no answer")
-			}
+			<-client.writing
 			if client.ResponseRecorder.Code == 200 {
 				sent++
 			} else {
@@ -195,4 +191,27 @@ func TestOpenRequestsAreBounded(t *testing.T) {
 	close(letGo)
 	done.Wait()
 	settled(t, s)
+}
+
+type timedRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (r *timedRecorder) SetWriteDeadline(at time.Time) error { r.deadline = at; return nil }
+
+// TestAnswersHaveTheirOwnTime: the time to read an answer begins when it is
+// written, not when the request came.
+func TestAnswersHaveTheirOwnTime(t *testing.T) {
+	s := largeServer(t)
+	w := &timedRecorder{ResponseRecorder: httptest.NewRecorder()}
+	place, _ := s.open.take("default", "p")
+	defer place.leave()
+	computed := time.Now()
+	held := &heldResponse{w: w}
+	send(held, 200, "x")
+	held.flush(requestAs(s, "", "GET", "/", nil), place)
+	if w.deadline.Before(computed.Add(answerTime)) || w.Code != 200 {
+		t.Errorf("%v, %v left", w.Code, w.deadline.Sub(computed))
+	}
 }

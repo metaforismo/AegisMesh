@@ -199,6 +199,8 @@ type Options struct {
 	// Stored confirms that an event is still in the stored segments. Set it only
 	// for the tenant that owns them; nil means never confirmed.
 	Stored Stored
+	// Find is the same for many events, and says whether the search was complete.
+	Find Find
 }
 
 // New opens a store that keeps annotations only.
@@ -215,7 +217,7 @@ func Open(dir string, options Options) (*Store, error) {
 		return nil, err
 	}
 	store := &Store{index: options.Index, requireIndexed: options.RequireIndexed, keep: options.Keep,
-		stored: options.Stored, root: root}
+		stored: options.Stored, find: options.Find, root: root}
 	if err := store.open(); err != nil {
 		if store.dir != nil {
 			store.dir.Close()

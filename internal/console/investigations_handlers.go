@@ -46,6 +46,10 @@ type investigationDetail struct {
 	// Evidence says for each attached event whether it is kept, only in the
 	// index, gone or altered.
 	Evidence []investigations.Attached `json:"evidence"`
+	// Visit is the visit the case is about, or null: see caseVisit.
+	Visit *CaseVisit `json:"visit"`
+	// NextSteps says what to check, in order.
+	NextSteps []CaseStep `json:"next_steps"`
 }
 
 type investigationItem struct {
@@ -93,18 +97,21 @@ func summarizeCase(evidence investigations.Evidence) caseSummary {
 	return out
 }
 
-func caseDetail(investigation investigations.Investigation, evidence investigations.Evidence) investigationDetail {
+func (s *Server) caseDetail(investigation investigations.Investigation, evidence investigations.Evidence, credentials caller) investigationDetail {
 	activity := investigation.Activity
 	if activity == nil {
 		activity = []investigations.Activity{}
 	}
+	summary := summarizeCase(evidence)
 	return investigationDetail{
 		Investigation: investigation,
 		Notes:         append([]investigations.Note{}, investigation.Notes...),
 		Events:        evidence.Summaries,
 		Activity:      append([]investigations.Activity{}, activity...),
-		Summary:       summarizeCase(evidence),
+		Summary:       summary,
 		Evidence:      evidence.Items,
+		Visit:         s.caseVisit(investigation, evidence, credentials),
+		NextSteps:     caseSteps(summary.RuleIDs),
 	}
 }
 
@@ -166,14 +173,14 @@ func (s *Server) listCases(w http.ResponseWriter, r *http.Request, credentials c
 	send(w, 200, map[string]any{"investigations": items})
 }
 
-func (s *Server) getCase(w http.ResponseWriter, r *http.Request, _ caller) {
+func (s *Server) getCase(w http.ResponseWriter, r *http.Request, credentials caller) {
 	investigation, evidence, err := s.cases.Detail(r.PathValue("id"), false)
 	if err != nil {
 		s.caseError(w, err)
 		return
 	}
 
-	send(w, 200, caseDetail(investigation, evidence))
+	send(w, 200, s.caseDetail(investigation, evidence, credentials))
 }
 
 func (s *Server) caseError(w http.ResponseWriter, err error) {
@@ -233,16 +240,16 @@ func (s *Server) caseResultDetail(
 		return
 	}
 
-	s.sendCase(w, investigation.ID, status)
+	s.sendCase(w, credentials, investigation.ID, status)
 }
 
-func (s *Server) sendCase(w http.ResponseWriter, id string, status int) {
+func (s *Server) sendCase(w http.ResponseWriter, credentials caller, id string, status int) {
 	current, evidence, err := s.cases.Detail(id, false)
 	if err != nil {
 		s.caseError(w, err)
 		return
 	}
-	send(w, status, caseDetail(current, evidence))
+	send(w, status, s.caseDetail(current, evidence, credentials))
 }
 
 func actorOf(credentials caller) investigations.Actor {
@@ -407,9 +414,13 @@ var errAudit = errors.New("audit trail is unavailable")
 func (s *Server) deleteCase(w http.ResponseWriter, r *http.Request, credentials caller) {
 	id := r.PathValue("id")
 	detail := ""
+	// An archived case is read-only, so this is what will be deleted.
+	investigation, evidence, err := s.cases.Detail(id, false)
+	if err != nil {
+		evidence = investigations.Evidence{} // Delete says what is wrong
+	}
 	released, err := s.cases.Delete(id, func(released investigations.Released) error {
-		detail = fmt.Sprintf("events=%d kept_events=%d kept_bytes=%d notes=%d",
-			released.Events, released.KeptEvents, released.KeptBytes, released.Notes)
+		detail = deletedCase(released, investigation, summarizeCase(evidence))
 		if s.recordDetail(r, credentials.session.Principal, "investigation.delete", id, "ok", detail) != nil {
 			return errAudit
 		}
@@ -488,7 +499,7 @@ func (s *Server) detachCase(w http.ResponseWriter, r *http.Request, credentials 
 		}
 		s.caseError(w, err)
 	case err == nil && detail != "":
-		s.sendCase(w, investigation.ID, 200) // already audited
+		s.sendCase(w, credentials, investigation.ID, 200) // already audited
 	default:
 		s.caseResult(w, r, credentials, investigation, err, action, 200)
 	}

@@ -8,6 +8,22 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Added
 
+- `GET /api/v1/export/plan`: what each address or event file would hold, how large it
+  is and whether it fits, before the click (ADR-0032). Window exports take the filters
+  `severity`, `reading`, `rule` and `group` of the visit list.
+- One figure of visitors per window (`visitors`, `window_visitors`) in the overview,
+  the digest, the source list and the visit groups, completed from the visitor memory,
+  with the period it covers. Contacts from this machine and private addresses are
+  marked and counted.
+- `GET /api/v1/investigations/{id}/deletion`: which copies of evidence exist nowhere
+  else, which were found again and which could not be confirmed.
+- A case shows its visit with its reading and the visitor's earlier visits, and what to
+  check next. Lists of visits and addresses carry the open cases (`cases`).
+- A campaign counts for each value how many visits and sources have it (`shared`); a
+  visit names the planted credentials and instructions it sent back, by id.
+- Audit records are read with a `label` in plain words. The record of a deleted case
+  names its origin, dates, status, priority and severity.
+
 - **Visitor memory** (ADR-0031): the console remembers a bounded summary of every
   address, so it can say whether one was here before when its events have left the
   analysis sample, the index or the stored evidence. `/sources?scope=remembered`
@@ -275,6 +291,17 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Fixed
 
+- The digest, visits and exports looked at the newest 8,192 events and the overview at
+  the whole index, so the same week had two sizes.
+- An address file for 7 days left out most addresses without saying so.
+- A campaign said "not performed" of visits that had skipped an earlier step.
+- A slow reader could hold an export place, or a request slot, and keep other tenants
+  waiting; so could slow request bodies without a sign-in.
+- An answer that took long to compute could lose its connection, because its 15 seconds
+  counted from the arrival of the request.
+- A folded notice named ten minutes of the clock instead of the time of its events, and
+  its count was not what its link showed.
+- Undecided addresses in an address file came in random order.
 - COR-008 (decoy credential presented after contact with another sensor) was
   missed when the earlier contact reached the correlation engine after the
   replay. Event time decides now, not the order of arrival.
@@ -345,6 +372,25 @@ changes bump MINOR). Numbers in parentheses are merged pull requests.
 
 ### Compatibility
 
+- **Any console request can answer 429 or 503 with `Retry-After`**, not only downloads:
+  open requests, downloads and waiting answers now have shares per tenant and per
+  principal. Scripts should wait and try again.
+- Exports hold up to 16,384 events and 64 MiB instead of 8,192 and 2 MiB. A file above
+  that is refused with 413 `export_too_large`, not 503. The same limits hold for
+  `aegismesh export`, `digest`, `campaigns` and `posture`.
+- A 7-day address file has many more addresses, because remembered ones are included.
+  Scripts should read `X-AegisMesh-Complete`.
+- Session, campaign and digest counts cover up to 16,384 events, so they are higher on a busy
+  node. Campaign steps are matched by what was done, so their counts can change too.
+- A key made for the own account can no longer last longer than the credential in use
+  (409 `key_outlives_yours`). Existing keys keep their dates.
+- Folded inbox notices are one per rule, not one per kind. Titles and summaries of
+  notices are worded differently; `kind` values are the same. Stored notices stay.
+- Rule descriptions, guidance and recommendation texts are worded differently, in the
+  API and in `aegismesh rules` and `recommend`; a recommendation has four next steps
+  instead of three. Ids and schemas are the same.
+- Nothing stored changes its format, and no setting is new. Audit records written before
+  stay valid; the detail of `investigation.delete` has more parts after the known ones.
 - **The console state directory now holds visitor addresses** (ADR-0031) for up to
   `storage.retention.max_age_days` after their last event, also when their evidence was
   deleted earlier by count or size. Treat its backups like evidence, or set

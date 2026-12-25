@@ -2,6 +2,7 @@ package investigations
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -205,6 +206,11 @@ func (s *Store) keptBy(eventID string) *record {
 // It returns false whenever it cannot confirm that the event is still there.
 type Stored func(id string, at time.Time) (event.Envelope, bool)
 
+// Find looks for local events, given with their times, in all stored segments
+// until ctx ends. complete reports that a missing event is not stored; it is
+// false whenever a part could not be read.
+type Find func(ctx context.Context, wanted map[string]time.Time) (found map[string]event.Envelope, complete bool)
+
 // dropping reports whether detaching would remove a stored copy, or the record
 // of one that is damaged, and whether no durable copy remains (see elsewhere).
 // Anything unreadable, altered or unconfirmed makes this the last copy. Callers hold the write lock,
@@ -256,11 +262,6 @@ func copyID(line []byte) string {
 // it can hold an event whose segment retention has already deleted, and forgets
 // it at the next eviction or restart.
 func (s *Store) elsewhere(id, eventID, hash string, at time.Time) bool {
-	same := func(candidate event.Envelope) bool {
-		line, ok := encodeCopy(candidate)
-		digest := sha256.Sum256(line)
-		return ok && hex.EncodeToString(digest[:]) == hash
-	}
 	for _, other := range s.snapshot() {
 		if other.item.ID == id {
 			continue
@@ -275,7 +276,14 @@ func (s *Store) elsewhere(id, eventID, hash string, at time.Time) bool {
 		return false
 	}
 	found, ok := s.stored(eventID, at)
-	return ok && same(found)
+	return ok && sameRecord(found, hash)
+}
+
+// sameRecord reports that an envelope, as it would be stored, has this hash.
+func sameRecord(candidate event.Envelope, hash string) bool {
+	line, ok := encodeCopy(candidate)
+	digest := sha256.Sum256(line)
+	return ok && hex.EncodeToString(digest[:]) == hash
 }
 
 // encodeCopy returns the exact line to store, after checking that it reads back

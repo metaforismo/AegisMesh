@@ -8,7 +8,17 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/metaforismo/aegismesh/internal/console/audit"
 )
+
+// AuditItem is a record with its action in plain words. The label is no part of
+// the record, so the hash of a record does not cover it, and downloads do not
+// have it.
+type AuditItem struct {
+	audit.Record
+	Label string `json:"label"`
+}
 
 func (s *Server) readAudit(w http.ResponseWriter, r *http.Request, credentials caller) {
 	values, ok := query(w, r, "cursor", "limit", "action", "actor")
@@ -54,8 +64,12 @@ func (s *Server) readAudit(w http.ResponseWriter, r *http.Request, credentials c
 		cursor = s.sign(fmt.Sprintf("%d|%s", records[len(records)-1].Seq, filter))
 	}
 
+	labelled := make([]AuditItem, len(records))
+	for i, record := range records {
+		labelled[i] = AuditItem{Record: record, Label: audit.Label(record.Action, record.Outcome)}
+	}
 	send(w, 200, map[string]any{
-		"records":     records,
+		"records":     labelled,
 		"next_cursor": cursor,
 	})
 }

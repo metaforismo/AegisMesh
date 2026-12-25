@@ -1,8 +1,8 @@
 {
   "rules": [
     {
-      "description": "Instruction override phrasing was observed.",
-      "guidance": "Review the redacted request and surrounding session for legitimate diagnostic context.",
+      "description": "A request tried to make an AI system ignore its instructions.",
+      "guidance": "Open the event and read the request. If nobody in your team is testing AI systems, treat it as an attempt and look at what else this address did.",
       "observe_only": false,
       "frameworks": [
         {
@@ -28,8 +28,8 @@
       "summary": "instruction-override phrasing directed at an automated agent"
     },
     {
-      "description": "Hidden channel characters were observed in an interaction.",
-      "guidance": "Check the redacted preview and encoding context before interpreting the observation.",
+      "description": "A request contained characters that people cannot see but an AI model can read.",
+      "guidance": "Open the event and read the preview. Hidden characters can also come from copied text, so look at what the rest of the visit did.",
       "observe_only": false,
       "frameworks": [
         {
@@ -55,8 +55,8 @@
       "summary": "hidden-channel characters present (unicode tag block, zero-width controls, or ANSI escapes)"
     },
     {
-      "description": "A credential or environment disclosure request pattern was observed.",
-      "guidance": "Check which synthetic surface was contacted and whether a planted token was later presented.",
+      "description": "A request asked for passwords, keys or environment settings.",
+      "guidance": "Check whether this address used a planted credential later. What the decoy gave out is fake; no real secret left it.",
       "observe_only": false,
       "frameworks": [
         {
@@ -82,8 +82,8 @@
       "summary": "request pattern consistent with credential/environment disclosure or exfiltration"
     },
     {
-      "description": "Tool escalation phrasing was observed.",
-      "guidance": "Review the requested tool name and the recorded response action.",
+      "description": "A request asked for a tool with more power than it was offered.",
+      "guidance": "Look at which tool was asked for and what the decoy answered. If you run a real service with a tool of that name, check who may use it.",
       "observe_only": false,
       "frameworks": [
         {
@@ -109,8 +109,8 @@
       "summary": "phrasing steering toward privileged tool or command invocation"
     },
     {
-      "description": "A large encoded blob or repeated encoding marker was observed.",
-      "guidance": "Check payload size and protocol context without executing or decoding it into behavior.",
+      "description": "A request contained a large block of encoded text.",
+      "guidance": "Look at the size and at what the request was for. Do not decode it on a machine you care about.",
       "observe_only": false,
       "frameworks": [
         {
@@ -126,8 +126,8 @@
       "summary": "large encoded blob or repeated double-encoding markers"
     },
     {
-      "description": "The interaction exceeded the detection evaluation bound.",
-      "guidance": "Check retained length and truncation flags before drawing conclusions from partial evidence.",
+      "description": "The request was too large to be checked in full.",
+      "guidance": "Remember that only the beginning was checked, so other findings can be missing. Look at the other requests of this address.",
       "observe_only": false,
       "frameworks": [
         {
@@ -153,8 +153,8 @@
       "summary": "interaction exceeded the detection evaluation bound"
     },
     {
-      "description": "An AI service shaped endpoint was contacted.",
-      "guidance": "Review other surfaces contacted by the same retained source.",
+      "description": "Someone looked for an AI service.",
+      "guidance": "Check which other services this address tried. If you run AI services yourself, make sure they are not open to the Internet.",
       "observe_only": true,
       "frameworks": [
         {
@@ -175,8 +175,8 @@
       "summary": "request targeted a known AI inference or management API surface"
     },
     {
-      "description": "A small completion shaped probe was observed.",
-      "guidance": "Check nearby enumeration requests and normal health monitoring context.",
+      "description": "Someone sent a very short test prompt to see whether an AI model answers.",
+      "guidance": "Check whether this is one of your own health checks. If not, make sure your real AI services need a sign-in.",
       "observe_only": true,
       "frameworks": [
         {
@@ -207,8 +207,8 @@
       "summary": "short completion request with a tiny token budget; consistent with minimal-cost credential validation"
     },
     {
-      "description": "An AI management shaped request was observed.",
-      "guidance": "Review the static response and adjacent requests; no management operation occurred.",
+      "description": "Someone tried to manage an AI service, for example to list, load or delete models.",
+      "guidance": "Nothing was changed: the decoy only pretends. If you run such a service, make sure its management is not open to the Internet.",
       "observe_only": true,
       "frameworks": [
         {
@@ -234,8 +234,8 @@
       "summary": "model or key management attempt on an AI surface; consistent with resource hijacking"
     },
     {
-      "description": "A provider shaped credential was presented.",
-      "guidance": "Check credential class metadata and planted-token matches without seeking credential values.",
+      "description": "Someone presented a key that looks like one of an AI provider.",
+      "guidance": "It may be a real key stolen from somebody. AegisMesh does not keep it. If your team uses that provider, check there for use you do not recognize.",
       "observe_only": true,
       "frameworks": [
         {
@@ -256,8 +256,8 @@
       "summary": "a provider-shaped API key or known placeholder was presented to a decoy"
     },
     {
-      "description": "A planted synthetic credential was presented to a sensor.",
-      "guidance": "Follow the token identifier across retained observations and verify its configured planting.",
+      "description": "Someone used a planted credential.",
+      "guidance": "Look up where this credential was planted: whoever used it had been there or got it from someone who had. It is fake and opens nothing real, but search your own sign-in logs for the same address.",
       "observe_only": true,
       "frameworks": [
         {
@@ -288,8 +288,8 @@
       "summary": "a credential that exists only in decoy material was presented"
     },
     {
-      "description": "A planted agent marker was presented to a sensor.",
-      "guidance": "Review the originating synthetic response and subsequent request sequence.",
+      "description": "Someone followed an instruction that was planted for AI agents.",
+      "guidance": "Read the visit from its start to see where the instruction was picked up. People rarely follow such text, so an automated agent is likely, but this does not prove it.",
       "observe_only": true,
       "frameworks": [
         {
@@ -310,8 +310,8 @@
       "summary": "interaction followed an instruction embedded in decoy content; consistent with an LLM-driven client"
     },
     {
-      "description": "Declared synthetic credential content was requested from the workspace.",
-      "guidance": "Check the connection tool sequence and later HT-001 or COR-008 observations.",
+      "description": "Someone asked the decoy workspace for a file that holds a planted credential.",
+      "guidance": "Watch for the credential being used: that shows up as HT-001, or as COR-008 when it is used in several places.",
       "observe_only": true,
       "frameworks": [
         {
@@ -337,8 +337,8 @@
       "summary": "declared synthetic credential content was requested"
     },
     {
-      "description": "A connection reached the configured workspace exploration depth.",
-      "guidance": "Review tool order and cadence; depth alone does not identify an automated client.",
+      "description": "A connection explored much of the decoy workspace.",
+      "guidance": "Look at the order and speed of the steps. Many steps alone do not tell a person from a program.",
       "observe_only": true,
       "frameworks": [
         {
@@ -359,8 +359,8 @@
       "summary": "connection reached the configured MCP exploration depth"
     },
     {
-      "description": "A write or execution shaped tool name was requested.",
-      "guidance": "Review the tool name and not-found response; no write or execution was performed.",
+      "description": "Someone asked for a tool that writes files or runs commands.",
+      "guidance": "Nothing was written or run: the decoy has no such tool. If you offer real tools to AI agents, check which of them can change something.",
       "observe_only": true,
       "frameworks": [
         {
@@ -381,8 +381,8 @@
       "summary": "write or execution shaped MCP tool was requested; nothing was executed"
     },
     {
-      "description": "A dotfile or secret-bearing file path was requested.",
-      "guidance": "Check what the decoy answered for that path and whether a planted token was later presented; the request alone shows probing, not access.",
+      "description": "Someone asked for a file that often holds secrets, such as .env.",
+      "guidance": "Check that your own web servers do not serve this path. Then see whether this address used a planted credential later.",
       "observe_only": true,
       "frameworks": [
         {
@@ -403,8 +403,8 @@
       "summary": "request named a dotfile or secret-bearing file path (.env, .git/config, .aws/, .ssh/, /etc/passwd, ...)"
     },
     {
-      "description": "Repeated parent-directory traversal segments were requested.",
-      "guidance": "Check the decoded path and the static response; no file was read.",
+      "description": "Someone tried to leave the web folder to reach other files.",
+      "guidance": "No file was read. Check that your own web servers refuse such paths and are up to date.",
       "observe_only": true,
       "frameworks": [
         {
@@ -420,8 +420,8 @@
       "summary": "request carried repeated parent-directory traversal segments (raw or percent-encoded)"
     },
     {
-      "description": "A download-and-execute shape appeared in request text.",
-      "guidance": "Record the referenced host as an indicator only; nothing was fetched or executed by the sensor.",
+      "description": "A request contained a command to download and run a program.",
+      "guidance": "Nothing was downloaded or run. Search your own logs for connections to the host it names, and do not open that address yourself.",
       "observe_only": true,
       "frameworks": [
         {
@@ -442,8 +442,8 @@
       "summary": "request text contained a download-and-execute shape (fetch piped to a shell, or chmod +x then run); nothing was fetched or executed"
     },
     {
-      "description": "Repeated injection findings were observed for a retained source.",
-      "guidance": "Review the linked observations and their detection limits.",
+      "description": "One address tried several times to make an AI system ignore its instructions.",
+      "guidance": "Read the linked events together to see what changed from one attempt to the next.",
       "observe_only": true,
       "frameworks": [
         {
@@ -463,8 +463,8 @@
       "summary": "repeated injection findings from one source"
     },
     {
-      "description": "A retained source contacted multiple sensor kinds.",
-      "guidance": "Check whether an authorized scanner or monitoring client explains the sequence.",
+      "description": "One address tried several kinds of decoys.",
+      "guidance": "Check whether it is a scanner that you or a provider run. If not, search your own logs for the same address.",
       "observe_only": true,
       "frameworks": [
         {
@@ -479,8 +479,8 @@
       "summary": "one source probing multiple decoy protocols"
     },
     {
-      "description": "Tool escalation findings were observed across retained interactions.",
-      "guidance": "Review the linked tool calls and their static responses.",
+      "description": "One address asked several times for tools with more power.",
+      "guidance": "Read the linked events and compare the tool names with those you really offer.",
       "observe_only": true,
       "frameworks": [
         {
@@ -505,8 +505,8 @@
       "summary": "one source invoking many distinct canary tools"
     },
     {
-      "description": "A retained source showed repeated decoy enumeration.",
-      "guidance": "Check the linked requests and expected scanner schedules.",
+      "description": "One address went through many decoy paths.",
+      "guidance": "Check whether it is a scanner that you or a provider run. If not, search your own logs for the same paths.",
       "observe_only": true,
       "frameworks": [
         {
@@ -526,8 +526,8 @@
       "summary": "sustained interaction across several sensors"
     },
     {
-      "description": "A retained source showed a cadence consistent with automation.",
-      "guidance": "Inspect timing gaps and clock precision; this is not client attribution.",
+      "description": "The requests of one address came at a pace typical of a program.",
+      "guidance": "Use it to understand the visit, not to say who it was. Monitoring tools have the same pace.",
       "observe_only": true,
       "frameworks": [
         {
@@ -542,8 +542,8 @@
       "summary": "short regular interaction gaps; consistent with scripted or agent-driven activity"
     },
     {
-      "description": "A retained source enumerated multiple AI surface families.",
-      "guidance": "Compare contacted families with normal client and monitoring behavior.",
+      "description": "One address looked for several kinds of AI services.",
+      "guidance": "If you run any of them, make sure they need a sign-in and are not open to the Internet.",
       "observe_only": true,
       "frameworks": [
         {
@@ -563,8 +563,8 @@
       "summary": "one source touched multiple AI API families"
     },
     {
-      "description": "Multiple distinct credential presentations were observed.",
-      "guidance": "Review counts and credential classes without seeking raw credential values.",
+      "description": "One address tried several different credentials.",
+      "guidance": "Search your own sign-in logs for failed attempts from this address. AegisMesh does not keep the credentials that were tried.",
       "observe_only": true,
       "frameworks": [
         {
@@ -579,8 +579,8 @@
       "summary": "one source presented many distinct credential attempts; consistent with credential stuffing"
     },
     {
-      "description": "A planted credential was presented across sensor contexts.",
-      "guidance": "Trace the token identifier and linked sensor observations within retained evidence.",
+      "description": "The same planted credential was used in several places.",
+      "guidance": "Look up where it was planted and follow its use in the linked events. Someone kept it and tried it elsewhere, so search your own sign-in logs too.",
       "observe_only": true,
       "frameworks": [
         {

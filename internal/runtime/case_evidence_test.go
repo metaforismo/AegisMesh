@@ -409,3 +409,53 @@ func TestDetachCountsOnlyDurableCopies(t *testing.T) {
 		detach(t, base, opened.ID, original.ID, "synthetic-analyst", 200)
 	})
 }
+
+// What a deletion would destroy is found out in the stored evidence itself.
+func TestCaseDeletionLooksForOtherCopies(t *testing.T) {
+	cfg := consoleConfig(t)
+	system, base := consoleSystem(t, cfg)
+	first, second := decoyEvent(t, system, base, "/one"), decoyEvent(t, system, base, "/two")
+	opened := createCaseJSON(t, base, first.ID, second.ID)
+	check := func(stage string, elsewhere, only, unconfirmed int, words string) {
+		t.Helper()
+		response := callAPI(t, base, "GET", "/api/v1/investigations/"+opened.ID+"/deletion", "synthetic-admin", "", nil, "")
+		var got struct {
+			Kept        int    `json:"kept_events"`
+			Elsewhere   int    `json:"also_elsewhere"`
+			Only        int    `json:"only_here"`
+			Unconfirmed int    `json:"unconfirmed"`
+			Note        string `json:"note"`
+		}
+		if err := json.Unmarshal(response.body, &got); err != nil || response.status != 200 {
+			t.Fatalf("%s: %d %s", stage, response.status, response.body)
+		}
+		if got.Kept != 2 || got.Elsewhere != elsewhere || got.Only != only || got.Unconfirmed != unconfirmed || !strings.Contains(got.Note, words) {
+			t.Errorf("%s: %+v", stage, got)
+		}
+	}
+	// The newest events may still be in the write buffer.
+	check("stored", 2, 0, 0, "last until retention removes them")
+
+	segments, err := system.store.Segments()
+	if err != nil || len(segments) == 0 {
+		t.Fatal(err, len(segments))
+	}
+	locked := filepath.Join(filepath.Dir(segments[0].Path), "events-20200101T000000.000000000Z.jsonl.age")
+	if err := os.WriteFile(locked, []byte("not readable here"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := system.store.Segments(); err != nil || len(after) != len(segments)+1 {
+		t.Fatalf("fixture: %v, %d segments", err, len(after))
+	}
+	check("stored, with an encrypted segment", 2, 0, 0, "identical copy")
+	for _, segment := range segments {
+		if err := os.Remove(segment.Path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("only an encrypted segment left", 0, 0, 2, "Treat this one as the only copy")
+	if err := os.Remove(locked); err != nil {
+		t.Fatal(err)
+	}
+	check("nothing left", 0, 2, 0, "the only copy left of 2 events")
+}
