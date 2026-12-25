@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -17,60 +16,25 @@ import (
 
 	"github.com/metaforismo/aegismesh/internal/config"
 	"github.com/metaforismo/aegismesh/internal/console/auth"
-	"github.com/metaforismo/aegismesh/internal/demoseed"
-	"github.com/metaforismo/aegismesh/internal/event"
 	"github.com/metaforismo/aegismesh/internal/evidenceindex"
 	"github.com/metaforismo/aegismesh/internal/evidenceview"
 	"github.com/metaforismo/aegismesh/internal/observe"
 )
 
-// largeAt is when both large histories end, and what time it is for a server
-// that shows them. The histories are made once for the whole package, which
-// takes minutes under the race detector: by the wall clock they would grow old,
-// and events would leave a window between two requests of one test.
+// largeAt is when the large history ends, and what time it is for a server that
+// shows it. The history is made once for the whole package, which takes long
+// under the race detector: by the wall clock it would grow old, and events would
+// leave a window between two requests of one test.
 var largeAt = sync.OnceValue(time.Now)
 
-// largeIndex holds the large seeded history, whose campaigns, critical
-// sources and byte budget are what the operator's report is about. It is
-// built once; tests must not add to it.
-var largeIndex = sync.OnceValues(func() (*evidenceindex.Index, error) {
-	dir, err := os.MkdirTemp("", "aegismesh-truth-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	cfg, err := demoseed.Config(dir)
-	if err != nil {
-		return nil, err
-	}
-	enabled := true
-	cfg.Correlation.Enabled = &enabled
-	profile, err := demoseed.Lookup(demoseed.Large)
-	if err != nil {
-		return nil, err
-	}
-	index, err := evidenceindex.New(50000, observe.NewRegistry())
-	if err != nil {
-		return nil, err
-	}
-	// The byte budget keeps about 13,300 of these events; adding only the
-	// newest 16,384 or more leaves the same index for a fraction of the work.
-	const keep = 16384
-	newest := make([]event.Envelope, 0, 2*keep)
-	if _, err = demoseed.Generate(profile, cfg, largeAt(), func(e event.Envelope) error {
-		if len(newest) == cap(newest) {
-			newest = newest[:copy(newest, newest[keep:])]
-		}
-		newest = append(newest, e)
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	for _, e := range newest {
-		index.Add(e)
-	}
-	return index, nil
-})
+// largeIndex holds the large seeded history, whose campaigns, critical sources
+// and byte budget are what the operator's report is about. It is the index of
+// largeMemory, so that no test process makes the history twice; tests must not
+// add to it.
+func largeIndex() (*evidenceindex.Index, error) {
+	seed, err := largeMemory()
+	return seed.index, err
+}
 
 func largeServer(t *testing.T) *Server {
 	t.Helper()

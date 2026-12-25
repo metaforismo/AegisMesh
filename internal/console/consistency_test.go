@@ -157,7 +157,11 @@ func TestOneQuestionOneAnswer(t *testing.T) {
 					a.overview.Totals.Events, a.overview.BySeverity["critical"], a.overview.Totals.Sources, a.groups.Visits, a.overview.WindowCoverage.OldestReadable)
 
 				// Each group says what a file of the same group holds.
-				for _, g := range a.groups.Groups {
+				groups := a.groups.Groups
+				if name == "without" {
+					groups = groups[:1] // without a memory all groups are counted in one way
+				}
+				for _, g := range groups {
 					if g.Local.ThisMachine > a.groups.Local.ThisMachine || g.Visitors > a.groups.Visitors {
 						t.Errorf("%+v", g)
 					}

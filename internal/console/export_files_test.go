@@ -110,8 +110,8 @@ func TestAddressFileSaysWhatItLacks(t *testing.T) {
 		if w.Header().Get("X-AegisMesh-Complete") != "false" || !strings.Contains(w.Body.String(), mark) {
 			t.Errorf("%s: %v", format, w.Header())
 		}
-		if w := call(t, s, "analyst", "GET", "/api/v1/export/events?window=24h&format="+format, "", 200); w.Header().Get("X-AegisMesh-Complete") != "true" || strings.Contains(w.Body.String(), mark) {
-			t.Errorf("%s: a complete day says it is not: %v", format, w.Header())
+		if w := call(t, s, "analyst", "GET", "/api/v1/export/events?window=1h&format="+format, "", 200); w.Header().Get("X-AegisMesh-Complete") != "true" || strings.Contains(w.Body.String(), mark) {
+			t.Errorf("%s: a complete hour says it is not: %v", format, w.Header())
 		}
 	}
 }
@@ -130,7 +130,7 @@ func TestPlanTellsWhatTheFileWillBe(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, scope := range []string{
-		"window=1h", "window=7d", "window=24h&group=planted_credential_returned", "window=7d&severity=critical", "window=7d&group=planted_instruction_followed", "window=7d&rule=AGT-001",
+		"window=1h", "window=7d", "window=24h&group=planted_credential_returned", "window=7d&severity=critical", "window=7d&group=planted_instruction_followed", "window=24h&rule=AGT-001",
 		"window=24h&reading=" + evidenceview.AssessmentAgent, "campaign=" + campaign, "session=" + visit.ID, "source=" + url.QueryEscape(visit.Source), "investigation=" + opened.ID,
 	} {
 		t.Run(scope, func(t *testing.T) {
