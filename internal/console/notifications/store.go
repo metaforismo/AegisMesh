@@ -102,6 +102,8 @@ type View struct {
 	RuleID     string `json:"rule_id,omitempty"`
 	Source     string `json:"source,omitempty"`
 	Sensor     string `json:"sensor,omitempty"`
+	// Overflow marks the item that counts what exceeded the inbox's rate.
+	Overflow bool `json:"overflow,omitempty"`
 }
 
 // Preferences select which items a principal sees. account_security items
@@ -636,6 +638,7 @@ func Project(item Item, read bool) View {
 		CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339Nano), UpdatedAt: item.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		Read: read, Link: item.Link, GroupCount: item.GroupCount,
 		RuleID: item.Facts.RuleID, Source: item.Facts.Source, Sensor: item.Facts.Sensor,
+		Overflow: item.Facts.Overflow,
 	}
 }
 
