@@ -172,10 +172,10 @@
       "id": "POS-017",
       "area": "evidence",
       "status": "ok",
-      "title": "Analysis sample saturation",
+      "title": "Reach of visits, campaigns and first sightings",
       "detail": "11 retained event(s) fit within the 8192-event analysis sample.",
       "recommendation": "",
-      "doc": "docs/ai-threat-detection.md#posture-review",
+      "doc": "docs/architecture/console-api.md#visitor-memory-adr-0031",
       "accepted": null
     },
     {

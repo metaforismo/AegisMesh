@@ -71,9 +71,9 @@ POS-016  info       evidence   Sensors without retained observations
          -> If traffic was expected, check the listener is reachable from where attackers would come from.
          see docs/ai-threat-detection.md#posture-review
 
-POS-017  ok         evidence   Analysis sample saturation
+POS-017  ok         evidence   Reach of visits, campaigns and first sightings
          11 retained event(s) fit within the 8192-event analysis sample.
-         see docs/ai-threat-detection.md#posture-review
+         see docs/architecture/console-api.md#visitor-memory-adr-0031
 
 POS-018  info       evidence   Evidence encryption at rest
          Evidence is stored unencrypted; it is redacted but still holds attacker-supplied text and source addresses.
